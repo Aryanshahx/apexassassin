@@ -116,12 +116,12 @@ func _draw_source_grass() -> void:
     # Underlay first; the cover node draws the prop over it, so visible grass
     # reaches its real opaque outline even when the prop image has alpha edges.
     for group: Dictionary in level.grass_groups:
-        var prop_index := int(group.get("prop_index", -1))
-        if prop_index < 0 or prop_index >= level.crate_rects.size():
-            continue
-        var bridge := _grass_prop_underlay(group.bounds, level.crate_rects[prop_index])
-        if bridge.has_area():
-            draw_texture_rect(GRASS_SEAM, bridge, false, Color(1, 1, 1, 0.95))
+        # A patch can touch more than one prop. Fill the transparent edge of
+        # every contacted prop, not just the one used to place the patch.
+        for prop: Rect2 in level.crate_rects:
+            var bridge := _grass_prop_underlay(group.bounds, prop)
+            if bridge.has_area():
+                draw_texture_rect(GRASS_SEAM, bridge, false, Color(1, 1, 1, 0.95))
     # Concealment remains exactly the complete requested rectangular tiles.
     for tile: Rect2 in level.grass_rects:
         if is_equal_approx(tile.size.x, float(level.GRASS_TILE)) and is_equal_approx(tile.size.y, float(level.GRASS_TILE)):

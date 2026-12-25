@@ -600,6 +600,21 @@ func _has_free_gallery() -> bool:
 		if _gallery_clear_of_props(group.bounds): return true
 	return false
 
+func _grass_has_narrow_prop_gap(patch: Rect2) -> bool:
+	# A patch may touch a prop, or be clearly separate from it. Avoid bare
+	# strips under two tile widths between overlapping edges of any prop and
+	# any grass patch, including a second prop near an attached patch. The tiny
+	# tolerance prevents an exact two-tile gap being rejected by rounding.
+	var near_gap_limit := GRASS_TILE * 2.0 - 0.01
+	for prop: Rect2 in crate_rects:
+		var overlap_x := minf(patch.end.x, prop.end.x) - maxf(patch.position.x, prop.position.x)
+		var overlap_y := minf(patch.end.y, prop.end.y) - maxf(patch.position.y, prop.position.y)
+		var gap_x := maxf(maxf(prop.position.x - patch.end.x, patch.position.x - prop.end.x), 0.0)
+		var gap_y := maxf(maxf(prop.position.y - patch.end.y, patch.position.y - prop.end.y), 0.0)
+		if (gap_x > 0.0 and gap_x < near_gap_limit and overlap_y > 0.01) or (gap_y > 0.0 and gap_y < near_gap_limit and overlap_x > 0.01):
+			return true
+	return false
+
 func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, bounds: Rect2, require_free: bool = false, prop_index: int = -1) -> bool:
 	if not GRASS_SHAPES.has(shape): return false
 	# Enforce the per-level limit even if a future caller tries a third size.
@@ -611,6 +626,7 @@ func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, 
 	var patch := Rect2(position, Vector2(shape) * GRASS_TILE)
 	if not bounds.encloses(patch) or patch.grow(24.0).has_point(player_pos): return false
 	if require_free and not _gallery_clear_of_props(patch): return false
+	if _grass_has_narrow_prop_gap(patch): return false
 	# Grass occupies floor only. It never changes or hides the real obstacles.
 	for cover: Rect2 in wall_rects + crate_rects:
 		if patch.intersects(cover, false): return false
