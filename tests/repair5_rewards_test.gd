@@ -58,7 +58,7 @@ func _run() -> void:
 	gs.load_game()
 	check(gs.locker_board == original_board and str(gs.locker_board.character_id) == target and int(gs.locker_board.character_slot) == slot, "target, slot, amounts and gate survive reload before display")
 	check(gs.is_unlocked("v72_elite") and gs.is_unlocked("vault_phantom") and bool(gs.unlocked_assassins.get("legacy_custom",false)) and gs.is_superior_unlocked("blue_swat") and gs.is_superior_unlocked("warrior_monk"), "all earlier Elite, unknown legacy and Superior unlocks survive")
-	check(gs.gems == 311 and gs.cash == 229 and gs.current_level == 27 and gs.upgrades.health == 3 and gs.selected_assassin == "v72_elite" and Choice.read_selection() == {"look":"standard","weapon":"thor"}, "currencies, levels, upgrades and both selections survive")
+	check(gs.gems == 311 and gs.cash == 229 and gs.current_level == 27 and gs.upgrades.health == 3 and gs.selected_assassin == "v72_elite" and Choice.read_selection() == {"look":"standard","weapon":"hammer"}, "currencies, levels, upgrades and both selections survive")
 	gs.locker_board.eligible = true
 	check(gs.save_game(), "eligible board is saved")
 
@@ -97,7 +97,7 @@ func _run() -> void:
 	var awarded: Dictionary = gs.locker_board.opened[1]
 	check(gs.is_superior_unlocked(target) and str(awarded.kind) == "character" and str(awarded.character_id) == target, "touch awards the precise Superior ID through the real entitlement")
 	check(ui.buttons[slot].get_node("RevealedPrize/Artwork").texture.resource_path == Choice.portrait_path(target) and ui.status.text.contains(str(Choice.LOOK_LABELS[target]).to_upper()), "revealed card shows exactly the awarded character")
-	check(Choice.read_selection() == {"look":"standard","weapon":"thor"} and gs.selected_assassin == "v72_elite", "winning never silently changes either equipped selection")
+	check(Choice.read_selection() == {"look":"standard","weapon":"hammer"} and gs.selected_assassin == "v72_elite", "winning never silently changes either equipped selection")
 	ui.queue_free(); await process_frame; gs.load_game()
 	check(gs.is_superior_unlocked(target) and str(gs.locker_board.opened[1].character_id) == target and gs.gems == 311 + amount, "won Superior ID and diamond balance survive restart")
 	check(Choice.save_selection(target,"thor") and Choice.read_selection().look == target, "won Superior can be equipped without buying again")
@@ -124,11 +124,11 @@ func _run() -> void:
 	gs.gems = 100
 	gs.locker_board = {"reward_version":2,"character_id":"green_ghillie","character_slot":4,"amounts":[5,6,7,8,9,10,11,12,13],"opened":[],"eligible":true}
 	gs.save_game()
-	check(gs.buy_superior("green_ghillie",40) and gs.gems == 60, "preselected target can be bought while a board waits")
+	check(gs.buy_superior("green_ghillie",80) and gs.gems == 20, "preselected target can be bought while a board waits")
 	ui = Locker.new(); root.add_child(ui); await process_frame
 	check(ui.feature_note.text.contains("Already owned"), "duplicate handling is disclosed before the choice")
 	var replacement: Dictionary = gs.open_locker(4)
-	check(str(replacement.kind) == "diamonds" and int(replacement.amount) == 40 and str(replacement.replacement_for) == "green_ghillie" and gs.gems == 100, "already-owned target becomes its full diamond price")
+	check(str(replacement.kind) == "diamonds" and int(replacement.amount) == 80 and str(replacement.replacement_for) == "green_ghillie" and gs.gems == 100, "already-owned target becomes its full diamond price")
 	gs.load_game(); ui._refresh()
 	check(str(gs.locker_board.opened[0].replacement_for) == "green_ghillie" and ui.buttons[4].get_node("RevealedPrize/Artwork").texture.resource_path == "res://assets/ui/gem.png", "duplicate compensation and its diamond artwork survive reload")
 	ui.queue_free(); await process_frame

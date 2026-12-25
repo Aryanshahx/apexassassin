@@ -11,7 +11,7 @@ const SuperiorJointShader := preload("res://scripts/game/superior_joint_art.gdsh
 const RepairMeta := preload("res://scripts/game/character_repair_meta.gd")
 const RED_ROOT := "res://assets/characters/red-scarf-preview/"
 const ROOT := "res://assets/characters/ten-character-update/"
-const WEAPON_ROOT := "res://assets/characters/five-look-draft/weapons/"
+const WEAPON_ROOT := "res://assets/characters/arsenal-20/"
 const LEG := preload("res://assets/characters/red-scarf-preview/test-v2-leg.png")
 const FOOT := preload("res://assets/characters/red-scarf-preview/test-v2-foot.png")
 const RED_TORSO := preload("res://assets/characters/red-scarf-preview/test-v2-cropped-torso.png")
@@ -45,7 +45,7 @@ const SUPERIOR_ART_ORIGIN := Vector2(350.0, 0.0)
 const SUPERIOR_ART_SCALE := 3.4
 const SUPERIOR_FREE_HAND := Vector2(717.2, 493.0)
 var current_look := "standard"
-var current_weapon := "aurora"
+var current_weapon := Choice.DEFAULT_WEAPON
 var centre := Vector2(970.0, 390.0)
 var hip_a := Vector2(1015.0, 370.0)
 var hip_b := Vector2(1015.0, 410.0)
@@ -365,7 +365,7 @@ func _set_leg(pivot: Node2D, art: Sprite2D, ankle: Node2D, hip: Vector2, target:
 	ankle.rotation = direction + deg_to_rad(flex_degrees)
 
 func set_knife(id: String) -> void:
-	current_weapon = id if Choice.WEAPONS.has(id) else "aurora"
+	current_weapon = Choice.resolve_weapon(id)
 	if weapon_art == null:
 		return
 	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")

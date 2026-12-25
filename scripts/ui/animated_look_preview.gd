@@ -5,7 +5,7 @@ const PlayerRig := preload("res://scripts/game/ten_character_player.gd")
 
 var rig
 var appearance := "standard"
-var weapon := "aurora"
+var weapon := "energy_sword"
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -41,6 +41,6 @@ func _layout_actor() -> void:
 		return
 	var dim := maxf(1.0, minf(size.x, size.y))
 	# The equipped weapon extends in front of the fist. Fit the complete rig,
-	# not just the torso, so even the large Leviathan stays inside the card.
+	# not just the torso, so the equipped illustrated weapon stays in the card.
 	rig.position = size * 0.5 + Vector2(0, dim * 0.17)
 	rig.scale = Vector2.ONE * (dim / 60.0)

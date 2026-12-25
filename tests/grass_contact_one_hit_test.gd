@@ -40,7 +40,7 @@ func _run() -> void:
 			var tiles: Array = group.tiles
 			var cells: Array = group.cells
 			group_tile_total += tiles.size()
-			check(tiles.size() >= 3 and tiles.size() == cells.size(), "level %d group contains at least three complete tiles" % n)
+			check(tiles.size() in [2,16] and tiles.size() == cells.size() and (group.bounds as Rect2).size in [Vector2(64,32),Vector2(128,128)], "level %d group contains exactly the requested complete tiles" % n)
 			var tile_ok := true
 			var navigable_guard_tile := false
 			for i in range(tiles.size()):

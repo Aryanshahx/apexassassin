@@ -49,12 +49,12 @@ func _run() -> void:
 	gs.save_game()
 	var ids := ["crimson_blade","frost_tech","gold_knight","yellow_goggles","green_ghillie","blue_swat","purple_reaper","red_samurai","neon_cyber","warrior_monk"]
 	var labels := ["Mummy","Flame Fighter","Hazmat","Blue Brute","Neon Robot","Purple Assassin","Hooded Clown","Jester","Zombie","Golden Fighter"]
-	var costs := [20,20,30,30,40,40,50,50,60,60]
+	var costs := [40,40,60,60,80,80,100,100,120,120]
 	check(Choice.SUPERIOR_LOOKS == ids, "the original ten save-slot IDs retain their original order")
 	for i in range(10):
 		var id: String = ids[i]
 		check(Choice.LOOK_LABELS[id] == labels[i], id + " has the new visible name")
-		check(int(Choice.SUPERIOR_COSTS[id]) == costs[i], id + " keeps its original diamond price")
+		check(int(Choice.SUPERIOR_COSTS[id]) == costs[i], id + " uses its increased diamond price")
 		var amount := 1.0 + (10.0 + float(int(i / 2)) * 5.0) / 100.0
 		check(is_equal_approx(Choice.speed_multiplier(id), amount if i % 2 == 0 else 1.0) and is_equal_approx(Choice.health_multiplier(id), amount if i % 2 == 1 else 1.0), id + " keeps its exact slot bonus")
 		check(gs.is_superior_unlocked(id) and Choice.save_selection(id,"dracula") and Choice.read_selection().look == id, id + " keeps its saved entitlement and selection")
@@ -79,10 +79,10 @@ func _run() -> void:
 		actor.set_moving(false); check(not actor.leg_a.visible and not actor.leg_b.visible, id + " keeps foreign legs hidden at rest")
 		actor.free()
 	gs.load_game()
-	check(gs.superior_unlocks.size() == 10 and Choice.read_selection() == {"look":"warrior_monk","weapon":"dracula"}, "old slot unlocks, final selection and weapon survive reload")
+	check(gs.superior_unlocks.size() == 10 and Choice.read_selection() == {"look":"warrior_monk","weapon":"shadow_blade"}, "old slot unlocks, final selection and weapon survive reload")
 	check(gs.gems == 987 and gs.cash == 654 and gs.current_level == 37 and gs.keys_collected == 1 and gs.upgrades.health == 3, "roster replacement never resets money, level, keys or upgrades")
 
-	# Every group is a filled, complete 2x2, 3x3, or 2x3 tile patch.
+	# Every group is a filled, complete 4x4 or 2x1 tile patch.
 	var Level = load("res://scripts/game/level.gd")
 	var group_total := 0; var tile_total := 0
 	for n in range(1,101):
@@ -92,8 +92,8 @@ func _run() -> void:
 			group_total += 1; tile_total += g.tiles.size()
 			var bounds: Rect2 = g.bounds
 			var x := roundi(bounds.size.x / 32.0); var y := roundi(bounds.size.y / 32.0)
-			var valid_shape := Vector2i(x,y) in [Vector2i(2,2),Vector2i(3,3),Vector2i(2,3),Vector2i(3,2)]
-			check(valid_shape and g.tiles.size() == x*y and g.tiles.size() in [4,6,9], "level %d patch is exactly a 2x2, 3x3 or 2x3 tile rectangle" % n)
+			var valid_shape := Vector2i(x,y) in [Vector2i(4,4),Vector2i(2,1)]
+			check(valid_shape and g.tiles.size() == x*y and g.tiles.size() in [16,2], "level %d patch is exactly a 4x4 or 2x1 tile rectangle" % n)
 			var occupied := {}
 			for tile: Rect2 in g.tiles:
 				var offset := (tile.position - bounds.position) / 32.0

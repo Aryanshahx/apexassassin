@@ -20,6 +20,7 @@ func _ready() -> void:
 		"pickkey": "res://assets/audio/pickkey.mp3",
 		"unlockkey": "res://assets/audio/unlockkey.mp3",
 		"grass": "res://assets/audio/grass.mp3",
+		"money_collection": "res://assets/audio/money_collection.mp3",
 		"hurt": "res://assets/audio/hurt.mp3",
 	}
 	for effect in user_audio:
@@ -44,6 +45,17 @@ func play(name: String, volume_db: float = -6.0) -> void:
 			p.volume_db = volume_db
 			p.play()
 			return
+	# If every voice is busy, play the user's collection sound without ever
+	# interrupting the existing damage effect.
+	if name == "money_collection":
+		for p in players:
+			if p.stream != streams.get("hurt"):
+				p.stop()
+				p.stream = streams[name]
+				p.volume_db = volume_db
+				p.play()
+				return
+		return
 	# User-provided effects are important even if the ordinary pool is full.
 	# Reuse a voice so a stab, detection or button press is not silently lost.
 	if name in ["ui_tap", "stab", "suspect", "pickkey", "unlockkey", "grass", "hurt"] and not players.is_empty():

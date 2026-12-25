@@ -96,6 +96,8 @@ var mission3_claimed := false
 var mission_claims := {}
 # New fields are additive. Unknown/removed mission claims are retained.
 var superior_unlocks := {}
+# Additive ownership for the current Standard-look roster.
+var standard_unlocks := {"standard": true}
 var pending_bonus_level := 0
 var completed_bonus_levels := {}
 var active_bonus_level := 0
@@ -151,10 +153,26 @@ func _read_json(path: String) -> Dictionary:
 	var p: Variant = JSON.parse_string(f.get_as_text())
 	return p if p is Dictionary else {}
 
+func _load_standard_unlocks(saved: Dictionary) -> void:
+	standard_unlocks = {"standard": true}
+	var owned: Variant = saved.get("standard_unlocks", null)
+	if owned is Dictionary:
+		for id in owned:
+			# Preserve future/unknown entitlement IDs, just like other unlocks.
+			if bool(owned[id]): standard_unlocks[String(id)] = true
+		return
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	# Existing saves and pre-update selection-only players already had free
+	# access to all ten Standards. Newly created schema-2 selections do not
+	# accidentally grant everything on the next launch.
+	if not saved.is_empty() or catalogue._legacy_selection_exists():
+		for id in catalogue.LOOKS: standard_unlocks[String(id)] = true
+
 func load_game() -> void:
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
+	_load_standard_unlocks(p)
 	if p.is_empty():
 		return
 	gems = maxi(0, int(p.get("gems", 0)))
@@ -255,7 +273,7 @@ func save_game() -> bool:
 		"selected_knife": selected_knife, "unlocked_knives": unlocked_knives,
 		"best_stars": best_stars, "last_wheel_day": last_wheel_day,
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
-		"locker_board": locker_board, "superior_unlocks": superior_unlocks,
+		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
 	}
 	var tmp := SAVE_PATH + ".tmp"
@@ -292,6 +310,21 @@ func mission_progress(stat: String) -> int:
 			return count
 	return 0
 
+func is_standard_unlocked(id: String) -> bool:
+	return bool(standard_unlocks.get(id, false))
+
+func buy_standard(id: String, cost: int) -> bool:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if not catalogue.LOOKS.has(id) or int(catalogue.STANDARD_COSTS[id]) != cost or cost <= 0 or is_standard_unlocked(id) or cash < cost:
+		return false
+	cash -= cost
+	standard_unlocks[id] = true
+	if not save_game():
+		cash += cost
+		standard_unlocks.erase(id)
+		return false
+	return true
+
 func is_superior_unlocked(id: String) -> bool:
 	return bool(superior_unlocks.get(id, false))
 
@@ -303,7 +336,10 @@ func buy_superior(id: String, cost: int) -> bool:
 		return false
 	gems -= cost
 	superior_unlocks[id] = true
-	save_game()
+	if not save_game():
+		gems += cost
+		superior_unlocks.erase(id)
+		return false
 	return true
 
 func start_level(level: int) -> void:
@@ -317,7 +353,12 @@ func start_level(level: int) -> void:
 	save_game()
 	get_tree().change_scene_to_file("res://scenes/level/level.tscn")
 
-func complete_level(kills: int, flawless: bool, stars: int) -> void:
+func complete_level(kills: int, flawless: bool, stars: int) -> bool:
+	# Keep completion atomic with its money, unlocked level, knives and locker
+	# gate. The end-screen animation never controls or repeats this transaction.
+	var before := {"pending": pending_bonus_level, "kills": total_kills, "flawless": flawless_count,
+		"cash": cash, "stars": best_stars.duplicate(true), "unlocked_level": unlocked_level,
+		"current_level": current_level, "knives": unlocked_knives.duplicate(true), "locker": locker_board.duplicate(true)}
 	var cleared := current_level
 	if cleared >= 10 and cleared % 10 == 0 and pending_bonus_level == 0 and not bool(completed_bonus_levels.get(str(cleared), false)):
 		pending_bonus_level = cleared
@@ -333,18 +374,38 @@ func complete_level(kills: int, flawless: bool, stars: int) -> void:
 	# A newly queued board becomes eligible only at a genuine level win.
 	if locker_pending():
 		locker_board["eligible"] = true
-	save_game()
+	if not save_game():
+		pending_bonus_level = before.pending
+		total_kills = before.kills
+		flawless_count = before.flawless
+		cash = before.cash
+		best_stars = before.stars
+		unlocked_level = before.unlocked_level
+		current_level = before.current_level
+		unlocked_knives = before.knives
+		locker_board = before.locker
+		return false
+	return true
 
 func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 	if pending_bonus_level != milestone or milestone < 10 or milestone > TOTAL_LEVELS or milestone % 10 != 0 or bool(completed_bonus_levels.get(str(milestone), false)):
 		return false
+	var before := {"kills": total_kills, "cash": cash, "gems": gems,
+		"completed": completed_bonus_levels.duplicate(true), "pending": pending_bonus_level, "active": active_bonus_level}
 	total_kills += maxi(0, bonus_kills)
 	cash += 100 + milestone * 5
 	gems += 10
 	completed_bonus_levels[str(milestone)] = true
 	pending_bonus_level = 0
 	active_bonus_level = 0
-	save_game()
+	if not save_game():
+		total_kills = before.kills
+		cash = before.cash
+		gems = before.gems
+		completed_bonus_levels = before.completed
+		pending_bonus_level = before.pending
+		active_bonus_level = before.active
+		return false
 	return true
 
 func character() -> Dictionary:

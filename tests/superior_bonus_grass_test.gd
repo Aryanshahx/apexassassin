@@ -57,8 +57,8 @@ func _run() -> void:
 	if confirm:
 		confirm.emit_signal("confirmed")
 		await process_frame; await process_frame
-	check(gs.gems == 980 and gs.is_superior_unlocked("crimson_blade") and Choice.read_selection().look == "crimson_blade", "confirmed purchase spends exactly 20 and equips")
-	check(not gs.buy_superior("crimson_blade", 20) and gs.gems == 980, "an owned character cannot be charged twice")
+	check(gs.gems == 960 and gs.is_superior_unlocked("crimson_blade") and Choice.read_selection().look == "crimson_blade", "confirmed purchase spends exactly 40 and equips")
+	check(not gs.buy_superior("crimson_blade", 40) and gs.gems == 960, "an owned character cannot be charged twice")
 	for row in expected:
 		var id := String(row[0])
 		check(is_equal_approx(Choice.speed_multiplier(id), float(row[1])) and is_equal_approx(Choice.health_multiplier(id), float(row[2])), id + " has the precise pictured bonus")

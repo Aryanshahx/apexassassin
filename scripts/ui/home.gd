@@ -11,6 +11,7 @@ const LuckyWheelScript := preload("res://scripts/ui/lucky_wheel.gd")
 const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
 const FiveLooks := preload("res://scripts/game/ten_character_selection.gd")
 const AnimatedLookPreview := preload("res://scripts/ui/animated_look_preview.gd")
+const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
 
 var canvas: Control
@@ -509,6 +510,10 @@ func _claim_mission(index: int) -> void:
 	# A swipe beginning on CLAIM must never spend or claim accidentally.
 	if _mission_moved or Time.get_ticks_msec() < _mission_suppress_until:
 		return
+	# Keep the original state until the complete claim reaches disk. A failed
+	# write must not mark the mission claimed or play a misleading animation.
+	var previous_claims: Dictionary = GameState.mission_claims.duplicate(true)
+	var previous_flags := [GameState.mission1_claimed, GameState.mission2_claimed, GameState.mission3_claimed]
 	var reward := 0
 	if index == 1 and GameState.total_kills >= 30 and not GameState.mission1_claimed:
 		GameState.mission1_claimed = true
@@ -527,7 +532,13 @@ func _claim_mission(index: int) -> void:
 			reward = int(mission.reward)
 	if reward > 0:
 		GameState.cash += reward
-		GameState.save_game()
+		if not GameState.save_game():
+			GameState.cash -= reward
+			GameState.mission1_claimed = previous_flags[0]
+			GameState.mission2_claimed = previous_flags[1]
+			GameState.mission3_claimed = previous_flags[2]
+			GameState.mission_claims = previous_claims
+			return
 		# Update the pressed card in place. Never remove a Button while Godot is
 		# dispatching its touch event; this also preserves the scroll position.
 		var card: Control = mission_nodes[index - 1]
@@ -544,6 +555,9 @@ func _claim_mission(index: int) -> void:
 			var label := button.get_node_or_null("MissionClaimLabel") as Label
 			if label != null: label.text = "CLAIMED"
 		_refresh_values()
+		# Cash was committed exactly once above; the following is visual/audio
+		# feedback only, so leaving the screen cannot lose or duplicate it.
+		RewardCollection.show_reward(canvas, card, cash_label, reward)
 
 func _build_start() -> void:
 	var b := Button.new()
@@ -656,6 +670,18 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	t.add_theme_color_override("font_color", Color.WHITE)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
+	# Large fixed controls complement swipes and make both directions obvious.
+	# They stay outside the scrolling content and never equip a character.
+	for spec in [["↑", -270], ["↓", 270]]:
+		var arrow := Button.new()
+		arrow.name = "CollectionScrollUp" if int(spec[1]) < 0 else "CollectionScrollDown"
+		arrow.text = String(spec[0])
+		arrow.custom_minimum_size = Vector2(54, 64)
+		arrow.focus_mode = Control.FOCUS_NONE
+		arrow.add_theme_font_size_override("font_size", 28)
+		var distance := int(spec[1])
+		arrow.pressed.connect(func(): _scroll_collection_by(distance))
+		head.add_child(arrow)
 	var close := Button.new()
 	close.text = "X"
 	close.custom_minimum_size = Vector2(64, 64)
@@ -668,7 +694,8 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if hide_scrollbar else ScrollContainer.SCROLL_MODE_AUTO
-	scroll.follow_focus = true
+	scroll.follow_focus = false
+	scroll.scroll_deadzone = 8
 	box.add_child(scroll)
 	collection_scroll = scroll
 	var content := VBoxContainer.new()
@@ -683,7 +710,10 @@ func _open_assassins(category: String = "standard") -> void:
 	var tabs := HBoxContainer.new()
 	tabs.name = "CharacterCategories"
 	tabs.add_theme_constant_override("separation", 12)
-	box.add_child(tabs)
+	# Keep category tabs in reach while the character cards scroll underneath.
+	var sheet := collection_scroll.get_parent() as VBoxContainer
+	sheet.add_child(tabs)
+	sheet.move_child(tabs, collection_scroll.get_index())
 	for item in [["standard", "STANDARD"], ["superior", "SUPERIOR"]]:
 		var category_id := String(item[0])
 		var tab := Button.new()
@@ -697,7 +727,7 @@ func _open_assassins(category: String = "standard") -> void:
 		tab.pressed.connect(func(): _open_assassins(category_id))
 		tabs.add_child(tab)
 	var caption := _font(21, 2)
-	caption.text = "Superior characters unlock with diamonds • bonuses match the reference" if character_category == "superior" else "10 characters • bonuses stack with your saved upgrades"
+	caption.text = "Superior characters unlock with diamonds • bonuses match the reference" if character_category == "superior" else "Unlock Standard characters with cash • bonuses stack with saved upgrades"
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(caption)
@@ -717,7 +747,8 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	var wrap := VBoxContainer.new()
 	wrap.name = "LookCard_" + id
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var locked := FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id)
+	var superior := FiveLooks.SUPERIOR_LOOKS.has(id)
+	var locked := (not GameState.is_superior_unlocked(id)) if superior else (not GameState.is_standard_unlocked(id))
 	var picture := Button.new()
 	picture.name = "PortraitButton"
 	picture.custom_minimum_size = Vector2(0, 200)
@@ -734,7 +765,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	picture.add_child(icon)
 	if locked:
 		var lock := TextureRect.new()
-		lock.name = "SuperiorLock"
+		lock.name = "SuperiorLock" if superior else "StandardLock"
 		lock.texture = preload("res://assets/ui/lock.png")
 		lock.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		lock.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -759,7 +790,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	wrap.add_child(bonus)
 	var button := Button.new()
 	button.name = "EquipLook"
-	button.text = "Equipped" if selected else ("Unlock %d diamonds" % int(FiveLooks.SUPERIOR_COSTS[id]) if locked else "Equip")
+	button.text = "Equipped" if selected else (("Unlock %d diamonds" % int(FiveLooks.SUPERIOR_COSTS[id]) if superior else "Unlock %d cash" % int(FiveLooks.STANDARD_COSTS[id])) if locked else "Equip")
 	button.add_theme_color_override("font_color", Color("251b16"))
 	button.add_theme_color_override("font_hover_color", Color("251b16"))
 	button.disabled = selected
@@ -777,7 +808,36 @@ func _on_look_pressed(id: String) -> void:
 	if FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):
 		_confirm_superior(id)
 		return
+	if FiveLooks.LOOKS.has(id) and not GameState.is_standard_unlocked(id):
+		_confirm_standard(id)
+		return
 	_equip_look(id)
+
+func _confirm_standard(id: String) -> void:
+	var price := int(FiveLooks.STANDARD_COSTS[id])
+	if GameState.cash < price:
+		var info := AcceptDialog.new()
+		info.title = "Not enough cash"
+		info.dialog_text = "Need %d cash to unlock %s. Earn cash from guards, levels and missions." % [price, FiveLooks.LOOK_NAMES[id]]
+		add_child(info)
+		info.confirmed.connect(info.queue_free)
+		info.canceled.connect(info.queue_free)
+		info.popup_centered(Vector2i(500, 240))
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "StandardPurchaseConfirmation"
+	dialog.title = "Unlock Standard character?"
+	dialog.dialog_text = "Unlock %s for %d cash?" % [FiveLooks.LOOK_NAMES[id], price]
+	dialog.ok_button_text = "Unlock"
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if GameState.buy_standard(id, price):
+			_equip_look(id)
+		else:
+			_toast("Could not unlock character. Cash unchanged.")
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(460, 220))
 
 func _confirm_superior(id: String) -> void:
 	var price := int(FiveLooks.SUPERIOR_COSTS[id])
@@ -818,12 +878,12 @@ func _on_assassin_changed() -> void:
 func _open_knives() -> void:
 	var box := _screen_base("Choose Melee Weapon")
 	var caption := _font(21, 2)
-	caption.text = "5 weapons • all use your current combat stats"
+	caption.text = "20 weapons • all use your current combat stats"
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(caption)
 	var grid := GridContainer.new()
-	grid.name = "FiveWeaponGrid"
+	grid.name = "TwentyWeaponGrid"
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 14)
@@ -924,7 +984,7 @@ func _open_settings() -> void:
 	# an older download without touching progress, data or signing settings.
 	var build_id := _font(18, 0)
 	build_id.name = "BuildIdentity"
-	build_id.text = "BUILD: MOBILE-1 / REPAIR-7"
+	build_id.text = "BUILD: MOBILE-1 / REPAIR-7 / ARSENAL-1"
 	build_id.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	build_id.add_theme_color_override("font_color", Color("c5d3db"))
 	box.add_child(build_id)
@@ -1032,6 +1092,12 @@ func _add_close(box: VBoxContainer) -> void:
 	close.custom_minimum_size = Vector2(300, 56)
 	close.pressed.connect(_close_overlay)
 	box.add_child(close)
+
+func _scroll_collection_by(distance: int) -> void:
+	if not is_instance_valid(collection_scroll):
+		return
+	var bar := collection_scroll.get_v_scroll_bar()
+	collection_scroll.scroll_vertical = clampi(collection_scroll.scroll_vertical + distance, 0, maxi(0, roundi(bar.max_value - bar.page)))
 
 func _restore_collection_position(target: ScrollContainer, value: int) -> void:
 	await get_tree().process_frame

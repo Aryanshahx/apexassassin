@@ -610,9 +610,84 @@ const HAND_GRIP_CENTRES := {
 }
 const RED_HAND_ORIGIN := [426, 254]
 const WEAPON_GRIP := {
-  "thor": [405.0, 170.0],
-  "aurora": [351.0, 92.0],
-  "wolverine": [341.0, 190.0],
-  "dracula": [345.0, 92.0],
-  "leviathan": [551.0, 328.0],
+  "knife": [
+    412.0,
+    69.0
+  ],
+  "combat_knife": [
+    406.0,
+    72.0
+  ],
+  "karambit": [
+    398.0,
+    94.0
+  ],
+  "energy_sword": [
+    406.0,
+    86.0
+  ],
+  "dagger": [
+    399.0,
+    91.0
+  ],
+  "cleaver": [
+    414.0,
+    100.0
+  ],
+  "mace": [
+    402.0,
+    123.0
+  ],
+  "battle_axe": [
+    395.0,
+    127.0
+  ],
+  "spear": [
+    382.0,
+    89.0
+  ],
+  "trident": [
+    384.0,
+    120.0
+  ],
+  "lightning_blade": [
+    403.0,
+    112.0
+  ],
+  "flame_sword": [
+    406.0,
+    125.0
+  ],
+  "shadow_blade": [
+    386.0,
+    128.0
+  ],
+  "plasma_blade": [
+    391.0,
+    109.0
+  ],
+  "toxic_blade": [
+    380.0,
+    116.0
+  ],
+  "chainsaw": [
+    397.0,
+    115.0
+  ],
+  "scythe": [
+    397.0,
+    125.0
+  ],
+  "hammer": [
+    379.0,
+    135.0
+  ],
+  "magic_staff": [
+    386.0,
+    126.0
+  ],
+  "ninja_sword": [
+    396.0,
+    56.0
+  ]
 }

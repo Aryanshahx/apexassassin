@@ -55,8 +55,8 @@ func run_checks() -> void:
 	var cooldown: float = gs.attack_cooldown()
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost", "legacy chosen stats loaded")
 	check(gs.cash == 512 and gs.gems == 733 and gs.keys_collected == 1, "legacy wallet and key progress loaded")
-	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 5, "exactly ten characters and five melee weapons")
-	check(Choice.read_selection() == {"look":"standard","weapon":"aurora"}, "safe cosmetic defaults on first run")
+	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 20, "exactly ten characters and twenty melee weapons")
+	check(Choice.read_selection() == {"look":"standard","weapon":"energy_sword"}, "safe cosmetic defaults on first run")
 	check(not Choice.save_selection("unknown", "aurora"), "invalid look rejected")
 	check(not Choice.save_selection("standard", "unknown"), "invalid weapon rejected")
 	check(not FileAccess.file_exists(Choice.SAVE_PATH), "invalid selection did not create a file")
@@ -89,8 +89,8 @@ func run_checks() -> void:
 			check(absf(rig.knife_elbow.rotation) > 0.15 and absf(rig.knife_shoulder.rotation) > 0.04, "elbow and shoulder swing " + look)
 		check(absf(rig.ankle_flex_a) > 7.0 and absf(rig.ankle_flex_b) > 5.0, "ankles flex in attack " + look)
 		rig.queue_free()
-	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == before, "all 50 selections leave original save bytes unchanged")
-	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost" and is_equal_approx(gs.player_speed(), speed) and gs.player_damage() == damage and is_equal_approx(gs.max_health(), health) and is_equal_approx(gs.attack_cooldown(), cooldown), "legacy combat bonuses/stats unchanged by 50 choices")
+	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == before, "all 200 selections leave original save bytes unchanged")
+	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost" and is_equal_approx(gs.player_speed(), speed) and gs.player_damage() == damage and is_equal_approx(gs.max_health(), health) and is_equal_approx(gs.attack_cooldown(), cooldown), "legacy combat bonuses/stats unchanged by 200 choices")
 	check(Choice.save_selection("standard","aurora"), "reset synthetic cosmetic selection")
 	var home: Control = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home)
@@ -108,13 +108,13 @@ func run_checks() -> void:
 	home._open_knives()
 	await process_frame
 	await process_frame
-	var weapon_grid := home.find_child("FiveWeaponGrid",true,false)
-	check(weapon_grid != null and weapon_grid.get_child_count() == 5, "home displays only the five chosen melee weapon cards")
+	var weapon_grid := home.find_child("TwentyWeaponGrid",true,false)
+	check(weapon_grid != null and weapon_grid.get_child_count() == 20, "home displays the twenty pictured melee weapon cards")
 	check(home.find_child("StatUpgradesButton",true,false) != null, "existing stat upgrades remain available")
 	home._on_new_weapon_pressed("thor")
 	await process_frame
 	await process_frame
-	check(Choice.read_selection().weapon == "thor", "selecting weapon updates sidecar")
+	check(Choice.read_selection().weapon == "hammer", "selecting weapon updates sidecar")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == before, "UI cosmetic choices did not rewrite original save")
 	home._close_overlay()
 	await process_frame
@@ -127,7 +127,7 @@ func run_checks() -> void:
 		quit(1)
 		return
 	var player = level.player_rig
-	check(player.current_look == "speed_30" and player.current_weapon == "thor", "selected look and weapon visible in level")
+	check(player.current_look == "speed_30" and player.current_weapon == "hammer", "selected look and weapon visible in level")
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost" and is_equal_approx(gs.player_speed(),speed) and gs.player_damage() == damage, "level retains original combat loadout")
 	check(is_equal_approx(level._player_speed(), speed * 1.30) and is_equal_approx(level._player_max_health(), health), "selected speed character applies its +30% bonus without changing health")
 	check(level.guards.size() > 0, "guards retained")

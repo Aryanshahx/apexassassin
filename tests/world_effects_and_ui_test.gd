@@ -87,6 +87,8 @@ func _run() -> void:
 
 	# Real swipe events begin on portrait buttons, not only on empty padding.
 	root.size = Vector2i(360, 640)
+	gs.standard_unlocks["health_40"] = true # Synthetic owned look for the deliberate-equip test.
+	gs.save_game()
 	Choice.save_selection("standard", "aurora")
 	var home = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home)

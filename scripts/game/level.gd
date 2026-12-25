@@ -45,6 +45,7 @@ const GEM_TEX := preload("res://assets/ui/gem_drop.png")
 const MONEY_TEX := preload("res://assets/ui/cash.png")
 const KEY_TEX := preload("res://assets/ui/v72/key.png")
 const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
+const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const SLASH_TEX := preload("res://assets/fx/slash.png")
 const SPARK_TEX := preload("res://assets/fx/spark.png")
 const BLOOD_TEX := preload("res://assets/fx/blood_splatter_game.png")
@@ -54,8 +55,8 @@ const BLOOD_PICKUP_RADIUS := 28.0
 const BLOOD_PRINT_SPACING := 24.0
 const BLOOD_PRINT_LIMIT := 180
 const GRASS_TILE := 32.0
-# Full 32-unit tiles in compact squares or 2x3 rectangles only.
-const GRASS_SHAPES := [Vector2i(2, 2), Vector2i(3, 3), Vector2i(2, 3), Vector2i(3, 2)]
+# Full 32-unit tiles: only the requested 4x4 square or 2x1 rectangle.
+const GRASS_SHAPES := [Vector2i(4, 4), Vector2i(2, 1)]
 const ActorRigScript := preload("res://scripts/game/six_enemy_rig.gd")
 # Ten selectable characters. Guards keep their approved gun rig.
 const FiveLookPlayerRig := preload("res://scripts/game/ten_character_player.gd")
@@ -174,6 +175,8 @@ var victory_delay := -1.0
 var damage_taken := 0
 var was_alerted := false
 var finished := false
+# Only a failed completion may be retried; a second tap cannot pay twice.
+var completion_retry_pending := false
 var elapsed := 0.0
 var counter: Label
 var gem_label: Label
@@ -645,6 +648,24 @@ func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, 
 		"bounds":patch, "prop_index":prop_index, "side":long_side if long_side >= 0 else chosen_side, "gallery":prop_index < 0})
 	return true
 
+func _try_prop_grass(shape: Vector2i, prop_order: Array[int], region: int, bounds: Rect2) -> bool:
+	# Reuse the same floor, spacing, player-region and guard-entry validator for
+	# both requested sizes. A prop-side patch touches but never covers the art.
+	var size := Vector2(shape) * GRASS_TILE
+	for prop_index in prop_order:
+		var prop: Rect2 = crate_rects[prop_index]
+		for offset in range(4):
+			var side := (offset + int(data.id) + prop_index) % 4
+			var position := Vector2.ZERO
+			match side:
+				0: position = Vector2(prop.get_center().x - size.x * 0.5, prop.end.y)
+				1: position = Vector2(prop.get_center().x - size.x * 0.5, prop.position.y - size.y)
+				2: position = Vector2(prop.end.x, prop.get_center().y - size.y * 0.5)
+				_: position = Vector2(prop.position.x - size.x, prop.get_center().y - size.y * 0.5)
+			if _try_gallery_grass(position, shape, region, bounds, false, prop_index):
+				return true
+	return false
+
 func _build_grass() -> void:
 	grass_rects.clear()
 	grass_groups.clear()
@@ -655,45 +676,44 @@ func _build_grass() -> void:
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = 782031 + int(data.id) * 1871
 
-	# First try one actual prop-side patch. It is centred along the chosen
-	# edge and touches the visible prop exactly, without covering its art.
-	# The common candidate validator still requires reachable player tiles,
-	# guard-clear entry, unchanged collision and separation from other patches.
 	var prop_order: Array[int] = []
 	for i in range(crate_rects.size()): prop_order.append(i)
 	for i in range(prop_order.size() - 1, 0, -1):
 		var j := local_rng.randi_range(0,i)
 		var temp := prop_order[i]; prop_order[i] = prop_order[j]; prop_order[j] = temp
-	for prop_index in prop_order:
-		var prop: Rect2 = crate_rects[prop_index]
-		for n in range(GRASS_SHAPES.size()):
-			var shape: Vector2i = GRASS_SHAPES[(n + int(data.id)) % GRASS_SHAPES.size()]
-			var size := Vector2(shape) * GRASS_TILE
-			for offset in range(4):
-				var side := (offset + int(data.id) + prop_index) % 4
-				var position := Vector2.ZERO
-				match side:
-					0: position = Vector2(prop.get_center().x - size.x * 0.5, prop.end.y)
-					1: position = Vector2(prop.get_center().x - size.x * 0.5, prop.position.y - size.y)
-					2: position = Vector2(prop.end.x, prop.get_center().y - size.y * 0.5)
-					_: position = Vector2(prop.position.x - size.x, prop.get_center().y - size.y * 0.5)
-				if _try_gallery_grass(position,shape,region,bounds,false,prop_index): break
-			if not grass_groups.is_empty(): break
-		if not grass_groups.is_empty(): break
-
-	# Preserve an open-gallery patch on level 8 at a location from the user's
-	# marked screenshot if it passes the same physics and guard-access checks.
-	if int(data.id) == 8:
-		for spec in [[Vector2(8.5,50.5),Vector2i(3,3)], [Vector2(16.5,35.5),Vector2i(2,2)]]:
-			_try_gallery_grass(ORIGIN + Vector2(spec[0]) * GRASS_TILE, spec[1], region, bounds, true)
-			if grass_groups.size() >= desired: return
-
-	# Fill remaining spots in walkable galleries. Require a gap from all props,
-	# so open patches remain genuinely open even if no safe prop candidate fits.
 	var order: Array = walkable_regions[region].duplicate()
 	for i in range(order.size()-1,0,-1):
 		var j := local_rng.randi_range(0,i)
 		var temp = order[i]; order[i] = order[j]; order[j] = temp
+
+	# The small rectangle fits almost everywhere. Give the 4x4 a genuine
+	# chance first; otherwise early 2x1 placements crowd it out in nearly every
+	# map. Every candidate still has to satisfy the original safety checks.
+	var have_large := _try_prop_grass(Vector2i(4,4), prop_order, region, bounds)
+	if not have_large:
+		for anchor: Vector2i in order:
+			for shift in [0.5, 0.0]:
+				var start := ORIGIN + (Vector2(anchor) + Vector2.ONE * float(shift)) * GRASS_TILE
+				if _try_gallery_grass(start, Vector2i(4,4), region, bounds, true):
+					have_large = true
+					break
+			if have_large: break
+
+	# Keep a prop-side patch when there is room, using the requested 2x1 size.
+	var have_prop := false
+	for group in grass_groups:
+		if int(group.prop_index) >= 0: have_prop = true
+	if not have_prop and grass_groups.size() < desired:
+		_try_prop_grass(Vector2i(2,1), prop_order, region, bounds)
+
+	# Preserve the marked level-8 gallery only when the new allowed size fits.
+	if int(data.id) == 8:
+		for spec in [[Vector2(8.5,50.5),Vector2i(4,4)], [Vector2(16.5,35.5),Vector2i(2,1)]]:
+			if grass_groups.size() >= desired: return
+			_try_gallery_grass(ORIGIN + Vector2(spec[0]) * GRASS_TILE, spec[1], region, bounds, true)
+
+	# Fill remaining spots in open galleries while keeping separation, valid
+	# player access and a real, collision-safe guard approach to every patch.
 	for pass_no in range(2):
 		for anchor: Vector2i in order:
 			var start := ORIGIN + (Vector2(anchor) + Vector2.ONE * 0.5) * GRASS_TILE
@@ -2908,29 +2928,55 @@ func _win() -> void:
 	var level_no := GameState.current_level
 	player_rig.set_moving(false)
 	if is_bonus_level:
+		var eligible: bool = GameState.pending_bonus_level == bonus_milestone and bonus_milestone >= 10 and bonus_milestone <= GameState.TOTAL_LEVELS and bonus_milestone % 10 == 0 and not bool(GameState.completed_bonus_levels.get(str(bonus_milestone), false))
 		var cleared := GameState.complete_bonus_level(bonus_milestone, kills)
+		if eligible and not cleared:
+			_completion_save_failed()
+			return
 		_refresh_wallet()
 		Sfx.play("win")
 		var bonus_text := "+%d cash  +%d diamonds" % [100 + bonus_milestone * 5 + money_collected, 10 + gems_collected] if cleared else "Reward already claimed"
 		_end_panel("BONUS COMPLETE!", Color("f5bd32"), bonus_text, [
 			["Next Level", func(): GameState.start_level(GameState.current_level)],
 			["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-		])
+		], 100 + bonus_milestone * 5 + money_collected if cleared else 0)
 		return
 	var stars := 3
 	if was_alerted:
 		stars = 2
 	if damage_taken > 0:
 		stars = 1
-	GameState.complete_level(kills, damage_taken == 0, stars)
+	if not GameState.complete_level(kills, damage_taken == 0, stars):
+		_completion_save_failed()
+		return
 	_refresh_wallet()
 	Sfx.play("win")
 	_end_panel("LEVEL COMPLETE!", Color("4caf20"), "★".repeat(stars) + "  +%d cash  +%d diamonds" % [50 + level_no * 5 + money_collected, gems_collected], [
 		["Bonus Level" if GameState.pending_bonus_level > 0 else "Next Level", func(): GameState.start_level(GameState.current_level)],
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-	])
+	], 50 + level_no * 5 + money_collected)
 	if GameState.locker_ready():
 		call_deferred("_show_locker")
+
+func _completion_save_failed() -> void:
+	# Nothing was credited: offer an explicit retry rather than displaying an
+	# animation for a reward that did not reach disk.
+	completion_retry_pending = true
+	_end_panel("SAVE FAILED", Color("e89b39"), "Completion was not saved. Please retry.", [
+		["Retry Save", _retry_completion_save],
+		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
+	])
+
+func _retry_completion_save() -> void:
+	if not completion_retry_pending:
+		return
+	completion_retry_pending = false
+	if is_instance_valid(overlay):
+		overlay.queue_free()
+		overlay = null
+		end_center = null
+	finished = false
+	_win()
 
 func _lose() -> void:
 	finished = true
@@ -2950,7 +2996,7 @@ func _pause() -> void:
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
 	])
 
-func _end_panel(title: String, color: Color, sub: String, buttons: Array) -> void:
+func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_reward: int = 0) -> void:
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.add_child(overlay)
@@ -2983,11 +3029,13 @@ func _end_panel(title: String, color: Color, sub: String, buttons: Array) -> voi
 	t.add_theme_color_override("font_color", color)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
+	var reward_source: Control = null
 	if sub != "":
 		var s := _label(26, 0)
 		s.text = sub
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(s)
+		reward_source = s
 	for b in buttons:
 		var btn := Button.new()
 		btn.text = b[0]
@@ -3006,6 +3054,14 @@ func _end_panel(title: String, color: Color, sub: String, buttons: Array) -> voi
 		btn.add_theme_color_override("font_color", Color("14161f"))
 		btn.pressed.connect(b[1])
 		box.add_child(btn)
+	if cash_reward > 0 and reward_source != null:
+		_animate_win_cash.call_deferred(overlay, reward_source, cash_reward)
+
+func _animate_win_cash(target_overlay: Control, source: Control, amount: int) -> void:
+	# Layout first; the already-saved reward never depends on this visual.
+	await get_tree().process_frame
+	if is_instance_valid(target_overlay) and target_overlay == overlay and is_instance_valid(source) and is_instance_valid(money_icon):
+		RewardCollection.show_reward(target_overlay, source, money_icon, amount)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:

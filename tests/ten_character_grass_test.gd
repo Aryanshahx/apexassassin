@@ -36,10 +36,11 @@ func _run() -> void:
 	DirAccess.remove_absolute(Choice.SAVE_PATH)
 	var sentinel := '{"look":"blue_tactical","weapon":"thor","legacy_marker":723}'
 	_write(Choice.LEGACY_SELECTION_PATH, sentinel)
+	gs.load_game() # Synthetic old selection existed before the upgraded game launched.
 	var migrated := Choice.read_selection()
-	check(migrated.look == "standard" and migrated.weapon == "thor", "new roster defaults to approved Standard and migrates the existing weapon")
+	check(migrated.look == "standard" and migrated.weapon == "hammer", "new roster defaults to approved Standard and migrates the existing weapon")
 	check(_read(Choice.LEGACY_SELECTION_PATH) == sentinel, "migration does not modify the legacy selection file")
-	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 5, "ten characters and five interchangeable weapons")
+	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 20, "ten characters and twenty interchangeable weapons")
 	check(not Choice.save_selection("missing", "thor"), "invalid character is not persisted")
 	check(not Choice.save_selection("standard", "missing"), "invalid weapon is not persisted")
 	check(not FileAccess.file_exists(Choice.SAVE_PATH), "invalid input does not create a selection file")
@@ -57,7 +58,7 @@ func _run() -> void:
 		check(is_equal_approx(Choice.health_multiplier(id), 1.0) and is_equal_approx(Choice.speed_multiplier(id), 1.0), id + " gets no invented bonus")
 		check(Choice.bonus_label(id) == "NO BONUS", id + " states no new bonus")
 	check(Choice.save_selection("health_40", "leviathan"), "selection writes its own file")
-	check(Choice.read_selection().look == "health_40" and Choice.read_selection().weapon == "leviathan", "selection and weapon round-trip independently")
+	check(Choice.read_selection().look == "health_40" and Choice.read_selection().weapon == "battle_axe", "selection and weapon round-trip independently")
 	check(_read(Choice.LEGACY_SELECTION_PATH) == sentinel, "new selection never overwrites old selection")
 
 	# Determine grass reachability for all existing authored levels without ever

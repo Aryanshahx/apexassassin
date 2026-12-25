@@ -139,12 +139,14 @@ func _run() -> void:
 			check(grip_global.distance_to(hand_global) < 0.01 and drawn_behind, look + "/" + weapon + " handle is inside fist and behind it")
 		player.queue_free()
 	# Real home and each character selection card continuously use the equipped rig.
+	gs.standard_unlocks["speed_30"] = true # Explicit synthetic ownership fixture.
+	gs.save_game()
 	check(Choice.save_selection("speed_30", "thor"), "saved synthetic character selection")
 	var home: Control = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home)
 	current_scene = home
 	await process_frame
-	check(home.card_art.rig.current_look == "speed_30" and home.card_art.rig.current_weapon == "thor" and home.card_art.rig.moving, "home shows equipped character and weapon running")
+	check(home.card_art.rig.current_look == "speed_30" and home.card_art.rig.current_weapon == "hammer" and home.card_art.rig.moving, "home shows equipped character and weapon running")
 	for weapon in Choice.WEAPONS:
 		home.card_art.rig.set_knife(weapon)
 		check(Rect2(Vector2.ZERO, home.card_art.size).encloses(_sprite_bounds(home.card_art, home.card_art.rig.weapon_art)), "home displays all of " + weapon)
@@ -159,7 +161,7 @@ func _run() -> void:
 			var bonus = card.find_child("CharacterBonus", true, false)
 			check(bonus != null and bonus.text == Choice.bonus_label(look_id), look_id + " shows the real character bonus")
 			var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
-			check(preview != null and preview.rig.current_weapon == "thor" and preview.rig.moving, card.name + " shows equipped weapon with continuous run")
+			check(preview != null and preview.rig.current_weapon == "hammer" and preview.rig.moving, card.name + " shows equipped weapon with continuous run")
 			if preview != null:
 				var before: float = preview.rig.walk_time
 				preview.rig._process(0.2)
