@@ -120,7 +120,7 @@ func _run() -> void:
 		for group: Dictionary in map.grass_groups:
 			group_count += 1
 			var box: Rect2 = group.bounds
-			check(box.size in [Vector2(128,128),Vector2(64,32)] and group.tiles.size() == roundi(box.size.x*box.size.y/(32.0*32.0)), "level %d patch is a complete 4x4 or 2x1 rectangle" % n)
+			check(box.size in [Vector2(128,128),Vector2(32,96),Vector2(64,96)] and group.tiles.size() == roundi(box.size.x*box.size.y/(32.0*32.0)), "level %d patch is a complete 4x4, 1x3 or 2x3 rectangle" % n)
 			var clear := true
 			for cover: Rect2 in map.wall_rects + map.crate_rects:
 				if box.intersects(cover,false): clear = false

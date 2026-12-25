@@ -1,15 +1,20 @@
 extends Control
-## Lucky Wheel overlay: a real spinning 8-segment wheel. The wheel decelerates and
-## lands the winning segment under the pointer, then the prize is claimed once.
+## One free daily spin. The chosen prize is saved before the animation so
+## closing the overlay or stopping the app cannot lose or duplicate a reward.
 
 signal closed
 
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
+const CASH_ICON := preload("res://assets/ui/cash.png")
+const GEM_ICON := preload("res://assets/ui/gem.png")
+const SPIN_SOUND := preload("res://assets/audio/wheel_spin.mp3")
 const SEG_COLORS := [
-	Color("e63946"), Color("1f6fb2"), Color("ff9d2e"), Color("6a3a9f"),
-	Color("4caf20"), Color("20c7c9"), Color("d7a54a"), Color("9a45ee"),
+	Color("c64b56"), Color("327eb5"), Color("dc9133"), Color("784bb2"),
+	Color("479b65"), Color("279ba6"), Color("bf8741"), Color("9853b9"),
 ]
 const RADIUS := 232.0
+# Matches the supplied 3.683-second recording without changing its pitch.
+const SPIN_SECONDS := 3.68
 
 var safe_center: CenterContainer
 var dial: Control
@@ -17,11 +22,14 @@ var pointer: Control
 var spin_btn: Button
 var result_lbl: Label
 var note_lbl: Label
+var spin_audio: AudioStreamPlayer
 var angle := 0.0
 var spinning := false
 var win_index := 0
 var prize_gems := 0
 var prize_cash := 0
+var pending_prize: Dictionary = {}
+var dial_font: FontVariation
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -29,6 +37,15 @@ func _ready() -> void:
 	dim.color = Color(0.02, 0.03, 0.08, 0.88)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+
+	spin_audio = AudioStreamPlayer.new()
+	spin_audio.name = "WheelSpinAudio"
+	spin_audio.stream = SPIN_SOUND
+	spin_audio.volume_db = -6.0
+	add_child(spin_audio)
+	dial_font = FontVariation.new()
+	dial_font.base_font = FONT
+	dial_font.variation_embolden = 0.8
 
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var center := CenterContainer.new()
@@ -38,50 +55,58 @@ func _ready() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(Color("1b2f8a"), Color("0d1440"), 24, 4))
+	panel.add_theme_stylebox_override("panel", _box(Color("263846"), Color("e4ac4c"), 28, 5))
 	center.add_child(panel)
 	var m := MarginContainer.new()
 	for side in ["left", "right"]:
-		m.add_theme_constant_override("margin_" + side, 22)
-	m.add_theme_constant_override("margin_top", 18)
-	m.add_theme_constant_override("margin_bottom", 18)
+		m.add_theme_constant_override("margin_" + side, 20)
+	m.add_theme_constant_override("margin_top", 15)
+	m.add_theme_constant_override("margin_bottom", 16)
 	panel.add_child(m)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 9)
 	m.add_child(box)
 
 	var title := _label(40, 5)
-	title.text = "Lucky Wheel"
+	title.text = "LUCKY WHEEL"
+	title.add_theme_color_override("font_color", Color("ffdc80"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	var wheel_wrap := Control.new()
-	wheel_wrap.custom_minimum_size = Vector2(RADIUS * 2 + 40, RADIUS * 2 + 40)
+	wheel_wrap.name = "WheelArtwork"
+	wheel_wrap.custom_minimum_size = Vector2.ONE * (RADIUS * 2.0 + 80.0)
+	wheel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(wheel_wrap)
 	dial = Control.new()
 	dial.position = wheel_wrap.custom_minimum_size * 0.5
+	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dial.draw.connect(_draw_dial)
 	wheel_wrap.add_child(dial)
 	pointer = Control.new()
 	pointer.position = wheel_wrap.custom_minimum_size * 0.5
+	pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pointer.draw.connect(_draw_pointer)
 	wheel_wrap.add_child(pointer)
 
 	result_lbl = _label(32, 5)
 	result_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_lbl.custom_minimum_size = Vector2(0, 46)
-	result_lbl.add_theme_color_override("font_color", Color("ffe23f"))
+	result_lbl.add_theme_color_override("font_color", Color("ffdc80"))
 	box.add_child(result_lbl)
 
 	spin_btn = Button.new()
+	spin_btn.name = "SpinButton"
 	spin_btn.text = "SPIN"
 	spin_btn.custom_minimum_size = Vector2(300, 68)
-	spin_btn.add_theme_stylebox_override("normal", _box(Color("ffc93c"), Color("6b4a00"), 16, 4))
-	spin_btn.add_theme_stylebox_override("hover", _box(Color("ffd76a"), Color("6b4a00"), 16, 4))
-	spin_btn.add_theme_stylebox_override("disabled", _box(Color("6a6d85"), Color("23252e"), 16, 4))
+	spin_btn.add_theme_stylebox_override("normal", _box(Color("ffcb56"), Color("70431d"), 16, 4))
+	spin_btn.add_theme_stylebox_override("hover", _box(Color("ffe18a"), Color("70431d"), 16, 4))
+	spin_btn.add_theme_stylebox_override("pressed", _box(Color("d99b36"), Color("70431d"), 16, 4))
+	spin_btn.add_theme_stylebox_override("disabled", _box(Color("697780"), Color("303f49"), 16, 4))
 	spin_btn.add_theme_font_override("font", FONT)
 	spin_btn.add_theme_font_size_override("font_size", 32)
-	spin_btn.add_theme_color_override("font_color", Color("14161f"))
+	spin_btn.add_theme_color_override("font_color", Color("26323a"))
+	spin_btn.add_theme_color_override("font_disabled_color", Color("e8eceb"))
 	spin_btn.pressed.connect(_spin)
 	box.add_child(spin_btn)
 
@@ -92,12 +117,15 @@ func _ready() -> void:
 	box.add_child(note_lbl)
 
 	var close := Button.new()
-	close.text = "Close"
+	close.name = "CloseWheelButton"
+	close.text = "CLOSE"
 	close.custom_minimum_size = Vector2(300, 56)
-	close.add_theme_stylebox_override("normal", _box(Color("e63946"), Color("7a1020"), 14, 3))
+	close.add_theme_stylebox_override("normal", _box(Color("b64d52"), Color("612e34"), 14, 3))
+	close.add_theme_stylebox_override("hover", _box(Color("d86666"), Color("612e34"), 14, 3))
+	close.add_theme_stylebox_override("pressed", _box(Color("963b40"), Color("612e34"), 14, 3))
 	close.add_theme_font_override("font", FONT)
 	close.add_theme_font_size_override("font_size", 26)
-	close.pressed.connect(func(): closed.emit(); queue_free())
+	close.pressed.connect(_close)
 	box.add_child(close)
 
 	safe_center.minimum_size_changed.connect(func(): call_deferred("_fit"))
@@ -105,6 +133,22 @@ func _ready() -> void:
 	ScreenUtil.watch(self, _fit)
 	_fit()
 	_refresh_state()
+
+func _process(_delta: float) -> void:
+	# Also honor a setting changed while the overlay is already open.
+	if is_instance_valid(spin_audio) and spin_audio.playing and (not Sfx.enabled or not GameState.sound_enabled):
+		spin_audio.stop()
+
+func _exit_tree() -> void:
+	if is_instance_valid(spin_audio):
+		spin_audio.stop()
+
+func _close() -> void:
+	# The reward, if any, is already saved. Freeing the child stops its sound
+	# and kills the node-bound tween even when the user closes mid-animation.
+	if is_instance_valid(spin_audio): spin_audio.stop()
+	closed.emit()
+	queue_free()
 
 func _fit() -> void:
 	var safe := ScreenUtil.safe_rect(get_viewport())
@@ -125,27 +169,40 @@ func _refresh_state() -> void:
 func _spin() -> void:
 	if spinning or not GameState.can_spin_wheel():
 		return
+	var rolled := GameState.roll_wheel()
+	var prize := GameState.claim_wheel(rolled)
+	if prize.is_empty():
+		_refresh_state()
+		note_lbl.text = "Could not save your spin. Please try again."
+		return
+	win_index = rolled
+	pending_prize = prize.duplicate(true)
 	spinning = true
 	spin_btn.disabled = true
 	result_lbl.text = ""
 	note_lbl.text = "Spinning..."
-	win_index = GameState.roll_wheel()
-	# Land segment centre under the top pointer after 4 full turns.
+	# The committed segment ends with its centre exactly under the pointer,
+	# including when a wheel control is reused with a nonzero starting angle.
 	var seg := TAU / float(GameState.WHEEL_PRIZES.size())
-	var target := TAU * 4.0 + (TAU - (float(win_index) + 0.5) * seg)
+	var delta := TAU * 4.0 + fposmod(-(float(win_index) + 0.5) * seg - angle, TAU)
 	var start := angle
-	Sfx.play("upgrade")
+	if Sfx.enabled and GameState.sound_enabled:
+		spin_audio.play()
 	var tw := create_tween()
 	tw.tween_method(func(v: float):
 		angle = v
-		dial.queue_redraw(), start, start + target, 3.4)\
+		dial.queue_redraw(), start, start + delta, SPIN_SECONDS)\
 		.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(_landed)
 
 func _landed() -> void:
+	if not spinning:
+		return
 	spinning = false
-	angle = fmod(angle, TAU)
-	var prize := GameState.claim_wheel(win_index)
+	angle = fposmod(angle, TAU)
+	if is_instance_valid(spin_audio): spin_audio.stop()
+	var prize := pending_prize
+	pending_prize = {}
 	if prize.is_empty():
 		_refresh_state()
 		return
@@ -165,49 +222,60 @@ func _landed() -> void:
 func _draw_dial() -> void:
 	var n := GameState.WHEEL_PRIZES.size()
 	var seg := TAU / float(n)
-	# Rim
-	dial.draw_circle(Vector2.ZERO, RADIUS + 14, Color("0d1440"))
-	dial.draw_circle(Vector2.ZERO, RADIUS + 8, Color("ffd23f"))
+	# A layered physical rim and small rivets make the segments easier to read.
+	dial.draw_circle(Vector2(0, 7), RADIUS + 25, Color("15232d"))
+	dial.draw_circle(Vector2.ZERO, RADIUS + 24, Color("603f2d"))
+	dial.draw_circle(Vector2.ZERO, RADIUS + 18, Color("f4c45e"))
+	dial.draw_circle(Vector2.ZERO, RADIUS + 11, Color("b66d2f"))
+	dial.draw_circle(Vector2.ZERO, RADIUS + 5, Color("27323e"))
 	for i in range(n):
 		var a0 := angle + i * seg - PI / 2.0
 		var a1 := a0 + seg
 		var pts := PackedVector2Array([Vector2.ZERO])
-		var steps := 18
-		for s in range(steps + 1):
-			pts.append(Vector2.from_angle(a0 + (a1 - a0) * float(s) / steps) * RADIUS)
+		for s in range(21):
+			pts.append(Vector2.from_angle(a0 + (a1 - a0) * float(s) / 20.0) * RADIUS)
 		dial.draw_colored_polygon(pts, SEG_COLORS[i % SEG_COLORS.size()])
-		dial.draw_line(Vector2.ZERO, Vector2.from_angle(a0) * RADIUS, Color("0d1440"), 3.0)
-		# Prize label along the segment centre.
+		var inner := PackedVector2Array([Vector2.ZERO])
+		for s in range(21):
+			inner.append(Vector2.from_angle(a0 + (a1 - a0) * float(s) / 20.0) * (RADIUS - 34.0))
+		dial.draw_colored_polygon(inner, Color(1, 1, 1, 0.08))
+		dial.draw_line(Vector2.ZERO, Vector2.from_angle(a0) * RADIUS, Color("293440"), 4.0, true)
 		var mid := a0 + seg * 0.5
 		var p: Dictionary = GameState.WHEEL_PRIZES[i]
 		var txt := str(int(p.amount))
-		var fv := FontVariation.new()
-		fv.base_font = FONT
-		fv.variation_embolden = 0.8
 		var fs := 30
-		var w := fv.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var tp := Vector2.from_angle(mid) * (RADIUS * 0.66)
-		# Flip labels on the far half so no number ever reads upside-down.
+		var width := dial_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var text_pos := Vector2.from_angle(mid) * (RADIUS * 0.65)
 		var text_rot := mid + PI / 2.0
-		var wrapped := fposmod(mid + PI / 2.0, TAU)
+		var wrapped := fposmod(text_rot, TAU)
 		if wrapped > PI / 2.0 and wrapped < PI * 1.5:
 			text_rot += PI
-		dial.draw_set_transform(tp, text_rot, Vector2.ONE)
-		dial.draw_string_outline(fv, Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color("101218"))
-		dial.draw_string(fv, Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-		# Small gem / cash marker under the number.
-		var mark := Color("7fd7ff") if String(p.kind) == "gems" else Color("7CFC7C")
-		dial.draw_circle(Vector2(0, 22), 8, mark)
+		dial.draw_set_transform(text_pos, text_rot, Vector2.ONE)
+		dial.draw_string_outline(dial_font, Vector2(-width * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color("1b2731"))
+		dial.draw_string(dial_font, Vector2(-width * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		var icon: Texture2D = GEM_ICON if String(p.kind) == "gems" else CASH_ICON
+		dial.draw_texture_rect(icon, Rect2(-17, 4, 34, 34), false)
 		dial.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
-	dial.draw_circle(Vector2.ZERO, 42, Color("0d1440"))
-	dial.draw_circle(Vector2.ZERO, 34, Color("ffd23f"))
-	dial.draw_circle(Vector2.ZERO, 22, Color("e63946"))
+	for i in range(24):
+		var rivet := Vector2.from_angle(float(i) * TAU / 24.0) * (RADIUS + 14.0)
+		dial.draw_circle(rivet, 4.0, Color("fff0a9") if i % 2 == 0 else Color("73451f"))
+	dial.draw_circle(Vector2.ZERO, 44, Color("27323e"))
+	dial.draw_circle(Vector2.ZERO, 36, Color("f6c75e"))
+	dial.draw_circle(Vector2.ZERO, 30, Color("d78b35"))
+	var star := PackedVector2Array()
+	for i in range(10):
+		var r := 22.0 if i % 2 == 0 else 9.5
+		star.append(Vector2.from_angle(-PI / 2.0 + float(i) * PI / 5.0) * r)
+	dial.draw_colored_polygon(star, Color("fff0ad"))
 
 func _draw_pointer() -> void:
-	var tip := Vector2(0, -RADIUS + 6)
-	var pts := PackedVector2Array([tip, Vector2(-22, -RADIUS - 40), Vector2(22, -RADIUS - 40)])
-	pointer.draw_colored_polygon(pts, Color("ffffff"))
-	pointer.draw_polyline(pts + PackedVector2Array([tip]), Color("101218"), 4.0)
+	var top := -RADIUS - 36.0
+	var tip := Vector2(0, -RADIUS + 13.0)
+	var pts := PackedVector2Array([Vector2(-24, top), Vector2(24, top), Vector2(19, -RADIUS - 8), tip, Vector2(-19, -RADIUS - 8)])
+	pointer.draw_colored_polygon(pts, Color("26323e"))
+	var inner := PackedVector2Array([Vector2(-17, top + 6), Vector2(17, top + 6), Vector2(13, -RADIUS - 10), Vector2(0, -RADIUS + 3), Vector2(-13, -RADIUS - 10)])
+	pointer.draw_colored_polygon(inner, Color("e95958"))
+	pointer.draw_polyline(inner + PackedVector2Array([inner[0]]), Color("f6c75e"), 3.0, true)
 
 func _label(size: int, outline: int) -> Label:
 	var l := Label.new()

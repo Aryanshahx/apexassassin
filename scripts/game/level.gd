@@ -43,6 +43,10 @@ const ARROW_TEX := preload("res://assets/environment/depot/arrow_real.png")
 const TARGET_TEX := preload("res://assets/ui/target.png")
 const GEM_TEX := preload("res://assets/ui/gem_drop.png")
 const MONEY_TEX := preload("res://assets/ui/cash.png")
+const CASH_LOOT_SIZE := 40.0
+const GEM_LOOT_SIZE := 24.0
+const CASH_FLOAT_TEXT_SIZE := 34
+const CASH_FLOAT_ICON_SIZE := 40.0
 const KEY_TEX := preload("res://assets/ui/v72/key.png")
 const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
@@ -55,8 +59,8 @@ const BLOOD_PICKUP_RADIUS := 28.0
 const BLOOD_PRINT_SPACING := 24.0
 const BLOOD_PRINT_LIMIT := 180
 const GRASS_TILE := 32.0
-# Full 32-unit tiles: only the requested 4x4 square or 2x1 rectangle.
-const GRASS_SHAPES := [Vector2i(4, 4), Vector2i(2, 1)]
+# Full 32-unit tiles: the three requested sizes, with at most two per level.
+const GRASS_SHAPES := [Vector2i(4, 4), Vector2i(1, 3), Vector2i(2, 3)]
 const ActorRigScript := preload("res://scripts/game/six_enemy_rig.gd")
 # Ten selectable characters. Guards keep their approved gun rig.
 const FiveLookPlayerRig := preload("res://scripts/game/ten_character_player.gd")
@@ -585,8 +589,10 @@ func _gallery_is_corridor(point: Vector2) -> bool:
 	return mini(spans[0], spans[1]) <= 10 and maxi(spans[0], spans[1]) >= 5
 
 func _gallery_clear_of_props(patch: Rect2) -> bool:
+	# An open gallery must not touch a prop; prop-side patches use the exact
+	# shared edge below. Do not add an artificial margin around prop artwork.
 	for prop: Rect2 in crate_rects:
-		if patch.grow(2.0).intersects(prop,true): return false
+		if patch.intersects(prop, true): return false
 	return true
 
 func _has_free_gallery() -> bool:
@@ -596,6 +602,12 @@ func _has_free_gallery() -> bool:
 
 func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, bounds: Rect2, require_free: bool = false, prop_index: int = -1) -> bool:
 	if not GRASS_SHAPES.has(shape): return false
+	# Enforce the per-level limit even if a future caller tries a third size.
+	var used_shapes: Array[Vector2i] = []
+	for group: Dictionary in grass_groups:
+		var current := Vector2i((group.bounds as Rect2).size / GRASS_TILE)
+		if not used_shapes.has(current): used_shapes.append(current)
+	if used_shapes.size() >= 2 and not used_shapes.has(shape): return false
 	var patch := Rect2(position, Vector2(shape) * GRASS_TILE)
 	if not bounds.encloses(patch) or patch.grow(24.0).has_point(player_pos): return false
 	if require_free and not _gallery_clear_of_props(patch): return false
@@ -645,12 +657,12 @@ func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, 
 	if chosen_side < 0: return false
 	grass_rects.append_array(tiles)
 	grass_groups.append({"layout":"%s-%dx%d" % ["prop" if prop_index >= 0 else "gallery", shape.x,shape.y], "tiles":tiles, "cells":cells,
-		"bounds":patch, "prop_index":prop_index, "side":long_side if long_side >= 0 else chosen_side, "gallery":prop_index < 0})
+		"bounds":patch, "shape":shape, "prop_index":prop_index, "side":long_side if long_side >= 0 else chosen_side, "gallery":prop_index < 0})
 	return true
 
 func _try_prop_grass(shape: Vector2i, prop_order: Array[int], region: int, bounds: Rect2) -> bool:
-	# Reuse the same floor, spacing, player-region and guard-entry validator for
-	# both requested sizes. A prop-side patch touches but never covers the art.
+	# All three sizes share floor and guard-entry checks. A prop-side patch
+	# touches the exact prop edge without a gap or overlapping its collision.
 	var size := Vector2(shape) * GRASS_TILE
 	for prop_index in prop_order:
 		var prop: Rect2 = crate_rects[prop_index]
@@ -686,9 +698,11 @@ func _build_grass() -> void:
 		var j := local_rng.randi_range(0,i)
 		var temp = order[i]; order[i] = order[j]; order[j] = temp
 
-	# The small rectangle fits almost everywhere. Give the 4x4 a genuine
-	# chance first; otherwise early 2x1 placements crowd it out in nearly every
-	# map. Every candidate still has to satisfy the original safety checks.
+	# Give 4x4 a genuine chance first, before a small patch can occupy its only
+	# safe location. Alternate the companion size between levels. If 4x4 cannot
+	# fit, both requested narrow rectangles remain available instead.
+	var small := Vector2i(1,3) if int(data.id) % 2 == 0 else Vector2i(2,3)
+	var other_small := Vector2i(2,3) if small == Vector2i(1,3) else Vector2i(1,3)
 	var have_large := _try_prop_grass(Vector2i(4,4), prop_order, region, bounds)
 	if not have_large:
 		for anchor: Vector2i in order:
@@ -698,30 +712,46 @@ func _build_grass() -> void:
 					have_large = true
 					break
 			if have_large: break
+	var choices: Array[Vector2i] = []
+	if have_large:
+		choices.append(Vector2i(4,4)); choices.append(small)
+	else:
+		choices.append(small); choices.append(other_small)
 
-	# Keep a prop-side patch when there is room, using the requested 2x1 size.
+	# Place one patch flush against a prop when valid, and retain an open patch
+	# elsewhere when the map permits it. Never add a spacer to a prop edge.
 	var have_prop := false
-	for group in grass_groups:
+	for group: Dictionary in grass_groups:
 		if int(group.prop_index) >= 0: have_prop = true
 	if not have_prop and grass_groups.size() < desired:
-		_try_prop_grass(Vector2i(2,1), prop_order, region, bounds)
+		for shape: Vector2i in [choices[1], choices[0]]:
+			if _try_prop_grass(shape, prop_order, region, bounds): break
 
-	# Preserve the marked level-8 gallery only when the new allowed size fits.
 	if int(data.id) == 8:
-		for spec in [[Vector2(8.5,50.5),Vector2i(4,4)], [Vector2(16.5,35.5),Vector2i(2,1)]]:
+		for spec in [[Vector2(8.5,50.5),choices[0]], [Vector2(16.5,35.5),choices[1]]]:
 			if grass_groups.size() >= desired: return
 			_try_gallery_grass(ORIGIN + Vector2(spec[0]) * GRASS_TILE, spec[1], region, bounds, true)
 
-	# Fill remaining spots in open galleries while keeping separation, valid
-	# player access and a real, collision-safe guard approach to every patch.
+	# Prefer the not-yet-used size for variety, while allowing a single size if
+	# that is all the walkable terrain can safely accommodate.
 	for pass_no in range(2):
 		for anchor: Vector2i in order:
 			var start := ORIGIN + (Vector2(anchor) + Vector2.ONE * 0.5) * GRASS_TILE
-			for offset in range(GRASS_SHAPES.size()):
-				var shape: Vector2i = GRASS_SHAPES[(offset + int(data.id) + grass_groups.size()) % GRASS_SHAPES.size()]
+			var preferred: Array[Vector2i] = choices.duplicate()
+			if not grass_groups.is_empty() and Vector2i(grass_groups[0].shape) == preferred[0]:
+				preferred.reverse()
+			for shape: Vector2i in preferred:
 				if pass_no == 0 and not _gallery_is_corridor(start + Vector2(shape) * GRASS_TILE * 0.5): continue
 				if _try_gallery_grass(start,shape,region,bounds,true): break
 			if grass_groups.size() >= desired: return
+
+	# In a tight map, additional flush prop-side spots are better than dropping
+	# a patch or relaxing collision/reachability checks.
+	while grass_groups.size() < desired:
+		var before := grass_groups.size()
+		for shape: Vector2i in choices:
+			if _try_prop_grass(shape, prop_order, region, bounds): break
+		if grass_groups.size() == before: break
 
 func _grass_probe_for_guard(g: Dictionary, point: Vector2, direction: Vector2) -> Vector2:
 	# Search a reachable tile inside the entered patch. Guards remember the
@@ -2771,7 +2801,8 @@ func _draw() -> void:
 	for part in loot_particles:
 		var icon: Texture2D = GEM_TEX if part.kind == "diamond" else MONEY_TEX
 		var bob: float = sin(part.t * 6) * 3
-		draw_texture_rect(icon, Rect2(part.pos + Vector2(-12, -12 + bob), Vector2(24, 24)), false)
+		var icon_size := GEM_LOOT_SIZE if part.kind == "diamond" else CASH_LOOT_SIZE
+		draw_texture_rect(icon, Rect2(part.pos - Vector2.ONE * icon_size * 0.5 + Vector2(0, bob), Vector2.ONE * icon_size), false)
 	# Bullets.
 	for b in bullets:
 		var ability := String(b.get("ability", "guard"))
@@ -2815,10 +2846,11 @@ func _draw() -> void:
 			var txt := "+%d" % int(e.amount)
 			var icon: Texture2D = GEM_TEX if e.kind == "diamondtext" else MONEY_TEX
 			var fv := fx_font
-			var fs := 27
+			var fs := 27 if e.kind == "diamondtext" else CASH_FLOAT_TEXT_SIZE
+			var icon_size := 26.0 if e.kind == "diamondtext" else CASH_FLOAT_ICON_SIZE
 			var tw2 := fv.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var tp: Vector2 = e.pos + Vector2(-(tw2 + 28.0) * 0.5 + 28.0, -rise)
-			draw_texture_rect(icon, Rect2(tp + Vector2(-30, -23), Vector2(26, 26)), false, Color(1, 1, 1, k))
+			var tp: Vector2 = e.pos + Vector2(-(tw2 + icon_size + 4.0) * 0.5 + icon_size + 4.0, -rise)
+			draw_texture_rect(icon, Rect2(tp + Vector2(-icon_size - 4.0, -icon_size + 3.0), Vector2.ONE * icon_size), false, Color(1, 1, 1, k))
 			draw_string_outline(fv, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0.06, 0.07, 0.1, k))
 			var tint := Color(0.53, 0.95, 1.0, k) if e.kind == "diamondtext" else Color(0.55, 1.0, 0.43, k)
 			draw_string(fv, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tint)
@@ -3058,8 +3090,13 @@ func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_r
 		_animate_win_cash.call_deferred(overlay, reward_source, cash_reward)
 
 func _animate_win_cash(target_overlay: Control, source: Control, amount: int) -> void:
-	# Layout first; the already-saved reward never depends on this visual.
-	await get_tree().process_frame
+	# A player may leave immediately after winning, before this deferred call
+	# executes. Skip the cosmetic effect if its level is no longer in the tree;
+	# the reward was already saved independently of this animation.
+	if not is_inside_tree(): return
+	var tree := get_tree()
+	await tree.process_frame
+	if not is_inside_tree(): return
 	if is_instance_valid(target_overlay) and target_overlay == overlay and is_instance_valid(source) and is_instance_valid(money_icon):
 		RewardCollection.show_reward(target_overlay, source, money_icon, amount)
 

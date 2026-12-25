@@ -93,7 +93,7 @@ func _run() -> void:
 			for cover: Rect2 in m.wall_rects + m.crate_rects:
 				if patch.intersects(cover,false): clear = false
 			check(clear, "level %d grass does not cover any wall or prop" % number)
-			check(patch.size in [Vector2(128,128),Vector2(64,32)] and g.tiles.size() == roundi(patch.size.x*patch.size.y/(32.0*32.0)), "level %d uses a complete 4x4 or 2x1 rectangle" % number)
+			check(patch.size in [Vector2(128,128),Vector2(32,96),Vector2(64,96)] and g.tiles.size() == roundi(patch.size.x*patch.size.y/(32.0*32.0)), "level %d uses a complete 4x4, 1x3 or 2x3 rectangle" % number)
 			var guard_tile := false
 			for tile: Rect2 in g.tiles:
 				var cell: Vector2i = m._to_cell(tile.get_center())
@@ -102,7 +102,7 @@ func _run() -> void:
 			check(guard_can_approach(m,g), "level %d grass has a guard-clear entry and reachable search tile" % number)
 		check(m.blocking_rects == before and m.guard_blocking_rects == guard_before, "level %d adds no collision or blockers" % number)
 		m.free()
-	check(shape_counts.has("prop-2x1") and shape_counts.has("prop-4x4") and shape_counts.has("gallery-2x1") and shape_counts.has("gallery-4x4") and group_count >= 200 and group_count <= 300, "both requested complete patch sizes occur in open and prop-edge locations")
+	check(shape_counts.has("prop-1x3") and shape_counts.has("prop-2x3") and shape_counts.has("prop-4x4") and shape_counts.has("gallery-1x3") and shape_counts.has("gallery-2x3") and shape_counts.has("gallery-4x4") and group_count >= 200 and group_count <= 300, "all requested complete patch sizes occur in open and prop-edge locations")
 	print("WALKABLE GALLERY GRASS: ", group_count, " spots and ",tile_count," tiles across 100 levels")
 
 	var world := World.new()
@@ -186,8 +186,8 @@ func _run() -> void:
 			1: edge.y = box.position.y
 			2: edge.x = box.end.x
 			3: edge.x = box.position.x
-		# New narrow 2x1 patches may have a shorter clear approach than the
-		# previous sizes; still require a real walkable, unobstructed entry.
+		# Narrow patches may have a shorter clear approach than the square;
+		# still require a real walkable, unobstructed entry.
 		var start := Vector2(INF, INF)
 		for reach in [85.0, 65.0, 45.0, 30.0]:
 			var candidate: Vector2 = edge - dir * float(reach)

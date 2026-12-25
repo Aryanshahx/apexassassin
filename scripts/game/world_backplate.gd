@@ -122,7 +122,7 @@ func _draw_source_grass() -> void:
         var bridge := _grass_prop_underlay(group.bounds, level.crate_rects[prop_index])
         if bridge.has_area():
             draw_texture_rect(GRASS_SEAM, bridge, false, Color(1, 1, 1, 0.95))
-    # The actual concealment remains exactly the complete 2x2/3x3 tiles.
+    # Concealment remains exactly the complete requested rectangular tiles.
     for tile: Rect2 in level.grass_rects:
         if is_equal_approx(tile.size.x, float(level.GRASS_TILE)) and is_equal_approx(tile.size.y, float(level.GRASS_TILE)):
             draw_texture_rect(GRASS, tile, false, Color(1, 1, 1, 0.54))

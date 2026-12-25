@@ -24,12 +24,12 @@ static func show_reward(layer: Control, source: Control, destination: Control, a
 	amount_label.text = "+%d CASH" % amount
 	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amount_label.add_theme_font_override("font", FONT)
-	amount_label.add_theme_font_size_override("font_size", 30)
+	amount_label.add_theme_font_size_override("font_size", 38)
 	amount_label.add_theme_color_override("font_color", Color("baff8f"))
 	amount_label.add_theme_color_override("font_outline_color", Color("173526"))
-	amount_label.add_theme_constant_override("outline_size", 4)
-	amount_label.position = start + Vector2(-95, -42)
-	amount_label.size = Vector2(190, 45)
+	amount_label.add_theme_constant_override("outline_size", 5)
+	amount_label.position = start + Vector2(-160, -54)
+	amount_label.size = Vector2(320, 56)
 	amount_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	effect.add_child(amount_label)
 	var label_tween := effect.create_tween().set_parallel(true)
@@ -42,7 +42,7 @@ static func show_reward(layer: Control, source: Control, destination: Control, a
 		icon.texture = CASH
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.size = Vector2(32, 32)
+		icon.size = Vector2(50, 50)
 		icon.pivot_offset = icon.size * 0.5
 		icon.position = start - icon.pivot_offset
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE

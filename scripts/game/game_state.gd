@@ -738,12 +738,21 @@ func claim_wheel(index: int) -> Dictionary:
 		return {}
 	var i := clampi(index, 0, WHEEL_PRIZES.size() - 1)
 	var prize: Dictionary = WHEEL_PRIZES[i]
+	var old_cash := cash
+	var old_gems := gems
+	var old_day := last_wheel_day
 	if String(prize.kind) == "gems":
 		gems += int(prize.amount)
 	else:
 		cash += int(prize.amount)
 	last_wheel_day = Time.get_date_string_from_system()
-	save_game()
+	# The reward and daily entitlement are one atomic save. On failure the
+	# player may retry; no unsaved prize or consumed spin is displayed.
+	if not save_game():
+		cash = old_cash
+		gems = old_gems
+		last_wheel_day = old_day
+		return {}
 	return prize
 
 ## Legacy helper kept so older callers still work.

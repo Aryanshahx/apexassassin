@@ -253,13 +253,15 @@ func _resource_pill(kind: String, pos: Vector2, icon: Texture2D) -> Panel:
 	ic.texture = icon
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.position = Vector2(8, 29)
-	ic.size = Vector2(40, 40)
+	# Larger artwork, still centred in the pill and separate from the value and
+	# the existing information button. The pill itself does not move.
+	ic.position = Vector2(3, 19)
+	ic.size = Vector2(60, 60)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(ic)
 	var value := _font(26, 2)
-	value.position = Vector2(51, 25)
-	value.size = Vector2(68, 48)
+	value.position = Vector2(64, 25)
+	value.size = Vector2(56, 48)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	value.clip_text = true
@@ -329,7 +331,7 @@ func _build_character_stage() -> void:
 func _build_action_cards() -> void:
 	var knives := _action_card("KnivesButton", "KNIVES", preload("res://assets/home/card_upgrade.png"), Color("17b7a7"), 108.0, _open_knives)
 	action_nodes.append(knives)
-	wheel_button = _action_card("WheelButton", "WHEEL", preload("res://assets/ui/wheel.png"), Color("8d48b7"), 286.0, _spin_wheel)
+	wheel_button = _action_card("WheelButton", "WHEEL", preload("res://assets/ui/wheel_polished.svg"), Color("8d48b7"), 286.0, _spin_wheel)
 	action_nodes.append(wheel_button)
 	var shop := _action_card("ShopButton", "SHOP", preload("res://assets/ui/shop.png"), Color("17b7a7"), 464.0, _open_knives)
 	action_nodes.append(shop)
@@ -609,7 +611,7 @@ func _fit_amount(label: Label) -> void:
 	# label/button. Scale the amount text only as much as its actual width needs.
 	var size := 26
 	var font := label.get_theme_font("font")
-	while size > 10 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > label.size.x - 3.0:
+	while size > 6 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > label.size.x - 3.0:
 		size -= 1
 	label.add_theme_font_size_override("font_size", size)
 
@@ -984,7 +986,7 @@ func _open_settings() -> void:
 	# an older download without touching progress, data or signing settings.
 	var build_id := _font(18, 0)
 	build_id.name = "BuildIdentity"
-	build_id.text = "BUILD: MOBILE-1 / REPAIR-7 / ARSENAL-1"
+	build_id.text = "BUILD: MOBILE-1 / REPAIR-7 / ARSENAL-1 / POLISH-1"
 	build_id.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	build_id.add_theme_color_override("font_color", Color("c5d3db"))
 	box.add_child(build_id)

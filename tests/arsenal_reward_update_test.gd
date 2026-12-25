@@ -157,7 +157,7 @@ func _run() -> void:
 
 	# Validate generated shape dimensions for the complete authored campaign.
 	var Level = load("res://scripts/game/level.gd")
-	var counts := {"4x4":0, "2x1":0}
+	var counts := {"4x4":0, "1x3":0, "2x3":0}
 	for n in range(1, 101):
 		var lv = Level.new()
 		lv._load_level(n)
@@ -169,11 +169,11 @@ func _run() -> void:
 		for patch: Dictionary in lv.grass_groups:
 			var b: Rect2 = patch.bounds
 			var shape := Vector2i(roundi(b.size.x / 32.0), roundi(b.size.y / 32.0))
-			var valid := shape == Vector2i(4,4) or shape == Vector2i(2,1)
-			check(valid and patch.tiles.size() == shape.x * shape.y, "level %d has only complete requested 4x4 or 2x1 grass" % n)
+			var valid := shape in [Vector2i(4,4), Vector2i(1,3), Vector2i(2,3)]
+			check(valid and patch.tiles.size() == shape.x * shape.y, "level %d has only complete requested 4x4, 1x3 or 2x3 grass" % n)
 			if valid: counts["%dx%d" % [shape.x,shape.y]] += 1
 		lv.free()
-	check(counts["4x4"] > 0 and counts["2x1"] > 0, "both requested grass sizes occur")
+	check(counts["4x4"] > 0 and counts["1x3"] > 0 and counts["2x3"] > 0, "all three requested grass sizes occur")
 
 	check(sfx.streams.has("money_collection") and sfx.streams.money_collection.resource_path == "res://assets/audio/money_collection.mp3", "supplied collection MP3 is imported into the sound pool")
 	check(sfx.streams.has("hurt") and sfx.streams.hurt.resource_path == "res://assets/audio/hurt.mp3", "original tracked damage sound remains in use")
