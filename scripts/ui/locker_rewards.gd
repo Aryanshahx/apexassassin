@@ -188,6 +188,7 @@ func _ready() -> void:
 	done.pressed.connect(_finish)
 	stage.add_child(done)
 	get_viewport().size_changed.connect(_fit)
+	ScreenUtil.watch(self, _fit)
 	_fit()
 	_refresh()
 

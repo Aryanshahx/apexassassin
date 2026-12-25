@@ -47,6 +47,19 @@ func detached_alpha_pixels(texture: Texture2D) -> int:
 		largest = maxi(largest,queue.size())
 	return total-largest
 
+func layer_is_original_pixels(layer: Texture2D, source: Texture2D) -> bool:
+	var part := layer.get_image(); var original := source.get_image()
+	if part == null or original == null: return false
+	if part.is_compressed(): part.decompress()
+	if original.is_compressed(): original.decompress()
+	if part.get_size() != original.get_size(): return false
+	for y in range(part.get_height()):
+		for x in range(part.get_width()):
+			var pixel := part.get_pixel(x,y)
+			if pixel.a > 0.0 and not pixel.is_equal_approx(original.get_pixel(x,y)):
+				return false
+	return true
+
 func _run() -> void:
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["","/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
@@ -63,31 +76,35 @@ func _run() -> void:
 	for id in Choice.SUPERIOR_LOOKS:
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id,"player"); actor.set_process(false)
 		var body := actor.visual.get_node("ReferenceBody") as Sprite2D
-		check(body.texture != null and body.texture.resource_path == "res://assets/characters/superior-roster-v2/%s.webp" % id, id + " renders the entire supplied portrait")
-		check(body.material == actor.superior_material and actor.superior_material.shader != null, id + " has the continuous motion shader")
-		check(actor.knife_shoulder.get_node_or_null("Art") == null and actor.knife_elbow.get_node_or_null("ForearmArt") == null and actor.wrist.get_node_or_null("HandArt") == null and actor.free_pivot.get_node_or_null("HandArt") == null, id + " has no separately cut Superior arm or hand sprites")
-		check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.free_pivot.get_parent() == actor.free_shoulder, id + " retains its logical moving joints")
-		check(actor.weapon_art.get_parent() == actor.wrist and body.get_index() > actor.knife_shoulder.get_index(), id + " draws the supplied fist over the independently selected weapon")
+		var knife := actor.superior_knife_arm
+		var free := actor.superior_free_arm
+		var folder := "res://assets/characters/superior-rig-v7/%s/" % id
+		check(body.texture.resource_path == folder + "body.png" and knife.texture.resource_path == folder + "knife.png" and free.texture.resource_path == folder + "free.png", id + " uses cleaned layers from its supplied art")
+		check(knife != free and knife.material == actor.superior_material and free.material == actor.superior_free_material, id + " animates two distinct complete arms")
+		for layer in [body,knife,free]:
+			check(detached_alpha_pixels(layer.texture) == 0, id + " layer " + layer.name + " has no detached alpha pieces")
+			check(layer_is_original_pixels(layer.texture,Choice.portrait(id)), id + " layer " + layer.name + " contains only supplied source pixels")
+		check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.free_pivot.get_parent() == actor.free_shoulder, id + " retains its moving joints")
+		check(actor.weapon_art.get_parent() == actor.wrist and knife.get_index() > actor.knife_elbow.get_index(), id + " draws the hand over the independently selected weapon")
 		actor.set_moving(true); actor._process(0.11)
-		var walk_grip: Vector2 = actor.superior_material.get_shader_parameter("grip_shift")
-		var walk_free: Vector2 = actor.superior_material.get_shader_parameter("other_shift")
-		check(walk_grip.length() > 0.001 and walk_free.length() > 0.001, id + " moves both intact arms while walking")
+		var walk_pose := rotations(actor)
+		check(is_equal_approx(walk_pose[0],walking[0]) and is_equal_approx(walk_pose[1],walking[1]) and is_equal_approx(walk_pose[2],walking[2]) and is_equal_approx(walk_pose[3],walking[3]-deg_to_rad(8.0)) and is_equal_approx(walk_pose[4],walking[4]), id + " uses Standard's independent walking angles, with a separated neutral free hand")
 		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " never displays foreign Standard leg and foot fragments")
 		actor.play_anim("attack",true); actor._process(0.075)
-		var attack_grip: Vector2 = actor.superior_material.get_shader_parameter("grip_shift")
-		var attack_free: Vector2 = actor.superior_material.get_shader_parameter("other_shift")
-		check(attack_grip.distance_to(walk_grip) > 0.001 and attack_free.distance_to(walk_free) > 0.001, id + " changes both arm deformations on attack")
-		var center: Vector2 = actor.superior_material.get_shader_parameter("grip_center")
-		var size := body.texture.get_size()
-		var original := Vector2i(roundi(center.x * size.x),roundi(center.y * size.y))
-		var image := body.texture.get_image()
-		check(Rect2i(Vector2i.ZERO,image.get_size()).has_point(original) and image.get_pixelv(original).a > 0.5, id + " original gripping fist is opaque")
+		var attack_pose := rotations(actor)
+		check(is_equal_approx(attack_pose[0],attacking[0]) and is_equal_approx(attack_pose[1],attacking[1]) and is_equal_approx(attack_pose[2],attacking[2]) and is_equal_approx(attack_pose[3],attacking[3]-deg_to_rad(8.0)) and is_equal_approx(attack_pose[4],attacking[4]), id + " uses Standard's independent attack angles")
+		check(is_equal_approx(float(actor.superior_material.get_shader_parameter("bend_angle")),actor.knife_elbow.rotation) and is_equal_approx(float(actor.superior_free_material.get_shader_parameter("hand_angle")),actor.free_pivot.rotation), id + " passes actual joint rotations to each continuous layer")
+		var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+		var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+		var expected := elbow + (hand-elbow).rotated(actor.knife_elbow.rotation)
+		var image := knife.texture.get_image()
+		check(image.get_pixelv(Vector2i(roundi(hand.x),roundi(hand.y))).a > 0.5, id + " original gripping fist is opaque")
 		for weapon in Choice.WEAPONS:
 			actor.set_knife(weapon); weapon_combinations += 1
 			var g: Array = Meta.WEAPON_GRIP[weapon]
 			var grip := Vector2(float(g[0]),float(g[1]))
-			var actual_uv: Vector2 = body.to_local(actor.weapon_art.to_global(grip)) / size
-			check(actual_uv.distance_to(center + attack_grip) * size.x < 0.03, id + "/" + weapon + " grip follows the deformed intact fist during attack")
+			var actual: Vector2 = knife.to_local(actor.weapon_art.to_global(grip))
+			check(actual.distance_to(expected) < 0.04, id + "/" + weapon + " grip follows the bent gripping fist during attack")
 		actor.free()
 	standard.free()
 
@@ -103,7 +120,7 @@ func _run() -> void:
 		for group: Dictionary in map.grass_groups:
 			group_count += 1
 			var box: Rect2 = group.bounds
-			check(is_equal_approx(box.size.x,box.size.y) and box.size.x in [64.0,96.0] and group.tiles.size() in [4,9], "level %d patch is exactly a complete 2x2 or 3x3 tile square" % n)
+			check(box.size in [Vector2(64,64),Vector2(96,96),Vector2(64,96),Vector2(96,64)] and group.tiles.size() == roundi(box.size.x*box.size.y/(32.0*32.0)), "level %d patch is a complete 2x2, 3x3 or rotated 2x3 rectangle" % n)
 			var clear := true
 			for cover: Rect2 in map.wall_rects + map.crate_rects:
 				if box.intersects(cover,false): clear = false
@@ -113,14 +130,14 @@ func _run() -> void:
 				var prop: Rect2 = map.crate_rects[int(group.prop_index)]
 				var vertical := (absf(box.end.x-prop.position.x)<0.01 or absf(prop.end.x-box.position.x)<0.01) and absf(box.get_center().y-prop.get_center().y)<0.01
 				var horizontal := (absf(box.end.y-prop.position.y)<0.01 or absf(prop.end.y-box.position.y)<0.01) and absf(box.get_center().x-prop.get_center().x)<0.01
-				check(vertical or horizontal, "level %d prop square is centered and flush" % n)
+				check(vertical or horizontal, "level %d prop patch is centered and flush" % n)
 				var seam_world := World.new()
 				var bridge: Rect2 = seam_world._grass_prop_underlay(box,prop)
 				check(bridge.has_area() and prop.encloses(bridge) and box.intersects(bridge,true), "level %d visual grass underlay closes the real prop edge without adding tiles" % n)
 				seam_world.free()
 			else:
 				has_open = true
-				check(map._gallery_clear_of_props(box), "level %d open square is separate from props" % n)
+				check(map._gallery_clear_of_props(box), "level %d open patch is separate from props" % n)
 		if has_prop: prop_levels += 1
 		if has_open: open_levels += 1
 		check(map.blocking_rects == blockers and map.guard_blocking_rects == guard_blockers, "level %d leaves player and guard physics untouched" % n)
@@ -131,7 +148,7 @@ func _run() -> void:
 			if world._cover_top_rect(cover) != cover: same = false
 		check(same, "level %d cover displays at unchanged collision footprints" % n)
 		world.free(); map.free()
-	check(prop_levels == 100 and open_levels == 100, "every level has both a prop-edge and an open square")
+	check(prop_levels == 100 and open_levels == 100, "every level has both a prop-edge and an open patch")
 	var probe = Level.new(); probe._load_level(8); probe._build_grid(); probe._build_walkable_regions()
 	var world := World.new(); world.setup(probe,true)
 	var sample := Rect2(probe.player_pos + Vector2(30,20),Vector2(64,64))
@@ -140,5 +157,5 @@ func _run() -> void:
 	var top_after := world._cover_top_rect(sample)
 	check(top_before == sample and top_after == sample and not probe.has_method("_refresh_prop_depth"), "cover geometry is independent of player position and velocity")
 	world.free(); probe.free()
-	print("REPAIRED RIG / SQUARE GRASS / STABLE COVER: ",checks," checks, ",failures," failures; ",group_count," patches, ",prop_levels," prop levels, ",covers," unchanged cover footprints, ",weapon_combinations," Superior/weapon combinations")
+	print("REPAIRED RIG / COMPLETE GRASS / STABLE COVER: ",checks," checks, ",failures," failures; ",group_count," patches, ",prop_levels," prop levels, ",covers," unchanged cover footprints, ",weapon_combinations," Superior/weapon combinations")
 	quit(1 if failures else 0)

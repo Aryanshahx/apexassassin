@@ -58,6 +58,7 @@ func _ready() -> void:
 	bar.add_theme_stylebox_override("fill", fill)
 	add_child(bar)
 	get_viewport().size_changed.connect(_fit)
+	ScreenUtil.watch(self, _fit)
 	_fit()
 
 	var tween := create_tween()

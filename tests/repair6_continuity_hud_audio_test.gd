@@ -1,6 +1,6 @@
 extends SceneTree
-## Isolated checks: intact animated Superior art and grips, safe resource rows,
-## square/prop visual seam, suppressed notices and real-damage audio behavior.
+## Isolated checks: independent Superior arms and grips, safe resource rows,
+## prop visual seam, suppressed notices and real-damage audio behavior.
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const Rig := preload("res://scripts/game/ten_character_player.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
@@ -31,26 +31,26 @@ func _run() -> void:
  var combinations := 0
  for id in Choice.SUPERIOR_LOOKS:
   var actor := Rig.new(); root.add_child(actor); actor.setup(id, "player"); actor.set_process(false)
-  var body: Sprite2D = actor.superior_body
-  var size: Vector2 = body.texture.get_size()
+  var arm: Sprite2D = actor.superior_knife_arm
+  var free: Sprite2D = actor.superior_free_arm
   var mat: ShaderMaterial = actor.superior_material
-  check(body.texture == Choice.portrait(id) and mat != null, id + " uses exact supplied art, not a reconstruction")
-  check(Vector2(mat.get_shader_parameter("grip_shift")) == Vector2.ZERO and Vector2(mat.get_shader_parameter("other_shift")) == Vector2.ZERO, id + " begins without deformation")
+  check(arm != null and free != null and arm != free and arm.material == mat and free.material == actor.superior_free_material, id + " uses independently moving complete arms")
   actor.set_moving(true)
   for pose in range(7):
    if pose == 4: actor.play_anim("attack", true)
    actor._process(0.05)
-   var shift: Vector2 = mat.get_shader_parameter("grip_shift")
-   var other: Vector2 = mat.get_shader_parameter("other_shift")
-   var center: Vector2 = mat.get_shader_parameter("grip_center")
-   check((shift * size).length() < 14.0 and (other * size).length() < 14.0, id + " pose %d uses bounded smooth deformation" % pose)
+   check(is_equal_approx(float(mat.get_shader_parameter("bend_angle")), actor.knife_elbow.rotation) and is_equal_approx(float(mat.get_shader_parameter("hand_angle")), actor.wrist.rotation), id + " pose %d bends its coherent elbow and gripping hand" % pose)
+   check(is_equal_approx(float(actor.superior_free_material.get_shader_parameter("hand_angle")), actor.free_pivot.rotation), id + " pose %d bends its separate free hand" % pose)
    check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " pose %d has no alien limb sprites" % pose)
+   var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+   var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+   var expected := elbow + (hand-elbow).rotated(actor.knife_elbow.rotation)
    for weapon in Choice.WEAPONS:
     actor.set_knife(weapon); combinations += 1
     var g: Array = Meta.WEAPON_GRIP[weapon]
-    var pos := Vector2(float(g[0]),float(g[1]))
-    var grip_uv: Vector2 = body.to_local(actor.weapon_art.to_global(pos)) / size
-    check(grip_uv.distance_to(center + shift) * size.x < 0.04, id + "/" + weapon + " pose %d keeps its weapon at the original moving fist" % pose)
+    var grip := Vector2(float(g[0]),float(g[1]))
+    var actual: Vector2 = arm.to_local(actor.weapon_art.to_global(grip))
+    check(actual.distance_to(expected) < 0.04, id + "/" + weapon + " pose %d follows the pivot of the bent gripping hand" % pose)
   actor.free()
 
  gs.cash = 123456789; gs.gems = 987654321; gs.keys_collected = 2; gs.locker_board = {}
@@ -103,12 +103,12 @@ func _run() -> void:
  check(home.cash_label.text == "123456789" and home.gems_label.text == "987654321" and home.keys_label.text == "2", "home resource row reads the actual cash, diamond and key values")
  gs.keys_collected = 1; home._refresh_values()
  check(home.keys_label.text == "1", "home key amount refreshes without resetting progress")
- check(home.find_child("CashCaption",true,false) == null and home.find_child("DiamondsCaption",true,false) == null and home.find_child("CashButton",true,false) == null and home.find_child("DiamondsButton",true,false) == null, "home resource captions and popup buttons are absent")
+ check(home.find_child("CashCaption",true,false) == null and home.find_child("DiamondsCaption",true,false) == null and home.find_child("CashButton",true,false) != null and home.find_child("DiamondsButton",true,false) != null and home.find_child("KeysButton",true,false) != null, "home has all three explicitly requested information buttons")
  gs.mission2_claimed = false; var before: int = gs.cash
  home._claim_mission(2); await process_frame
  check(gs.cash == before + 200 and home.find_child("CenteredToast",true,false) == null, "claim still pays once without displaying a notice")
  home._claim_mission(2); home._toast("suppressed")
  check(gs.cash == before + 200 and home.find_child("CenteredToast",true,false) == null, "repeat claim and other transient messages stay silent")
  home.queue_free(); await process_frame
- print("REPAIR-6 CONTINUITY / HUD / HURT: ", checks, " checks, ", failures, " failures; ", combinations, " moving weapon/hand combinations; audio=", expected)
+ print("REPAIR-7 RIG / HUD / HURT: ", checks, " checks, ", failures, " failures; ", combinations, " moving weapon/hand combinations; audio=", expected)
  quit(1 if failures else 0)

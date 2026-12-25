@@ -247,7 +247,7 @@ func _run() -> void:
 	check(is_equal_approx(lv.ENEMY_DAMAGE_MULTIPLIER, 1.25) and is_equal_approx(lv.BULLET_DAMAGE, 125.0), "enemy bullet damage and fallback are increased by exactly 25 percent")
 
 	# All three home resources have icons and values on the same row, without
-	# the old CASH/DIAMOND captions or message-opening plus buttons.
+	# the old CASH/DIAMOND captions; information opens only on a plus tap.
 	gs.cash = 123456789
 	gs.gems = 987654321
 	change_scene_to_file("res://scenes/home/home.tscn")
@@ -267,7 +267,7 @@ func _run() -> void:
 			if absf(node.get_global_rect().get_center().y - y) > 0.6:
 				same_row = false
 	check(same_row, "all home resource groups share one horizontal centerline")
-	check(home.find_child("DiamondsCaption",true,false) == null and home.find_child("CashCaption",true,false) == null and home.find_child("DiamondsButton",true,false) == null and home.find_child("CashButton",true,false) == null, "home has no resource captions or info-message buttons")
+	check(home.find_child("DiamondsCaption",true,false) == null and home.find_child("CashCaption",true,false) == null and home.find_child("DiamondsButton",true,false) != null and home.find_child("CashButton",true,false) != null and home.find_child("KeysButton",true,false) != null, "home keeps three on-demand info buttons without captions")
 	var amounts_fit := true
 	for label in [home.cash_label, home.gems_label]:
 		var font: Font = label.get_theme_font("font")

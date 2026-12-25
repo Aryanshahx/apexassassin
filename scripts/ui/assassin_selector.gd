@@ -45,6 +45,7 @@ func _ready() -> void:
 	preview_loadout = GameState.selected_assassin
 	_build()
 	get_viewport().size_changed.connect(_fit)
+	ScreenUtil.watch(self, _fit)
 	_fit()
 	_refresh_preview()
 	await get_tree().process_frame

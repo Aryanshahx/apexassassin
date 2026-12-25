@@ -54,13 +54,14 @@ const BLOOD_PICKUP_RADIUS := 28.0
 const BLOOD_PRINT_SPACING := 24.0
 const BLOOD_PRINT_LIMIT := 180
 const GRASS_TILE := 32.0
-# Full 32-unit tiles in individual compact squares only.
-const GRASS_SHAPES := [Vector2i(2, 2), Vector2i(3, 3)]
+# Full 32-unit tiles in compact squares or 2x3 rectangles only.
+const GRASS_SHAPES := [Vector2i(2, 2), Vector2i(3, 3), Vector2i(2, 3), Vector2i(3, 2)]
 const ActorRigScript := preload("res://scripts/game/six_enemy_rig.gd")
 # Ten selectable characters. Guards keep their approved gun rig.
 const FiveLookPlayerRig := preload("res://scripts/game/ten_character_player.gd")
 const FiveLookSelection := preload("res://scripts/game/ten_character_selection.gd")
 const WorldBackplate := preload("res://scripts/game/world_backplate.gd")
+const BloodDecals := preload("res://scripts/game/blood_decals.gd")
 const GrassCanopy := preload("res://scripts/game/grass_canopy.gd")
 const VisibilityRouter := preload("res://scripts/game/visibility_router.gd")
 # Account for the guard artwork's visible footprint, not just its centre.
@@ -120,7 +121,7 @@ var blocking_rects: Array[Rect2] = []
 # Separate wider guard-clearance geometry; player, bullet and light collision stay unchanged.
 var guard_blocking_rects: Array[Rect2] = []
 var shadow_rects: Array[Rect2] = []
-# Complete 32-unit grass tiles, grouped into compact open or prop-edge squares.
+# Complete 32-unit grass tiles, grouped into compact open or prop-edge rectangles.
 # They never add collision or modify either navigation grid.
 var grass_rects: Array[Rect2] = []
 var grass_groups: Array[Dictionary] = []
@@ -183,6 +184,7 @@ var money_panel: Panel
 var gem_panel: Panel
 var status_label: Label
 var overlay: Control
+var end_center: CenterContainer
 var hud: Control
 var hint: Label
 var player_health_anchor: Control
@@ -205,6 +207,7 @@ var region_by_cell := {}
 var guard_walkable_regions: Array = []
 var guard_region_by_cell := {}
 var map_backplate: Node2D
+var map_blood: Node2D
 var map_cover: Node2D
 var map_grass: Node2D
 var fx_font: FontVariation
@@ -245,6 +248,11 @@ func _ready() -> void:
 	map_backplate.setup(self)
 	map_backplate.show_behind_parent = true
 	add_child(map_backplate)
+	# The original permanent stains are a retained layer between floor and
+	# dynamic paths/lights, so unchanged decals are not rebuilt every frame.
+	map_blood = BloodDecals.new()
+	map_blood.setup(self)
+	add_child(map_blood)
 	# A separate retained cover layer sits above path/flashlights and below
 	# actors, so the original obstacle/lighting appearance remains unchanged.
 	map_cover = WorldBackplate.new()
@@ -265,6 +273,7 @@ func _ready() -> void:
 	_build_player_health_bar()
 	get_viewport().size_changed.connect(_fit_world)
 	get_viewport().size_changed.connect(_layout_hud)
+	ScreenUtil.watch(self, _on_safe_area_changed)
 	_fit_world()
 	_layout_hud()
 	if GameState.locker_ready():
@@ -277,6 +286,10 @@ func _ready() -> void:
 		tw.tween_interval(5.0)
 		tw.tween_property(hint, "modulate:a", 0.0, 0.8)
 	queue_redraw()
+
+func _on_safe_area_changed() -> void:
+	_fit_world()
+	_layout_hud()
 
 func _fit_world() -> void:
 	if data.is_empty():
@@ -372,6 +385,8 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	if hint:
 		hint.position = Vector2(safe.position.x, safe.end.y - 50)
 		hint.size = Vector2(safe.size.x, 40)
+	if is_instance_valid(end_center):
+		ScreenUtil.fit_container(end_center, safe)
 	_refresh_wallet()
 
 func _load_level(n: int) -> void:
@@ -487,7 +502,16 @@ func _solid(p: Vector2) -> bool:
 func _raycast_distance(origin: Vector2, direction: Vector2, max_distance: float, nearby: Array[Rect2] = []) -> float:
 	var closest := max_distance
 	var candidates: Array[Rect2] = nearby if not nearby.is_empty() else blocking_rects
+	# Conservative segment bounding box: reject distant cover without division.
+	# The small padding keeps tangent/corner cases in the exact slab test below.
+	var finish := origin + direction * max_distance
+	var min_x := minf(origin.x, finish.x) - 0.001
+	var max_x := maxf(origin.x, finish.x) + 0.001
+	var min_y := minf(origin.y, finish.y) - 0.001
+	var max_y := maxf(origin.y, finish.y) + 0.001
 	for rect in candidates:
+		if rect.end.x < min_x or rect.position.x > max_x or rect.end.y < min_y or rect.position.y > max_y:
+			continue
 		var enter := 0.0
 		var leave := closest
 		if absf(direction.x) < 0.000001:
@@ -631,7 +655,7 @@ func _build_grass() -> void:
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = 782031 + int(data.id) * 1871
 
-	# First try one actual prop-side square. It is centred along the chosen
+	# First try one actual prop-side patch. It is centred along the chosen
 	# edge and touches the visible prop exactly, without covering its art.
 	# The common candidate validator still requires reachable player tiles,
 	# guard-clear entry, unchanged collision and separation from other patches.
@@ -657,7 +681,7 @@ func _build_grass() -> void:
 			if not grass_groups.is_empty(): break
 		if not grass_groups.is_empty(): break
 
-	# Preserve an open-gallery square on level 8 at a location from the user's
+	# Preserve an open-gallery patch on level 8 at a location from the user's
 	# marked screenshot if it passes the same physics and guard-access checks.
 	if int(data.id) == 8:
 		for spec in [[Vector2(8.5,50.5),Vector2i(3,3)], [Vector2(16.5,35.5),Vector2i(2,2)]]:
@@ -665,7 +689,7 @@ func _build_grass() -> void:
 			if grass_groups.size() >= desired: return
 
 	# Fill remaining spots in walkable galleries. Require a gap from all props,
-	# so open squares remain genuinely open even if no safe prop candidate fits.
+	# so open patches remain genuinely open even if no safe prop candidate fits.
 	var order: Array = walkable_regions[region].duplicate()
 	for i in range(order.size()-1,0,-1):
 		var j := local_rng.randi_range(0,i)
@@ -1627,6 +1651,8 @@ func _add_blood_splatter(point: Vector2) -> void:
 	# Stains belong to this level instance and are never faded or capped. A new
 	# level/restart constructs a fresh instance and thus clears them naturally.
 	blood_splats.append({"pos": point, "drops": drops, "size": BLOOD_DECAL_SIZE})
+	if is_instance_valid(map_blood):
+		map_blood.queue_redraw()
 	# Cover is retained, so only re-record it when a new stain can land on it.
 	if is_instance_valid(map_cover):
 		map_cover.queue_redraw()
@@ -1659,6 +1685,7 @@ func _update_bloody_steps(from: Vector2, to: Vector2) -> void:
 		return
 	var consumed := start
 	var advance := BLOOD_PRINT_SPACING - blood_step_distance
+	var stamped := false
 	while blood_steps_remaining > 0 and consumed + advance <= distance + 0.0001:
 		consumed += advance
 		var side := -1.0 if blood_left_foot else 1.0
@@ -1666,6 +1693,7 @@ func _update_bloody_steps(from: Vector2, to: Vector2) -> void:
 		if not _solid(point):
 			blood_footprints.append({"pos": point, "angle": direction.angle() + PI / 2.0,
 				"left": blood_left_foot, "opacity": clampf(0.28 + float(blood_steps_remaining) * 0.045, 0.28, 0.82)})
+			stamped = true
 			if blood_footprints.size() > BLOOD_PRINT_LIMIT:
 				blood_footprints.pop_front()
 		blood_left_foot = not blood_left_foot
@@ -1676,6 +1704,8 @@ func _update_bloody_steps(from: Vector2, to: Vector2) -> void:
 		blood_step_distance += distance - consumed
 	else:
 		blood_step_distance = 0.0
+	if stamped and is_instance_valid(map_blood):
+		map_blood.queue_redraw()
 
 func _alert_guard(g: Dictionary, reported: Vector2) -> void:
 	var target_changed: bool = g.last_seen.distance_squared_to(reported) > CELL * CELL * 4.0
@@ -2618,18 +2648,20 @@ func _update_stealth_hud() -> void:
 			seen = true
 		if _guard_touches_player(g):
 			touched = true
+	var status := "EXPOSED"
+	var colour := Color("ffd23f")
 	if in_grass(player_pos) and not touched:
-		status_label.text = "HIDDEN IN GRASS"
-		status_label.add_theme_color_override("font_color", Color("7CFC7C"))
+		status = "HIDDEN IN GRASS"
+		colour = Color("7CFC7C")
 	elif seen:
-		status_label.text = "SPOTTED!"
-		status_label.add_theme_color_override("font_color", Color("ff5a6e"))
+		status = "SPOTTED!"
+		colour = Color("ff5a6e")
 	elif in_shadow(player_pos):
-		status_label.text = "IN SHADOW"
-		status_label.add_theme_color_override("font_color", Color("7CFC7C"))
-	else:
-		status_label.text = "EXPOSED"
-		status_label.add_theme_color_override("font_color", Color("ffd23f"))
+		status = "IN SHADOW"
+		colour = Color("7CFC7C")
+	if status_label.text != status:
+		status_label.text = status
+		status_label.add_theme_color_override("font_color", colour)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if finished or overlay != null or locker_ui != null:
@@ -2697,15 +2729,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		drag_repath = 0.0
 
 func _draw() -> void:
-	# The stylized wet decals and the shoe prints stay under actors and cover.
-	for splat in blood_splats:
-		var side := float(splat.get("size", BLOOD_DECAL_SIZE))
-		draw_texture_rect(BLOOD_TEX, Rect2(Vector2(splat.pos) - Vector2.ONE * side * 0.5, Vector2.ONE * side), false)
-	for print_data in blood_footprints:
-		var mirror := -1.0 if bool(print_data.left) else 1.0
-		draw_set_transform(Vector2(print_data.pos), float(print_data.angle), Vector2(mirror, 1.0))
-		draw_texture_rect(BLOOD_FOOTPRINT_TEX, Rect2(Vector2(-7.0, -13.0), Vector2(14.0, 26.0)), false, Color(1, 1, 1, float(print_data.opacity)))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Permanent blood now lives in map_blood behind this dynamic layer.
 	if key_on_floor:
 		var bob := sin(elapsed * 4.0) * 3.0
 		# Keep the new portrait-shaped icon from stretching in world space.
@@ -2921,7 +2945,7 @@ func _pause() -> void:
 	if overlay != null or finished:
 		return
 	_end_panel("PAUSED", Color("ffc93c"), "", [
-		["Resume", func(): overlay.queue_free(); overlay = null],
+		["Resume", func(): overlay.queue_free(); overlay = null; end_center = null],
 		["Retry", func(): get_tree().reload_current_scene()],
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
 	])
@@ -2935,7 +2959,9 @@ func _end_panel(title: String, color: Color, sub: String, buttons: Array) -> voi
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(dim)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	end_center = center
+	center.minimum_size_changed.connect(func(): call_deferred("_layout_hud"))
+	ScreenUtil.fit_container(center, ScreenUtil.safe_rect(get_viewport()))
 	overlay.add_child(center)
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()

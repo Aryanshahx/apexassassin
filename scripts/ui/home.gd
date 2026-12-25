@@ -1,6 +1,7 @@
 extends Control
 
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
+const PRIVACY_POLICY_URL := "https://github.com/Aryanshahx/apexassassin/blob/main/privacypolicy.md"
 const W := 720.0
 const MIN_H := 1180.0
 const HOME_BG := preload("res://assets/home/home_bg_v59.jpg")
@@ -19,6 +20,9 @@ var keys_label: Label
 var card_art: Control
 var selected_name_label: Label
 var overlay: Control
+var overlay_safe: Control
+var overlay_inset := Vector2.ZERO
+var overlay_last_safe := Rect2()
 var start_button: Button
 var hero_stage: TextureRect
 var change_button: Button
@@ -70,6 +74,7 @@ func _ready() -> void:
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(canvas)
 	get_viewport().size_changed.connect(_fit)
+	ScreenUtil.watch(self, _fit)
 	_build_resources()
 	_build_character_stage()
 	_build_action_cards()
@@ -87,7 +92,22 @@ func _show_pending_locker() -> void:
 	locker.completed.connect(_refresh_values)
 
 func _fit() -> void:
-	_layout_in_safe_rect(ScreenUtil.safe_rect(get_viewport()))
+	var safe := ScreenUtil.safe_rect(get_viewport())
+	_layout_in_safe_rect(safe)
+	_layout_overlay(safe)
+
+func _layout_overlay(safe: Rect2) -> void:
+	overlay_last_safe = safe
+	if is_instance_valid(overlay_safe):
+		var area := Rect2(safe.position + overlay_inset, (safe.size - overlay_inset * 2.0).max(Vector2.ONE))
+		ScreenUtil.fit_container(overlay_safe, area)
+
+func _overlay_minimum_changed() -> void:
+	call_deferred("_reflow_overlay")
+
+func _reflow_overlay() -> void:
+	if is_instance_valid(overlay_safe) and overlay_last_safe.has_area():
+		_layout_overlay(overlay_last_safe)
 
 func _layout_in_safe_rect(safe: Rect2) -> void:
 	var s := minf(safe.size.x / W, safe.size.y / MIN_H)
@@ -237,15 +257,40 @@ func _resource_pill(kind: String, pos: Vector2, icon: Texture2D) -> Panel:
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(ic)
 	var value := _font(26, 2)
-	value.position = Vector2(52, 25)
-	value.size = Vector2(108, 48)
+	value.position = Vector2(51, 25)
+	value.size = Vector2(68, 48)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	value.clip_text = true
 	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(value)
 	p.set_meta("value_label", value)
+	# The plus is an explicit information control, not a purchase or reward.
+	# Icon, amount and button all share the same horizontal centreline.
+	var plus := Button.new()
+	plus.name = kind + "Button"
+	plus.tooltip_text = "About " + kind.to_lower()
+	plus.text = "+"
+	plus.position = Vector2(125, 30)
+	plus.size = Vector2(38, 38)
+	plus.add_theme_font_override("font", FONT)
+	plus.add_theme_font_size_override("font_size", 22)
+	plus.add_theme_color_override("font_color", Color("0e534f"))
+	for state_name in ["normal", "hover", "pressed"]:
+		var colour := Color("ffcc50") if state_name == "normal" else (Color("ffe083") if state_name == "hover" else Color("dca739"))
+		var style := _box(colour, Color("6c4319"), 10, 2)
+		style.content_margin_left = 0; style.content_margin_right = 0
+		style.content_margin_top = 0; style.content_margin_bottom = 0
+		plus.add_theme_stylebox_override(state_name, style)
+	plus.pressed.connect(func(): _open_resource_info(kind))
+	p.add_child(plus)
 	return p
+
+func _open_resource_info(kind: String) -> void:
+	match kind:
+		"Cash": _popup("Cash", "Earn cash by defeating guards, completing levels and missions.")
+		"Diamonds": _popup("Diamonds", "Some guards carry diamonds. Bonus levels and locker rewards can also give diamonds. Use them to unlock Superior characters.")
+		"Keys": _popup("Keys", "Find keys in some levels. Collect three, then finish a level to open the locker rewards.")
 
 func _build_character_stage() -> void:
 	hero_stage = TextureRect.new()
@@ -586,8 +631,10 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	overlay.add_child(dim)
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var margin := MarginContainer.new()
-	margin.position = safe.position + Vector2(16, 12)
-	margin.size = safe.size - Vector2(32, 24)
+	overlay_safe = margin
+	margin.minimum_size_changed.connect(_overlay_minimum_changed)
+	overlay_inset = Vector2(16, 12)
+	_layout_overlay(safe)
 	overlay.add_child(margin)
 	var panel := PanelContainer.new()
 	var panel_colour := Color("74169d") if reference_palette else Color("1b2f8a")
@@ -867,15 +914,27 @@ func _open_settings() -> void:
 		_close_overlay()
 		_open_level_select())
 	box.add_child(levels)
+	var privacy := Button.new()
+	privacy.name = "PrivacyPolicyButton"
+	privacy.text = "Privacy Policy"
+	privacy.custom_minimum_size = Vector2(300, 60)
+	privacy.pressed.connect(_open_privacy_policy)
+	box.add_child(privacy)
 	# A visible build marker lets players distinguish the newly built APK from
 	# an older download without touching progress, data or signing settings.
 	var build_id := _font(18, 0)
 	build_id.name = "BuildIdentity"
-	build_id.text = "BUILD: REPAIR-6"
+	build_id.text = "BUILD: MOBILE-1 / REPAIR-7"
 	build_id.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	build_id.add_theme_color_override("font_color", Color("c5d3db"))
 	box.add_child(build_id)
 	_add_close(box)
+
+func _open_privacy_policy() -> void:
+	# The platform browser opens this public page; the game itself stays offline.
+	var error := OS.shell_open(PRIVACY_POLICY_URL)
+	if error != OK:
+		_popup("Privacy Policy", "Could not open your browser. Visit: " + PRIVACY_POLICY_URL)
 
 func _open_upgrades() -> void:
 	var box := _popup_base("Stat Upgrades")
@@ -943,8 +1002,10 @@ func _popup_base(title: String) -> VBoxContainer:
 	overlay.add_child(dim)
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var center := CenterContainer.new()
-	center.position = safe.position
-	center.size = safe.size
+	overlay_safe = center
+	center.minimum_size_changed.connect(_overlay_minimum_changed)
+	overlay_inset = Vector2.ZERO
+	_layout_overlay(safe)
 	overlay.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(Color("2b2f45"), Color("14161f"), 20, 4))
@@ -1070,6 +1131,8 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
+	overlay_safe = null
+	overlay_inset = Vector2.ZERO
 	collection_scroll = null
 	_collection_touch = -1
 	_collection_mouse = false

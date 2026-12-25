@@ -11,6 +11,7 @@ const SEG_COLORS := [
 ]
 const RADIUS := 232.0
 
+var safe_center: CenterContainer
 var dial: Control
 var pointer: Control
 var spin_btn: Button
@@ -31,6 +32,7 @@ func _ready() -> void:
 
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var center := CenterContainer.new()
+	safe_center = center
 	center.position = safe.position
 	center.size = safe.size
 	add_child(center)
@@ -98,7 +100,16 @@ func _ready() -> void:
 	close.pressed.connect(func(): closed.emit(); queue_free())
 	box.add_child(close)
 
+	safe_center.minimum_size_changed.connect(func(): call_deferred("_fit"))
+	get_viewport().size_changed.connect(_fit)
+	ScreenUtil.watch(self, _fit)
+	_fit()
 	_refresh_state()
+
+func _fit() -> void:
+	var safe := ScreenUtil.safe_rect(get_viewport())
+	if is_instance_valid(safe_center):
+		ScreenUtil.fit_container(safe_center, safe)
 
 func _refresh_state() -> void:
 	if GameState.can_spin_wheel():

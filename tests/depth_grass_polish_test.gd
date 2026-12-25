@@ -93,7 +93,7 @@ func _run() -> void:
 			for cover: Rect2 in m.wall_rects + m.crate_rects:
 				if patch.intersects(cover,false): clear = false
 			check(clear, "level %d grass does not cover any wall or prop" % number)
-			check(is_equal_approx(patch.size.x,patch.size.y) and patch.size.x in [64.0,96.0] and g.tiles.size() in [4,9], "level %d uses a compact 2x2 or 3x3 tile square" % number)
+			check(patch.size in [Vector2(64,64),Vector2(96,96),Vector2(64,96),Vector2(96,64)] and g.tiles.size() == roundi(patch.size.x*patch.size.y/(32.0*32.0)), "level %d uses a compact 2x2, 3x3 or 2x3 rectangle" % number)
 			var guard_tile := false
 			for tile: Rect2 in g.tiles:
 				var cell: Vector2i = m._to_cell(tile.get_center())
@@ -102,7 +102,7 @@ func _run() -> void:
 			check(guard_can_approach(m,g), "level %d grass has a guard-clear entry and reachable search tile" % number)
 		check(m.blocking_rects == before and m.guard_blocking_rects == guard_before, "level %d adds no collision or blockers" % number)
 		m.free()
-	check(shape_counts.size() == 4 and group_count >= 200 and group_count <= 300, "both square sizes occur in open and prop-edge locations")
+	check(shape_counts.has("prop-2x2") and shape_counts.has("prop-3x3") and shape_counts.has("gallery-2x2") and shape_counts.has("gallery-3x3") and (shape_counts.has("prop-2x3") or shape_counts.has("prop-3x2")) and (shape_counts.has("gallery-2x3") or shape_counts.has("gallery-3x2")) and group_count >= 200 and group_count <= 300, "all three complete patch sizes occur in open and prop-edge locations")
 	print("WALKABLE GALLERY GRASS: ", group_count, " spots and ",tile_count," tiles across 100 levels")
 
 	var world := World.new()

@@ -1,12 +1,13 @@
 extends Node2D
 ## Ten reference-guided characters; Standard keeps the approved red-scarf rig.
-## Standard keeps its approved articulated gait. Superior uses the intact
-## supplied portrait with smooth local arm motion, never detached cut layers.
-## Independently selected melee weapons follow the gripping fist.
+## Standard keeps its approved articulated gait. Superior uses cleaned,
+## independently moving arms derived from the supplied character portraits.
+## Each arm stays one continuous layer while the elbow/hand bend smoothly;
+## independently selected melee weapons follow the actual gripping fist.
 
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
-const SuperiorWholeShader := preload("res://scripts/game/superior_whole_art.gdshader")
+const SuperiorJointShader := preload("res://scripts/game/superior_joint_art.gdshader")
 const RepairMeta := preload("res://scripts/game/character_repair_meta.gd")
 const RED_ROOT := "res://assets/characters/red-scarf-preview/"
 const ROOT := "res://assets/characters/ten-character-update/"
@@ -36,10 +37,12 @@ var leg_art_a: Sprite2D
 var leg_art_b: Sprite2D
 var weapon_art: Sprite2D
 var superior_body: Sprite2D
+var superior_knife_arm: Sprite2D
+var superior_free_arm: Sprite2D
 var superior_material: ShaderMaterial
+var superior_free_material: ShaderMaterial
 const SUPERIOR_ART_ORIGIN := Vector2(350.0, 0.0)
 const SUPERIOR_ART_SCALE := 3.4
-const SUPERIOR_OTHER_CENTER := Vector2(95.0, 132.0)
 const SUPERIOR_FREE_HAND := Vector2(717.2, 493.0)
 var current_look := "standard"
 var current_weapon := "aurora"
@@ -177,9 +180,9 @@ func _setup_repaired_guard() -> void:
 	visual.add_child(head_pivot)
 
 func _setup_superior() -> void:
-	# Preserve the user's entire portrait, including both intact hands. Empty
-	# pivots drive the selected weapon and smooth local UV motion on the portrait.
-	# The weapon is drawn first; the original fist covers its grip naturally.
+	# Three coherent pieces from this look's supplied portrait. Each complete
+	# arm is independent, but is not cut at the elbow or hand; a mild shader
+	# bends the original pixels without exposing a seam or floating joint.
 	centre = Vector2(970.0, 390.0)
 	hip_a = Vector2(1015.0, 370.0)
 	hip_b = Vector2(1015.0, 410.0)
@@ -188,6 +191,7 @@ func _setup_superior() -> void:
 	wrist_anchor = Vector2(527.0, 367.0)
 	weapon_fist = wrist_anchor
 	var free_anchor := Vector2(979.0, 533.8)
+	var folder := "res://assets/characters/superior-rig-v7/" + current_look + "/"
 	knife_shoulder = _logical_anchor(visual, "KnifeShoulder", shoulder - centre)
 	knife_elbow = _logical_anchor(knife_shoulder, "KnifeElbow", elbow - shoulder)
 	wrist = _logical_anchor(knife_elbow, "KnifeHandPivot", wrist_anchor - elbow)
@@ -196,22 +200,44 @@ func _setup_superior() -> void:
 	weapon_art.centered = false
 	weapon_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	wrist.add_child(weapon_art)
+	# Weapon is behind the complete animated gripping hand.
+	superior_knife_arm = _superior_arm(knife_shoulder, "KnifeArmArt", load(folder + "knife.png"), shoulder)
+	superior_material = ShaderMaterial.new()
+	superior_material.shader = SuperiorJointShader
+	superior_material.set_shader_parameter("source_size", superior_knife_arm.texture.get_size())
+	superior_material.set_shader_parameter("bend_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_material.set_shader_parameter("proximal_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_material.set_shader_parameter("hand_pivot", (wrist_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_knife_arm.material = superior_material
 	free_shoulder = _logical_anchor(visual, "FreeShoulder", free_anchor - centre)
 	free_pivot = _logical_anchor(free_shoulder, "FreeHandAnchor", SUPERIOR_FREE_HAND - free_anchor)
+	superior_free_arm = _superior_arm(free_shoulder, "FreeArmArt", load(folder + "free.png"), free_anchor)
+	superior_free_material = ShaderMaterial.new()
+	superior_free_material.shader = SuperiorJointShader
+	superior_free_material.set_shader_parameter("source_size", superior_free_arm.texture.get_size())
+	superior_free_material.set_shader_parameter("bend_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_free_material.set_shader_parameter("proximal_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_free_material.set_shader_parameter("hand_pivot", (SUPERIOR_FREE_HAND - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_free_arm.material = superior_free_material
 	head_pivot = _logical_anchor(visual, "HeadAnchor", Vector2.ZERO)
-	_body(Choice.portrait(current_look), SUPERIOR_ART_ORIGIN, SUPERIOR_ART_SCALE)
+	# The head and torso cover the shoulder joins, but cannot mask either hand.
+	_body(load(folder + "body.png"), SUPERIOR_ART_ORIGIN, SUPERIOR_ART_SCALE)
 	superior_body = visual.get_node("ReferenceBody") as Sprite2D
-	superior_material = ShaderMaterial.new()
-	superior_material.shader = SuperiorWholeShader
-	var size := superior_body.texture.get_size()
-	var grip_px := (wrist_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE
-	superior_material.set_shader_parameter("grip_center", grip_px / size)
-	superior_material.set_shader_parameter("other_center", SUPERIOR_OTHER_CENTER / size)
-	superior_material.set_shader_parameter("grip_radius", Vector2(48.0, 50.0) / size)
-	superior_material.set_shader_parameter("other_radius", Vector2(42.0, 42.0) / size)
-	superior_material.set_shader_parameter("grip_shift", Vector2.ZERO)
-	superior_material.set_shader_parameter("other_shift", Vector2.ZERO)
-	superior_body.material = superior_material
+	# Portraits were painted with the two fists touching one shared handle.
+	# Separate their neutral pose before animating them independently.
+	free_shoulder.rotation = deg_to_rad(-8.0)
+	_update_superior_deformation()
+
+func _superior_arm(parent: Node2D, node_name: String, texture: Texture2D, shoulder: Vector2) -> Sprite2D:
+	var part := Sprite2D.new()
+	part.name = node_name
+	part.centered = false
+	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	part.texture = texture
+	part.position = SUPERIOR_ART_ORIGIN - shoulder
+	part.scale = Vector2.ONE * SUPERIOR_ART_SCALE
+	parent.add_child(part)
+	return part
 
 func _logical_anchor(parent: Node2D, anchor_name: String, at: Vector2) -> Node2D:
 	var node := Node2D.new()
@@ -221,16 +247,11 @@ func _logical_anchor(parent: Node2D, anchor_name: String, at: Vector2) -> Node2D
 	return node
 
 func _update_superior_deformation() -> void:
-	if superior_material == null or not is_inside_tree():
+	if superior_material == null:
 		return
-	var size := superior_body.texture.get_size()
-	var grip_now := visual.to_local(wrist.to_global(Vector2.ZERO))
-	var grip_delta := grip_now - (wrist_anchor - centre)
-	var other_virtual := SUPERIOR_ART_ORIGIN + SUPERIOR_OTHER_CENTER * SUPERIOR_ART_SCALE
-	var other_now := visual.to_local(free_pivot.to_global(other_virtual - SUPERIOR_FREE_HAND))
-	var other_delta := other_now - (other_virtual - centre)
-	superior_material.set_shader_parameter("grip_shift", grip_delta / SUPERIOR_ART_SCALE / size)
-	superior_material.set_shader_parameter("other_shift", other_delta / SUPERIOR_ART_SCALE / size)
+	superior_material.set_shader_parameter("bend_angle", knife_elbow.rotation)
+	superior_material.set_shader_parameter("hand_angle", wrist.rotation)
+	superior_free_material.set_shader_parameter("hand_angle", free_pivot.rotation)
 
 func _body(texture: Texture2D, origin: Vector2, art_scale: float = 1.0) -> void:
 	var torso := Sprite2D.new()
@@ -412,13 +433,10 @@ func _process(delta: float) -> void:
 	free_shoulder.rotation = deg_to_rad(2.5 * cycle - 5.0 * shoulder_gait)
 	wrist.rotation = deg_to_rad(-4.5 * wave - 1.0 * shoulder_gait)
 	free_pivot.rotation = deg_to_rad(-3.0 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else deg_to_rad(2.0 * wave)
-	# Mild amplitudes keep the continuous deformation smooth and the real
-	# selected-weapon grip exactly aligned with the moving fist.
+	# Superior follows the same joint angles as Standard. Its neutral free arm
+	# has an eight-degree separation because the original fists shared a handle.
 	if superior_material != null:
-		knife_shoulder.rotation *= 0.55
-		knife_elbow.rotation *= 0.55
-		free_shoulder.rotation *= 0.55
-		free_pivot.rotation *= 0.55
+		free_shoulder.rotation += deg_to_rad(-8.0)
 		_update_superior_deformation()
 	head_pivot.rotation = deg_to_rad(2.5 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else 0.0
 	ankle_flex_a = 10.0 * wave
