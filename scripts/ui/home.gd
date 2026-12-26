@@ -1120,6 +1120,8 @@ func _refresh_ad_ui() -> void:
 	shop_key_button.text = Ads.key_button_text()
 	shop_key_button.disabled = not Ads.can_press_key_ad()
 	shop_key_status.text = "%d of 3 ad views left today. %s" % [GameState.key_ad_views_left(), Ads.status_message]
+	var privacy_detail: String = Ads.privacy_diagnostic_text()
+	if not privacy_detail.is_empty(): shop_key_status.text += "\n" + privacy_detail
 	_refresh_values()
 
 func _open_upgrades() -> void:

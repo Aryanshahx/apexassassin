@@ -27,8 +27,12 @@ for test in "${tests[@]}"; do
   echo "--- $test (isolated user data)"
   if APEX_REDSCARF_TEST_ROOT="$sandbox/data" APEX_FIVE_TEST_ROOT="$sandbox/data" XDG_DATA_HOME="$sandbox/data" \
     XDG_CONFIG_HOME="$sandbox/config" XDG_CACHE_HOME="$sandbox/cache" \
-    timeout 300 "$GODOT" --headless --path . --script "tests/$test.gd"; then
-    :
+    timeout 300 "$GODOT" --headless --path . --script "tests/$test.gd" 2>&1 | tee "$sandbox/test.log"; then
+    # Godot can exit successfully after a script error; do not silently pass it.
+    if grep -Eq 'SCRIPT ERROR:|Parse Error:|Failed to load script' "$sandbox/test.log"; then
+      echo "::error title=Godot script error::$test logged a script or parse error"
+      exit 1
+    fi
   else
     result=$?
     echo "::error title=Godot regression test failed::$test exited with status $result"

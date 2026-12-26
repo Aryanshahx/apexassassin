@@ -236,13 +236,10 @@ var money_icon: TextureRect
 var peak_control: Control
 var peak_visual: Node2D
 var peak_aim_help: Label
-var peak_armed := ""
-var peak_target := Vector2.ZERO
-var peak_pointer := -999
-var peak_start_screen := Vector2.ZERO
-var peak_moved := false
+var peak_help_time := 0.0
 var peak_flights: Array[Dictionary] = []
 var peak_smoke: Array[Dictionary] = []
+var peak_explosions: Array[Dictionary] = []
 
 func _load_depot() -> void:
 	var shared := GameState.depot_textures()
@@ -936,6 +933,7 @@ func _collect_key_if_close() -> void:
 func _show_locker() -> void:
 	if not GameState.locker_ready() or locker_ui != null or hud == null:
 		return
+	_clear_peak_gesture()
 	dragging = false
 	player_path.clear()
 	locker_ui = LockerRewards.new()
@@ -1253,11 +1251,13 @@ func _build_hud() -> void:
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(hint)
 	peak_control = PeakSkillControl.new()
-	peak_control.skill_chosen.connect(_choose_peak_skill)
-	peak_control.skill_cancelled.connect(_cancel_peak_aim)
+	peak_control.input_allowed = func(): return not finished and overlay == null and locker_ui == null
+	peak_control.gesture_started.connect(_start_peak_gesture)
+	peak_control.gesture_cancelled.connect(_peak_gesture_cancelled)
+	peak_control.skill_chosen.connect(_use_peak_skill)
 	hud.add_child(peak_control)
 	peak_aim_help = _label(20, 3)
-	peak_aim_help.name = "PeakAimInstructions"
+	peak_aim_help.name = "PeakSkillInstructions"
 	peak_aim_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	peak_aim_help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	peak_aim_help.visible = false
@@ -2809,12 +2809,6 @@ func _update_stealth_hud() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if finished or overlay != null or locker_ui != null:
 		return
-	if not peak_armed.is_empty():
-		if event.is_action_pressed("ui_cancel"):
-			_cancel_peak_aim()
-		else:
-			_peak_aim_input(event)
-		return
 	if event.is_action_pressed("ui_cancel"):
 		_pause()
 		return
@@ -2877,89 +2871,73 @@ func _unhandled_input(event: InputEvent) -> void:
 		drag_dirty = false
 		drag_repath = 0.0
 
-func _choose_peak_skill(kind: String) -> void:
-	if finished or overlay != null or locker_ui != null or GameState.peak_skill_count(kind) <= 0:
-		if is_instance_valid(peak_control): peak_control.clear_aim()
-		return
-	peak_armed = kind
-	peak_target = player_pos
-	peak_pointer = -999
-	peak_moved = false
-	# Selecting a skill must not also start a walk or keep a stale drag active.
+func _start_peak_gesture() -> void:
+	# The held control owns this pointer; it must not also initiate a walk.
 	dragging = false
 	drag_dirty = false
 	hunt_target = -1
 	player_path.clear()
-	peak_aim_help.text = "Drag the red target on the map, then release to throw."
-	peak_aim_help.visible = true
-	peak_visual.queue_redraw()
+	_peak_message("Hold and slide to GRENADE or SMOKE; release to use.", 0.0)
 
-func _cancel_peak_aim() -> void:
-	peak_armed = ""
-	peak_pointer = -999
-	peak_moved = false
-	if is_instance_valid(peak_control): peak_control.clear_aim()
+func _peak_gesture_cancelled() -> void:
+	_peak_message("No skill used. Hold, slide to a skill and release.", 2.0)
+
+func _clear_peak_gesture() -> void:
+	if is_instance_valid(peak_control): peak_control.cancel_gesture(false)
+	peak_help_time = 0.0
 	if is_instance_valid(peak_aim_help): peak_aim_help.visible = false
-	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
 
-func _peak_target_valid(point: Vector2) -> bool:
-	if data.is_empty() or not is_finite(point.x) or not is_finite(point.y):
-		return false
-	var arena := Rect2(ORIGIN, Vector2(float(data.width), float(data.height)) * CELL)
-	return arena.has_point(point) and not _solid(point)
+func _peak_message(message: String, seconds: float) -> void:
+	peak_help_time = seconds
+	if is_instance_valid(peak_aim_help):
+		peak_aim_help.text = message
+		peak_aim_help.visible = true
 
-func _peak_aim_input(event: InputEvent) -> void:
-	var point := Vector2.ZERO
-	var screen := Vector2.ZERO
-	var press := false
-	var release := false
-	var motion := false
-	var pointer := -999
-	if event is InputEventScreenTouch:
-		point = make_input_local(event).position
-		screen = event.position
-		press = event.pressed
-		release = not event.pressed
-		pointer = event.index
-	elif event is InputEventScreenDrag:
-		point = make_input_local(event).position
-		screen = event.position
-		motion = true
-		pointer = event.index
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
-		point = make_input_local(event).position
-		screen = event.position
-		press = event.pressed
-		release = not event.pressed
-		pointer = -2
-	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
-		point = make_input_local(event).position
-		screen = event.position
-		motion = true
-		pointer = -2
-	else:
+func _nearest_peak_enemy() -> int:
+	# Pick the nearest living enemy at the instant of release. This deliberately
+	# does not exclude unseen guards or impose a new range or line-of-sight rule.
+	var best := -1
+	var best_distance := INF
+	for i in range(guards.size()):
+		var guard: Dictionary = guards[i]
+		if not bool(guard.alive): continue
+		var point: Vector2 = guard.pos
+		if not is_finite(point.x) or not is_finite(point.y): continue
+		var distance := player_pos.distance_squared_to(point)
+		if distance < best_distance:
+			best_distance = distance
+			best = i
+	return best
+
+func _use_peak_skill(kind: String) -> void:
+	if finished or overlay != null or locker_ui != null:
+		_clear_peak_gesture()
 		return
-	if press and peak_pointer == -999:
-		peak_pointer = pointer
-		peak_start_screen = screen
-		peak_target = point
-		peak_moved = false
-	elif motion and pointer == peak_pointer:
-		peak_target = point
-		peak_moved = peak_moved or screen.distance_to(peak_start_screen) >= 8.0
-	elif release and pointer == peak_pointer:
-		peak_pointer = -999
-		if not peak_moved:
-			peak_aim_help.text = "Drag across the map and release to throw."
-		elif not _peak_target_valid(peak_target):
-			peak_aim_help.text = "Choose open floor on the map; drag again."
-		elif GameState.consume_peak_skill(peak_armed):
-			peak_flights.append({"kind": peak_armed, "from": player_pos, "to": peak_target, "t": 0.0, "duration": 0.42})
-			_cancel_peak_aim()
-		else:
-			peak_aim_help.text = "Could not save this throw. Try again."
+	if kind not in ["grenade", "smoke"]:
+		return
+	if GameState.peak_skill_count(kind) <= 0:
+		_peak_message("No %s left. Refill in Knives." % kind, 2.5)
+		return
+	var target := -1
+	if kind == "grenade":
+		target = _nearest_peak_enemy()
+		if target < 0:
+			_peak_message("No enemy to target; grenade not used.", 2.5)
+			return
+	if not GameState.consume_peak_skill(kind):
+		_peak_message("Could not save the skill. Nothing was used.", 2.5)
+		return
+	if kind == "grenade":
+		# Destination is the nearest enemy's position at release; enemies can
+		# still move during the flight, and existing blast/cover rules apply.
+		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": 0.42})
+		_peak_message("Grenade thrown toward the nearest enemy.", 1.8)
+	else:
+		# Smoke is deployed immediately at the player's position, with no aim.
+		_peak_land("smoke", player_pos)
+		_peak_message("Smoke deployed on your position.", 1.8)
+	if is_instance_valid(peak_control): peak_control.refresh()
 	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
-	get_viewport().set_input_as_handled()
 
 func _peak_in_smoke(point: Vector2) -> bool:
 	for cloud: Dictionary in peak_smoke:
@@ -2974,26 +2952,35 @@ func _peak_smoke_blocks(a: Vector2, b: Vector2) -> bool:
 	return false
 
 func _update_peak_skills(delta: float) -> void:
-	var had_effects := not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_armed.is_empty()
+	var dt := maxf(delta, 0.0)
+	var had_effects := not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_explosions.is_empty()
+	if peak_help_time > 0.0:
+		peak_help_time = maxf(0.0, peak_help_time - dt)
+		if peak_help_time <= 0.0 and is_instance_valid(peak_aim_help): peak_aim_help.visible = false
 	for i in range(peak_smoke.size() - 1, -1, -1):
-		peak_smoke[i].t = float(peak_smoke[i].t) - maxf(delta, 0.0)
+		peak_smoke[i].t = float(peak_smoke[i].t) - dt
 		if float(peak_smoke[i].t) <= 0.0:
 			peak_smoke.remove_at(i)
+	for i in range(peak_explosions.size() - 1, -1, -1):
+		peak_explosions[i].t = float(peak_explosions[i].t) - dt
+		if float(peak_explosions[i].t) <= 0.0:
+			peak_explosions.remove_at(i)
 	for i in range(peak_flights.size() - 1, -1, -1):
 		var flight: Dictionary = peak_flights[i]
-		flight.t = float(flight.t) + maxf(delta, 0.0)
+		flight.t = float(flight.t) + dt
 		if float(flight.t) >= float(flight.duration):
 			peak_flights.remove_at(i)
 			_peak_land(String(flight.kind), flight.to)
-	if is_instance_valid(peak_visual) and (had_effects or not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_armed.is_empty()):
+	if is_instance_valid(peak_visual) and (had_effects or not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_explosions.is_empty()):
 		peak_visual.queue_redraw()
 
 func _peak_land(kind: String, point: Vector2) -> void:
 	if kind == "smoke":
 		peak_smoke.append({"pos": point, "t": PEAK_SMOKE_SECONDS})
-	else:
-		effects.append({"pos": point, "t": 0.45, "max": 0.45, "kind": "blast_area", "radius": PEAK_BLAST_RADIUS})
-		Sfx.play("shot", -5.0)
+		Sfx.play("peak_smoke", -5.0)
+	elif kind == "grenade":
+		peak_explosions.append({"pos": point, "t": 0.8, "max": 0.8})
+		Sfx.play("peak_grenade", -5.0)
 		GameState.vibrate(35)
 		for i in range(guards.size()):
 			var g: Dictionary = guards[i]
@@ -3180,6 +3167,7 @@ func _draw_light_fan(points: PackedVector2Array, color: Color) -> void:
 func _win() -> void:
 	if finished:
 		return
+	_clear_peak_gesture()
 	finished = true
 	var level_no := GameState.current_level
 	player_rig.set_moving(false)
@@ -3241,6 +3229,7 @@ func _retry_completion_save() -> void:
 
 func _lose() -> void:
 	if finished: return
+	_clear_peak_gesture()
 	finished = true
 	Sfx.play("lose")
 	# A bound method disconnects safely if the level is left during the delay.
@@ -3257,7 +3246,7 @@ func _show_loss_result() -> void:
 func _pause() -> void:
 	if overlay != null or finished:
 		return
-	_cancel_peak_aim()
+	_clear_peak_gesture()
 	_end_panel("PAUSED", Color("ffc93c"), "", [
 		["Resume", func(): overlay.queue_free(); overlay = null; end_center = null],
 		["Retry", func(): get_tree().reload_current_scene()],

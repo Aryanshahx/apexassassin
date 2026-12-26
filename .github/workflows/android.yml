@@ -44,7 +44,7 @@ jobs:
       - name: Check all original audio before building
         run: |
           set -euo pipefail
-          for f in ui_tap_audio.mp3 stab.mp3 suspect.mp3 stab2.mp3 suspect2.mp3 pickkey.mp3 unlockkey.mp3 grass.mp3 gameplay3.mp3; do
+          for f in ui_tap_audio.mp3 stab.mp3 suspect.mp3 stab2.mp3 suspect2.mp3 pickkey.mp3 unlockkey.mp3 grass.mp3 gameplay3.mp3 peak_grenade.mp3 peak_smoke.mp3; do
             if [ ! -s "assets/audio/$f" ]; then
               echo "::error::Missing assets/audio/$f in this checkout. No silent replacement is generated."
               echo 'The Pi copy stays untouched. Add the recording only after approving GitHub upload and checking repository visibility.'
@@ -53,7 +53,9 @@ jobs:
           done
           printf '%s  %s\n' \
             '0a54466fda929646f50264f93f6318a3d43db41677ef3832966aa2614620144a' 'assets/audio/pickkey.mp3' \
-            'a8d967d2a27feec14ffc7694d0de00488b7720faf629e8c2853f97a1a4464e4c' 'assets/audio/unlockkey.mp3' | sha256sum --check
+            'a8d967d2a27feec14ffc7694d0de00488b7720faf629e8c2853f97a1a4464e4c' 'assets/audio/unlockkey.mp3' \
+            'e654a159eeac24b2de85166d7e57f439abe01aa1097b804672a9b333eaf764de' 'assets/audio/peak_grenade.mp3' \
+            'e1ddd59ef5e07bb4839de931fd3b9a8ea9fa535d7a93a39f1fddc595f2a93c11' 'assets/audio/peak_smoke.mp3' | sha256sum --check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

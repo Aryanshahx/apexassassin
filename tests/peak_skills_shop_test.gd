@@ -37,6 +37,16 @@ func _touch_drag(at: Vector2, index := 0) -> void:
 	Input.parse_input_event(event)
 	await process_frame
 
+func _touch_cancel(at: Vector2, index: int) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index; event.position = at; event.pressed = false; event.canceled = true
+	Input.parse_input_event(event)
+	await process_frame
+
+func _mouse_event(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	await process_frame
+
 func _screen_center(node: Control) -> Vector2:
 	return root.get_stretch_transform() * node.get_global_rect().get_center()
 
@@ -135,6 +145,34 @@ func _run() -> void:
 	gs.current_level = 1; gs.pending_bonus_level = 0; gs.cash = 1000
 	gs.key_ad_day = ""; gs.key_ad_views = 0; gs.save_game()
 
+	# An update error remains blocked unless the *actual* UMP result is true.
+	# FakeAds stands in for that result; these are not real Android ad requests.
+	var fake = load("res://tests/fake_peak_ads.gd").new()
+	fake._sdk_ready = true; fake._consent_busy = true; fake.allowed = false
+	fake._consent_update_failed(FormError.new(2, "Synthetic network failure"))
+	check(not fake._consent_busy and fake._consent_retry_needed and fake.load_calls == 0, "failed update with false UMP permission cannot request ads")
+	check(fake.privacy_diagnostic_text().contains("code 2") and fake.privacy_diagnostic_text().contains("Synthetic network failure") and fake.privacy_diagnostic_text().contains("returned false"), "UMP code, message and failed check remain available")
+	check(gs.key_ad_views_left() == 3, "privacy failure spends no ad view")
+	fake.request_key_ad()
+	check(fake.refresh_calls == 1 and fake.load_calls == 0, "retry refreshes privacy even when SDK was already initialized")
+	fake.allowed = true
+	fake._consent_update_failed(FormError.new(1, "Synthetic prior-state test"))
+	check(fake.load_calls == 1 and fake.privacy_diagnostic_text().contains("code 1"), "fallback proceeds only when UMP explicitly allows and keeps diagnostic")
+	fake._changed("Ready")
+	check(fake.privacy_diagnostic_text().contains("prior-state test"), "later status updates do not erase diagnostic")
+	fake.states.assign([true, false]); fake.load_calls = 0
+	fake._consent_form_failed(FormError.new(3, "Synthetic form failure"))
+	check(fake.load_calls == 0 and fake._consent_retry_needed, "permission is rechecked before fallback loads if state changes")
+	fake._sdk_ready = false; fake._sdk_initializing = true; fake.allowed = true; fake.states.clear()
+	var notifications := {"count":0}
+	fake.changed.connect(func(): notifications.count += 1)
+	fake._consent_update_failed(FormError.new(4, "Synthetic in-flight error"))
+	check(notifications.count > 0 and fake.privacy_diagnostic_text().contains("code 4"), "diagnostic reaches the UI even while SDK initialization is busy")
+	fake.free()
+	check(not ads._ump_can_request_ads(), "actual non-Android bridge fails closed")
+	ads.privacy_bridge_diagnostic = ""
+	ads.privacy_diagnostic = "UMP test diagnostic visible in shop"
+
 	# Every resource plus and the Shop card lead to a separate non-weapon shop.
 	root.size = Vector2i(360,640)
 	var home = load("res://scenes/home/home.tscn").instantiate()
@@ -147,6 +185,10 @@ func _run() -> void:
 		button.pressed.emit(); await process_frame
 		check(home.find_child("WatchKeyAdButton",true,false) != null and home.find_child("TwentyWeaponGrid",true,false) == null, id + " opens the reward shop, not weapons")
 		home._close_overlay(); await process_frame
+	home._open_shop(); await process_frame
+	check(home.find_child("KeyAdStatus",true,false).text.contains("UMP test diagnostic visible in shop"), "privacy diagnostics are visible in the shop")
+	ads.privacy_diagnostic = ""
+	home._close_overlay(); await process_frame
 	home._open_knives(); await process_frame
 	check(home.find_child("PeakSkillsHeading",true,false) != null, "Peak Skills appears in Knives")
 	var grid = home.find_child("TwentyWeaponGrid",true,false)
@@ -162,91 +204,147 @@ func _run() -> void:
 	check(not settings_buttons.has("Select Level") and settings_buttons.has("Privacy Policy"), "level select removed; privacy policy remains")
 	home.queue_free(); await process_frame
 
-	# Exercise an actual level, selection, screen-to-world drag and release.
+	# Exercise an actual level and real input routing in a half-size viewport.
 	gs.cash = 1000; gs.current_level = 1; gs.locker_board = {}; gs.peak_stock = {"grenade":3,"smoke":3}; gs.save_game()
+	var sfx = root.get_node("Sfx")
+	check(FileAccess.get_sha256("res://assets/audio/peak_grenade.mp3") == "e654a159eeac24b2de85166d7e57f439abe01aa1097b804672a9b333eaf764de", "grenade recording is byte-identical to Drive original")
+	check(FileAccess.get_sha256("res://assets/audio/peak_smoke.mp3") == "e1ddd59ef5e07bb4839de931fd3b9a8ea9fa535d7a93a39f1fddc595f2a93c11", "smoke recording is byte-identical to Drive original")
+	check(sfx.streams.get("peak_grenade") is AudioStreamMP3 and sfx.streams.get("peak_smoke") is AudioStreamMP3, "both supplied recordings import as MP3 streams")
 	var lv = load("res://scenes/level/level.tscn").instantiate()
 	root.add_child(lv); current_scene = lv; lv.set_physics_process(false)
 	await process_frame; await process_frame
-	check(is_instance_valid(lv.peak_control) and is_instance_valid(lv.peak_visual), "level creates skill button and top-world visual layer")
-	check(lv.peak_visual.z_index > lv.map_grass.z_index, "red marker is rendered above the map and grass")
+	check(is_instance_valid(lv.peak_control) and is_instance_valid(lv.peak_visual), "level creates skill control and world visual layer")
+	check(lv.peak_visual.z_index > lv.map_grass.z_index, "skill effects render over map and grass")
+	var main_style = lv.peak_control.main_button.get_theme_stylebox("normal")
+	check(main_style is StyleBoxFlat and main_style.corner_radius_top_left >= 59, "main Peak Skills button is visibly circular")
+	check(not lv.peak_control._inside_circle(lv.peak_control.main_button,lv.peak_control.main_button.position), "outside corner of square is not a circular hit target")
+	check(lv.peak_control.grenade_button.get_node("ChoiceIcon").size == Vector2(56,56) and lv.peak_control.smoke_button.get_node("ChoiceIcon").size == Vector2(56,56), "choice icons fit inside their circular controls")
 	for safe: Rect2 in [Rect2(0,0,720,1280),Rect2(14,40,690,1180),Rect2(8,9,900,500),Rect2(0,0,160,240)]:
 		lv._layout_hud_for_rect(safe)
 		var actual := Rect2(lv.peak_control.position,lv.peak_control.size*lv.peak_control.scale)
 		check(safe.grow(0.5).encloses(actual), "Peak Skills control stays inside safe rect %s" % safe)
 	lv._layout_hud()
-	var target: Vector2 = lv.player_pos
-	for cell in lv.region_by_cell:
-		var p: Vector2 = lv._cell_center(cell.x,cell.y)
-		if p.distance_to(lv.player_pos) > 32.0 and p.distance_to(lv.player_pos) < 90.0 and lv._peak_target_valid(p):
-			target = p; break
-	check(target != lv.player_pos, "found a valid nearby target in the real map")
-	# Go through Godot's actual GUI/input routing at a half-size viewport.
+	check(lv.guards.size() >= 2, "test level contains at least two enemies")
+	for i in range(lv.guards.size()):
+		lv.guards[i].pos = lv.player_pos + Vector2(700 + 45 * i, 0)
+		lv.guards[i].rig.position = lv.guards[i].pos
+	var distant: Dictionary = lv.guards[0]
+	var nearest: Dictionary = lv.guards[1]
+	distant.pos = lv.player_pos + Vector2(180,0); distant.rig.position = distant.pos
+	nearest.pos = lv.player_pos + Vector2(70,0); nearest.rig.position = nearest.pos
+	var target: Vector2 = nearest.pos
+	lv.blocking_rects.clear()
+	lv.blocking_rects.append(Rect2(lv.player_pos + Vector2(30,-20),Vector2(10,40)))
+	check(lv._nearest_peak_enemy() == 1, "nearest living enemy is selected even when cover is between player and enemy")
+	nearest.alive = false
+	check(lv._nearest_peak_enemy() == 0, "dead enemies are excluded from nearest selection")
+	nearest.alive = true
+
 	var main_at := _screen_center(lv.peak_control.main_button)
-	await _touch(main_at,true); await _touch(main_at,false)
-	check(lv.peak_control.menu_open and lv.peak_armed.is_empty(), "tap on Peak button opens choices without moving or throwing")
-	var smoke_at := _screen_center(lv.peak_control.smoke_button)
-	await _touch(smoke_at,true); await _touch(smoke_at,false)
-	check(lv.peak_armed == "smoke", "touching smoke choice actually arms it")
-	lv._cancel_peak_aim()
-	main_at = _screen_center(lv.peak_control.main_button)
-	await _touch(main_at,true)
 	var grenade_at := _screen_center(lv.peak_control.grenade_button)
-	await _touch_drag(grenade_at); await _touch(grenade_at,false)
-	check(lv.peak_armed == "grenade" and lv.peak_aim_help.visible, "hold-and-slide selects grenade in scaled viewport")
-	var to_screen: Transform2D = root.get_stretch_transform() * lv.get_global_transform_with_canvas()
-	var screen_a: Vector2 = to_screen * lv.player_pos
-	var screen_b: Vector2 = to_screen * target
-	await _touch(screen_a,true); await _touch_drag(screen_b); await _touch(screen_b,false)
-	check(lv.peak_armed.is_empty() and lv.peak_flights.size() == 1 and gs.peak_skill_count("grenade") == 2, "drag and release consumes one grenade and launches once")
-	var victim: Dictionary = lv.guards[0]
-	victim.pos = target; victim.rig.position = target
-	lv._update_peak_skills(0.5)
-	check(not victim.alive and lv.kills == 1, "grenade blast eliminates an exposed guard through existing loot flow")
+	var smoke_at := _screen_center(lv.peak_control.smoke_button)
+	await _touch(main_at,true); await _touch(main_at,false)
+	check(not lv.peak_control.menu_open and gs.peak_skill_count("grenade") == 3 and lv.peak_flights.is_empty(), "tap and release on centre cancels without spending")
+	# It is one continuous gesture: there is no intermediate armed/map-aim phase.
+	gs.sound_enabled = true
+	for p in sfx.players: p.stop()
+	await _touch(main_at,true)
+	check(lv.peak_control.menu_open and not lv.dragging and lv.player_path.is_empty(), "holding round button opens choices without steering")
+	check(lv.peak_control.grenade_button.get_node("ChoiceLabel").text == "GRENADE x3" and lv.peak_control.smoke_button.get_node("ChoiceLabel").text == "SMOKE x3", "round choices show readable inventory counts")
+	await _touch_drag(grenade_at)
+	check(lv.peak_control.selected == "grenade" and gs.peak_skill_count("grenade") == 3 and lv.peak_flights.is_empty(), "slide highlights grenade without using it before release")
+	await _touch(grenade_at,false)
+	check(not lv.peak_control.menu_open and gs.peak_skill_count("grenade") == 2 and lv.peak_flights.size() == 1, "same hold releases exactly one grenade immediately")
+	check(Vector2(lv.peak_flights[0].to).is_equal_approx(target), "grenade automatically travels toward nearest enemy's release-time position")
+	lv.blocking_rects.clear()
+	lv._update_peak_skills(0.43)
+	check(not nearest.alive and lv.kills == 1 and lv.peak_flights.is_empty(), "grenade lands and eliminates exposed enemy through normal kill flow")
+	check(lv.peak_explosions.size() == 1, "grenade produces a timed detailed blast visual")
+	var grenade_played := false
+	for p in sfx.players:
+		if p.stream == sfx.streams.get("peak_grenade"): grenade_played = true
+	check(grenade_played, "landing plays the supplied grenade stream")
 	gs.load_game()
-	check(gs.peak_skill_count("grenade") == 2, "grenade consumption persists across level reload")
-	lv.peak_control._choose("smoke")
-	await _touch(screen_a,true); await _touch_drag(screen_b); await _touch(screen_b,false)
-	check(gs.peak_skill_count("smoke") == 2 and lv.peak_flights.size() == 1, "smoke uses the same drag-and-release control")
-	lv._update_peak_skills(0.5)
-	check(lv.peak_smoke.size() == 1 and lv._peak_in_smoke(target), "smoke appears at target")
+	check(gs.peak_skill_count("grenade") == 2, "grenade consumption survives a reload")
+
+	var smoke_pos: Vector2 = lv.player_pos
+	for p in sfx.players: p.stop()
+	await _touch(main_at,true); await _touch_drag(smoke_at); await _touch(smoke_at,false)
+	check(gs.peak_skill_count("smoke") == 2 and lv.peak_smoke.size() == 1 and lv.peak_flights.is_empty(), "same hold deploys smoke immediately without a second aim")
+	check(Vector2(lv.peak_smoke[0].pos).is_equal_approx(smoke_pos) and lv._peak_in_smoke(smoke_pos), "smoke appears at player's position, not at choice button")
+	var smoke_played := false
+	for p in sfx.players:
+		if p.stream == sfx.streams.get("peak_smoke"): smoke_played = true
+	check(smoke_played, "deployment plays the supplied smoke stream")
 	var draw_state := {"count":0}
 	lv.peak_visual.draw.connect(func(): draw_state.count += 1)
+	lv.peak_visual.queue_redraw()
 	await process_frame; await process_frame
 	var prior_draws: int = draw_state.count
-	check(prior_draws > 0, "smoke visual is actually drawn")
-	check(lv._peak_smoke_blocks(target + Vector2(-150,0),target + Vector2(150,0)), "smoke blocks sight through the cloud")
-	check(not lv._peak_smoke_blocks(target + Vector2(-150,150),target + Vector2(150,150)), "smoke does not block unrelated sight lines")
-	lv.blocking_rects.clear(); lv.grass_rects.clear(); lv.player_pos = target
-	var smoke_guard: Dictionary = lv.guards[1]
-	smoke_guard.pos = target + Vector2(130,0); smoke_guard.rig.position = smoke_guard.pos
-	smoke_guard.face = PI; smoke_guard.state = lv.GState.PATROL; smoke_guard.sees_player = false
+	check(prior_draws > 0, "cloud and blast visual layer actually draws")
+	check(lv._peak_smoke_blocks(smoke_pos + Vector2(-150,0),smoke_pos + Vector2(150,0)), "smoke blocks sight through the cloud")
+	check(not lv._peak_smoke_blocks(smoke_pos + Vector2(-150,150),smoke_pos + Vector2(150,150)), "smoke does not block unrelated sight lines")
+	lv.blocking_rects.clear(); lv.grass_rects.clear(); lv.player_pos = smoke_pos
+	distant.pos = smoke_pos + Vector2(130,0); distant.rig.position = distant.pos
+	distant.face = PI; distant.state = lv.GState.PATROL; distant.sees_player = false
 	lv._update_guards(0.0)
-	check(not smoke_guard.sees_player and not lv._fire(smoke_guard), "smoke blocks guard sight and firing at a distance")
-	smoke_guard.pos = target + Vector2(5,0); smoke_guard.rig.position = smoke_guard.pos
+	check(not distant.sees_player and not lv._fire(distant), "smoke blocks guard sight and firing at a distance")
+	distant.pos = smoke_pos + Vector2(5,0); distant.rig.position = distant.pos
 	lv._update_guards(0.0)
-	check(lv._guard_touches_player(smoke_guard) and smoke_guard.sees_player and lv._fire(smoke_guard), "body contact still exposes and permits firing inside smoke")
+	check(lv._guard_touches_player(distant) and distant.sees_player and lv._fire(distant), "body contact still exposes and permits firing inside smoke")
 	lv._update_peak_skills(6.1)
-	check(lv.peak_smoke.is_empty() and not lv._peak_in_smoke(target), "smoke expires after six seconds")
+	check(lv.peak_smoke.is_empty() and lv.peak_explosions.is_empty() and not lv._peak_in_smoke(smoke_pos), "cloud and blast expire with existing smoke duration")
 	await process_frame; await process_frame
-	check(draw_state.count > prior_draws, "expiring the final cloud redraws and clears the retained visual")
+	check(draw_state.count > prior_draws, "expiring last effects redraws and clears retained visuals")
+	var protected_guard: Dictionary = distant
+	protected_guard.pos = smoke_pos + Vector2(70,0); protected_guard.rig.position = protected_guard.pos
+	lv.blocking_rects.append(Rect2(smoke_pos + Vector2(30,-30),Vector2(12,60)))
+	lv._peak_land("grenade",smoke_pos)
+	check(protected_guard.alive, "solid cover still blocks blast damage")
 	lv.blocking_rects.clear()
-	var protected_guard: Dictionary = lv.guards[1]
-	protected_guard.pos = target + Vector2(70,0); protected_guard.rig.position = protected_guard.pos
-	lv.blocking_rects.append(Rect2(target + Vector2(30,-30),Vector2(12,60)))
-	lv._peak_land("grenade",target)
-	check(protected_guard.alive, "solid cover blocks grenade blast damage")
-	lv.blocking_rects.clear()
-	lv._peak_land("grenade",target)
-	check(not protected_guard.alive, "the same exposed guard is hit without cover")
-	lv.peak_control._choose("smoke")
-	var logical_a: Vector2 = lv.get_global_transform_with_canvas() * lv.player_pos
-	lv._unhandled_input(_mouse_button(logical_a,true)); lv._unhandled_input(_mouse_button(logical_a,false))
-	check(lv.peak_armed == "smoke" and gs.peak_skill_count("smoke") == 2, "tap without dragging never throws")
-	var invalid_at: Vector2 = lv.get_global_transform_with_canvas() * (lv.ORIGIN - Vector2(200,200))
-	lv._unhandled_input(_mouse_button(logical_a,true)); lv._unhandled_input(_mouse_motion(invalid_at)); lv._unhandled_input(_mouse_button(invalid_at,false))
-	check(lv.peak_armed == "smoke" and gs.peak_skill_count("smoke") == 2, "invalid floor target never consumes stock")
+	lv._peak_land("grenade",smoke_pos)
+	check(not protected_guard.alive, "same guard is hit without cover")
+
+	# Empty stock, failed saves, no living enemies and cancellation never spend.
+	var remaining_smoke: int = gs.peak_skill_count("smoke")
+	gs.peak_stock.smoke = 0
+	await _touch(main_at,true); await _touch_drag(smoke_at); await _touch(smoke_at,false)
+	check(gs.peak_skill_count("smoke") == 0 and lv.peak_smoke.is_empty() and lv.peak_aim_help.text.contains("No smoke"), "empty smoke choice gives feedback and spends nothing")
+	gs.peak_stock.smoke = remaining_smoke
+	DirAccess.make_dir_absolute(tmp_path)
+	await _touch(main_at,true); await _touch_drag(smoke_at); await _touch(smoke_at,false)
+	check(gs.peak_skill_count("smoke") == remaining_smoke and lv.peak_smoke.is_empty() and lv.peak_aim_help.text.contains("Could not save"), "failed save rolls back smoke and creates no cloud")
+	DirAccess.remove_absolute(tmp_path)
+	var alive_flags := []
+	for g in lv.guards:
+		alive_flags.append(bool(g.alive)); g.alive = false
+	var grenades_left: int = gs.peak_skill_count("grenade")
+	await _touch(main_at,true); await _touch_drag(grenade_at); await _touch(grenade_at,false)
+	check(gs.peak_skill_count("grenade") == grenades_left and lv.peak_flights.is_empty() and lv.peak_aim_help.text.contains("No enemy"), "no enemy means no grenade is spent")
+	for i in range(lv.guards.size()): lv.guards[i].alive = alive_flags[i]
+
+	await _touch(main_at,true,3); await _touch_drag(smoke_at,4); await _touch(smoke_at,false,4)
+	check(lv.peak_control.menu_open and gs.peak_skill_count("smoke") == remaining_smoke, "another finger cannot choose or release the held skill")
+	await _touch(main_at,false,3)
+	check(not lv.peak_control.menu_open and gs.peak_skill_count("smoke") == remaining_smoke, "owner can cancel by releasing on centre")
+	await _touch(main_at,true,5); await _touch_drag(smoke_at,5); await _touch_cancel(smoke_at,5)
+	check(not lv.peak_control.menu_open and gs.peak_skill_count("smoke") == remaining_smoke, "OS-cancelled touch never uses selected smoke")
+	await _touch(main_at,true,6); await _touch_drag(smoke_at,6)
+	lv.peak_control.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	await _touch(smoke_at,false,6)
+	check(not lv.peak_control.menu_open and gs.peak_skill_count("smoke") == remaining_smoke, "backgrounding cancels the held gesture safely")
+
+	# Desktop pointer uses the same press-slide-release path, without emulation duplicates.
+	await _mouse_event(_mouse_button(main_at,true)); await _mouse_event(_mouse_motion(smoke_at)); await _mouse_event(_mouse_button(smoke_at,false))
+	check(gs.peak_skill_count("smoke") == remaining_smoke - 1 and lv.peak_smoke.size() == 1, "mouse hold and slide also uses smoke exactly once")
+	gs.load_game()
+	check(gs.peak_skill_count("smoke") == remaining_smoke - 1, "smoke stock persists across reload")
+	await _touch(main_at,true,7); await _touch_drag(smoke_at,7)
+	var before_pause: int = gs.peak_skill_count("smoke")
 	lv._pause()
-	check(lv.peak_armed.is_empty() and not lv.peak_aim_help.visible and gs.peak_skill_count("smoke") == 2, "pause cancels aiming without consuming a skill")
+	await _touch(smoke_at,false,7)
+	check(not lv.peak_control.menu_open and not lv.peak_aim_help.visible and gs.peak_skill_count("smoke") == before_pause, "pause cancels selection without consuming stock")
+	gs.sound_enabled = false
 	lv.queue_free(); await process_frame
 	print("PEAK SKILLS / SHOP / AD POLICY: ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)

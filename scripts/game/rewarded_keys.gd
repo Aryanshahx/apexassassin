@@ -7,8 +7,12 @@ const TEST_KEY_UNIT := "ca-app-pub-3940256099942544/5224354917"
 const LIVE_KEY_UNIT := "ca-app-pub-8874449394681109/7882402864"
 
 var status_message := "Rewarded ads are available in the Android version."
+# Kept separately so a later loading/status update cannot hide the UMP cause.
+var privacy_diagnostic := ""
+var privacy_bridge_diagnostic := ""
 var pending_credit := false
 var _privacy_known := false
+var _consent_retry_needed := false
 var _consent_busy := false
 var _sdk_ready := false
 var _sdk_initializing := false
@@ -36,6 +40,13 @@ func _ready() -> void:
 	if _native_available():
 		status_message = "Checking ad privacy settings."
 		call_deferred("_refresh_consent")
+	elif OS.get_name() == "Android":
+		status_message = "Ads are unavailable in this Android build."
+		var missing: Array[String] = []
+		for component in ["PoingGodotAdMob", "PoingGodotAdMobRewardedAd", "PoingGodotAdMobConsentInformation", "PoingGodotAdMobUserMessagingPlatform", "AndroidRuntime", "JavaClassWrapper"]:
+			if not Engine.has_singleton(component): missing.append(component)
+		privacy_bridge_diagnostic = "Missing Android components: " + ", ".join(missing)
+		print("[Ad privacy] ", privacy_bridge_diagnostic)
 
 func _native_available() -> bool:
 	return OS.get_name() == "Android" and Engine.has_singleton("PoingGodotAdMob") and Engine.has_singleton("PoingGodotAdMobRewardedAd") and Engine.has_singleton("PoingGodotAdMobConsentInformation") and Engine.has_singleton("PoingGodotAdMobUserMessagingPlatform") and Engine.has_singleton("AndroidRuntime") and Engine.has_singleton("JavaClassWrapper")
@@ -45,7 +56,7 @@ func privacy_options_required() -> bool:
 
 func key_button_text() -> String:
 	if pending_credit: return "RETRY SAVING YOUR KEY"
-	if not _native_available(): return "ADS AVAILABLE ON ANDROID"
+	if not _native_available(): return "ADS UNAVAILABLE IN THIS BUILD" if OS.get_name() == "Android" else "ADS AVAILABLE ON ANDROID"
 	if GameState.key_ad_views_left() <= 0: return "DAILY AD LIMIT REACHED"
 	if not GameState.can_accept_reward_key(): return "KEY STORAGE IS FULL"
 	if _showing or _settling: return "AD IN PROGRESS"
@@ -65,72 +76,129 @@ func _changed(message: String) -> void:
 	status_message = message
 	changed.emit()
 
+func privacy_diagnostic_text() -> String:
+	var details: Array[String] = []
+	if not privacy_diagnostic.is_empty(): details.append(privacy_diagnostic)
+	if not privacy_bridge_diagnostic.is_empty(): details.append(privacy_bridge_diagnostic)
+	return "\n".join(details)
+
 func _refresh_consent() -> void:
 	if not _native_available() or _consent_busy or _showing:
 		return
 	_consent_busy = true
+	_privacy_generation += 1
+	_destroy_loaded()
 	_changed("Checking ad privacy settings.")
 	var request := ConsentRequestParameters.new()
 	# The audience starts at 13, so use the conservative under-age-of-consent
 	# treatment for all ad requests; do not assume every player is an adult.
 	request.tag_for_under_age_of_consent = true
-	UserMessagingPlatform.consent_information.update(request, _consent_updated, _consent_failed)
+	UserMessagingPlatform.consent_information.update(request, _consent_updated, _consent_update_failed)
 
 func _consent_updated() -> void:
 	_privacy_known = true
+	_consent_retry_needed = false
+	privacy_diagnostic = ""
 	var consent := UserMessagingPlatform.consent_information
 	if consent.get_consent_status() == ConsentInformation.ConsentStatus.REQUIRED:
 		if not consent.get_is_consent_form_available():
-			_consent_busy = false
-			_changed("Privacy form is unavailable. Please try again later.")
+			_consent_failed(FormError.new(-1, "A required privacy form is unavailable."), "required form")
 			return
-		UserMessagingPlatform.load_consent_form(_consent_form_loaded, _consent_failed)
+		UserMessagingPlatform.load_consent_form(_consent_form_loaded, _consent_form_failed)
 		return
 	_finish_consent()
 
+func _consent_update_failed(error: FormError) -> void:
+	_consent_failed(error, "update")
+
+func _consent_form_failed(error: FormError) -> void:
+	_consent_failed(error, "form")
+
 func _consent_form_loaded(form: ConsentForm) -> void:
 	if form == null:
-		_consent_failed(null)
+		_consent_failed(null, "form")
 		return
 	form.show(_consent_form_dismissed)
 
 func _consent_form_dismissed(error: FormError) -> void:
 	if error != null:
-		_consent_failed(error)
+		_consent_failed(error, "form")
 		return
+	_consent_retry_needed = false
+	privacy_diagnostic = ""
 	_finish_consent()
 
-func _consent_failed(_error: FormError) -> void:
+func _consent_failed(error: FormError, stage: String = "update") -> void:
 	_consent_busy = false
-	_changed("Privacy information could not be refreshed; no ad was requested. Try again later.")
+	# An update was attempted. UMP itself can report previous-session privacy
+	# options even if this particular network refresh failed.
+	_privacy_known = true
+	_consent_retry_needed = true
+	var code := "unknown"
+	var detail := "No error detail was supplied."
+	if error != null:
+		code = str(error.error_code)
+		detail = error.message.replace("\n", " ").replace("\r", " ").strip_edges()
+		if detail.is_empty(): detail = "No error detail was supplied."
+	if detail.length() > 240: detail = detail.left(237) + "..."
+	privacy_diagnostic = "Privacy %s: UMP code %s — %s" % [stage, code, detail]
+	print("[Ad privacy] ", privacy_diagnostic)
+	# An update/form error does not itself grant permission. Google permits the
+	# SDK's prior-session state only if the real UMP canRequestAds() says true.
+	if _ump_can_request_ads():
+		# Emit even if an SDK initialization or earlier ad load is already busy;
+		# otherwise the new UMP diagnostic might not reach the open Shop UI.
+		_changed("Privacy refresh failed; UMP permits the current ad state.")
+		_finish_consent()
+	else:
+		_destroy_loaded()
+		_changed("Privacy check failed; no ad is ready. Tap Retry.")
 
 # Poing 5.1.0 wraps UMP consent status and privacy forms but does not expose
 # canRequestAds(). Ask the actual Android UMP API using Godot 4.7's built-in
 # Java bridge. If any part is missing, fail closed rather than requesting ads.
+func _bridge_denied(reason: String) -> bool:
+	privacy_bridge_diagnostic = reason
+	return false
+
 func _ump_can_request_ads() -> bool:
 	if not _native_available():
-		return false
+		return _bridge_denied("UMP check unavailable: Android ad or Java bridge component missing.")
 	var bridge: Object = Engine.get_singleton("JavaClassWrapper")
 	var android: Object = Engine.get_singleton("AndroidRuntime")
 	if bridge == null or android == null:
-		return false
+		return _bridge_denied("UMP check unavailable: Android Java bridge missing.")
 	var ump: Variant = bridge.call("wrap", "com.google.android.ump.UserMessagingPlatform")
-	if ump == null or bridge.call("get_exception") != null or not ump.has_java_method("getConsentInformation"):
-		return false
+	var failure: Variant = bridge.call("get_exception")
+	if failure != null or ump == null:
+		return _bridge_denied("UMP check unavailable: UMP Java class could not be loaded.")
+	if not ump.has_java_method("getConsentInformation"):
+		return _bridge_denied("UMP check unavailable: getConsentInformation method missing.")
 	var context: Variant = android.call("getApplicationContext")
-	if context == null or bridge.call("get_exception") != null:
-		return false
+	failure = bridge.call("get_exception")
+	if failure != null or context == null:
+		return _bridge_denied("UMP check unavailable: Android application context missing.")
 	var info: Variant = ump.call("getConsentInformation", context)
-	if info == null or bridge.call("get_exception") != null or not info.has_java_method("canRequestAds"):
-		return false
-	var allowed := bool(info.call("canRequestAds"))
-	return bridge.call("get_exception") == null and allowed
+	failure = bridge.call("get_exception")
+	if failure != null or info == null:
+		return _bridge_denied("UMP check unavailable: consent information call failed.")
+	if not info.has_java_method("canRequestAds"):
+		return _bridge_denied("UMP check unavailable: canRequestAds method missing.")
+	var result: Variant = info.call("canRequestAds")
+	failure = bridge.call("get_exception")
+	if failure != null or typeof(result) != TYPE_BOOL:
+		return _bridge_denied("UMP check unavailable: canRequestAds call failed.")
+	if not bool(result):
+		return _bridge_denied("UMP canRequestAds returned false; ads remain blocked.")
+	privacy_bridge_diagnostic = ""
+	return true
 
 func _finish_consent() -> void:
 	_consent_busy = false
 	if not _ump_can_request_ads():
+		_consent_retry_needed = true
 		_destroy_loaded()
-		_changed("Ads cannot be requested with the current privacy settings.")
+		_changed("Ads cannot be requested with the current privacy settings. Tap Retry.")
 		return
 	if not _sdk_ready and not _sdk_initializing:
 		_sdk_initializing = true
@@ -161,8 +229,10 @@ func show_privacy_options() -> void:
 
 func _privacy_form_dismissed(error: FormError) -> void:
 	if error != null:
-		_consent_failed(error)
+		_consent_failed(error, "privacy choices")
 		return
+	_consent_retry_needed = false
+	privacy_diagnostic = ""
 	_finish_consent()
 
 func _load_key_ad() -> void:
@@ -172,7 +242,8 @@ func _load_key_ad() -> void:
 		_changed("The daily ad limit resets at the device's local midnight.")
 		return
 	if not _ump_can_request_ads():
-		_changed("Ads cannot be requested with the current privacy settings.")
+		_consent_retry_needed = true
+		_changed("Ads cannot be requested with the current privacy settings. Tap Retry.")
 		return
 	_loading = true
 	_load_callback = RewardedAdLoadCallback.new()
@@ -191,6 +262,9 @@ func _ad_loaded(ad: RewardedAd, generation: int) -> void:
 	if generation != _privacy_generation or _consent_busy or not _ump_can_request_ads():
 		if ad != null: ad.destroy()
 		_changed("Privacy settings changed; no ad is ready.")
+		# A privacy refresh can finish while an older ad is still loading.
+		# Once that stale ad is discarded, request a fresh one only if allowed.
+		if not _consent_busy and _sdk_ready and not _showing: _load_key_ad()
 		return
 	_loaded_ad = ad
 	_changed("Ready. A completed ad earns one key.")
@@ -212,12 +286,13 @@ func request_key_ad() -> void:
 	if not can_press_key_ad():
 		return
 	if _loaded_ad == null:
-		if not _sdk_ready:
+		if _consent_retry_needed or not _sdk_ready:
 			_refresh_consent()
 		else:
 			_load_key_ad()
 		return
 	if not _ump_can_request_ads():
+		_consent_retry_needed = true
 		_destroy_loaded()
 		_changed("Ads cannot be shown with the current privacy settings.")
 		return

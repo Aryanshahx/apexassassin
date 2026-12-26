@@ -22,6 +22,8 @@ func _ready() -> void:
 		"grass": "res://assets/audio/grass.mp3",
 		"money_collection": "res://assets/audio/money_collection.mp3",
 		"hurt": "res://assets/audio/hurt.mp3",
+		"peak_grenade": "res://assets/audio/peak_grenade.mp3",
+		"peak_smoke": "res://assets/audio/peak_smoke.mp3",
 	}
 	for effect in user_audio:
 		var path: String = user_audio[effect]
@@ -58,7 +60,7 @@ func play(name: String, volume_db: float = -6.0) -> void:
 		return
 	# User-provided effects are important even if the ordinary pool is full.
 	# Reuse a voice so a stab, detection or button press is not silently lost.
-	if name in ["ui_tap", "stab", "suspect", "pickkey", "unlockkey", "grass", "hurt"] and not players.is_empty():
+	if name in ["ui_tap", "stab", "suspect", "pickkey", "unlockkey", "grass", "hurt", "peak_grenade", "peak_smoke"] and not players.is_empty():
 		var p := players[0]
 		p.stop()
 		p.stream = streams[name]

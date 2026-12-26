@@ -5,7 +5,7 @@ This is a source update for the `0.7.2` project. It does not reset saved games, 
 ## Skills and shop
 
 - Existing and new saves start with three hand grenades and three smoke grenades. Unused stock persists across levels and restarts. In **Knives**, the Peak Skills section sells one replacement grenade for 100 cash and one smoke for 75 cash; the 20-weapon selection remains separate.
-- In a level, tap or hold **PEAK SKILLS** at the lower left to choose a skill. Drag across the map to move the red target, then release on open floor to throw. Cancel with the same button or by pausing. A failed save or invalid target does not spend an item.
+- In a level, press and hold the round **PEAK SKILLS** button, slide to grenade or smoke, and release without lifting in between. Grenade travels toward the nearest living enemy at release; smoke deploys immediately at the player. Release on the centre or outside a choice to cancel. No stock is spent for a cancelled gesture, an empty skill, a failed save, or a grenade with no living target. See `README-PEAK-SKILLS-2.md` for the revised controls and privacy diagnostics.
 - Initial gameplay tuning, pending owner approval: the grenade has a 100-world-unit, cover-blocked lethal radius; smoke has an 85-unit radius and lasts six seconds. Smoke blocks sight and firing through the cloud but, like grass, does not conceal a player physically touching a guard. These numbers are configurable in `scripts/game/level.gd`.
 - The home Shop button and cash, diamond and key plus buttons open the separate Shop. Only a key-ad reward was specified. Cash and diamond ads/purchases are intentionally not enabled without agreed reward amounts and ad units.
 
