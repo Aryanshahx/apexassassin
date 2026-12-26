@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## Headless functional tests only, always inside an explicitly disposable user
 ## data directory. No gameplay preview and no access to a real player's save.
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
@@ -167,10 +168,9 @@ func _run() -> void:
 		lv._build_grass()
 		check(lv.grass_groups.size() >= 2 and lv.grass_groups.size() <= 3 and lv.blocking_rects == old_blockers, "level %d retains reachable grass without changing collision" % n)
 		for patch: Dictionary in lv.grass_groups:
-			var b: Rect2 = patch.bounds
-			var shape := Vector2i(roundi(b.size.x / 32.0), roundi(b.size.y / 32.0))
-			var valid := shape in [Vector2i(4,4), Vector2i(1,3), Vector2i(2,3)]
-			check(valid and patch.tiles.size() == shape.x * shape.y, "level %d has only complete requested 4x4, 1x3 or 2x3 grass" % n)
+			var shape := Vector2i(patch.shape)
+			var valid := WholeGrass.valid_group(patch)
+			check(valid, "level %d has only complete requested whole-grass patches" % n)
 			if valid: counts["%dx%d" % [shape.x,shape.y]] += 1
 		lv.free()
 	check(counts["4x4"] > 0 and counts["1x3"] > 0 and counts["2x3"] > 0, "all three requested grass sizes occur")

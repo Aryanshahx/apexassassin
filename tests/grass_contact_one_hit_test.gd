@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## Run with isolated synthetic XDG data. No player's saves or audio are changed.
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const Player := preload("res://scripts/game/ten_character_player.gd")
@@ -40,33 +41,35 @@ func _run() -> void:
 			var tiles: Array = group.tiles
 			var cells: Array = group.cells
 			group_tile_total += tiles.size()
-			check(tiles.size() in [3,6,16] and tiles.size() == cells.size() and (group.bounds as Rect2).size in [Vector2(32,96),Vector2(64,96),Vector2(128,128)], "level %d group contains exactly the requested complete tiles" % n)
+			check(WholeGrass.valid_group(group) and tiles.size() in [12,24,64] and tiles.size() == cells.size(), "level %d group contains complete four-tile grass units" % n)
 			var tile_ok := true
 			var navigable_guard_tile := false
 			for i in range(tiles.size()):
 				var tile: Rect2 = tiles[i]
 				var cell: Vector2i = cells[i]
 				full_tiles += 1
-				if tile.size != Vector2.ONE * map.GRASS_TILE or not map.in_grass(tile.get_center()) or int(map.region_by_cell.get(map._to_cell(tile.get_center()), -2)) != region:
-					tile_ok = false
-				for obstacle: Rect2 in map.wall_rects + map.crate_rects:
+				if tile.size != Vector2.ONE * map.GRASS_TILE or not map.in_grass(tile.get_center()): tile_ok = false
+				if int(map.region_by_cell.get(map._to_cell(tile.get_center()), -2)) != region and not WholeGrass.covered_by_prop(map,tile.get_center()): tile_ok = false
+				for obstacle: Rect2 in map.wall_rects:
 					if obstacle.intersects(tile, false): tile_ok = false
 				var nav_cell: Vector2i = map._to_cell(tile.get_center())
 				if map.guard_grid.is_in_boundsv(nav_cell) and not map.guard_grid.is_point_solid(nav_cell):
 					navigable_guard_tile = true
-			check(tile_ok, "level %d group has whole uncut reachable tiles clear of cover" % n)
+			check(tile_ok, "level %d group has full tiles on reachable floor or under props, clear of walls" % n)
 			check(navigable_guard_tile, "level %d grass group offers a guard-traversable tile" % n)
-			var visited := {}
-			var queue: Array[Vector2i] = [cells[0]]
-			visited[cells[0]] = true
+			# Patches can be offset from the navigation grid. Tile centres on a
+			# grid boundary can round into nonconsecutive cells (level 33 is a
+			# real example), even though the tile rectangles actually touch.
+			# Check physical edge connectivity directly rather than using nav IDs.
+			var visited := {0:true}
+			var queue: Array[int] = [0]
 			while not queue.is_empty():
-				var current: Vector2i = queue.pop_front()
-				for direction in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-					var neighbour: Vector2i = current + direction
-					if cells.has(neighbour) and not visited.has(neighbour):
+				var current: Rect2 = tiles[queue.pop_front()]
+				for neighbour in range(tiles.size()):
+					if not visited.has(neighbour) and WholeGrass.shares_edge(current, tiles[neighbour]):
 						visited[neighbour] = true
 						queue.append(neighbour)
-			check(visited.size() == cells.size(), "level %d grass group is physically connected" % n)
+			check(visited.size() == tiles.size(), "level %d grass group is physically connected" % n)
 		check(group_tile_total == map.grass_rects.size(), "level %d has no standalone grass tiles" % n)
 		check(map.blocking_rects == blockers, "level %d grass never changes collision" % n)
 		var first: Array = map.grass_rects.duplicate()

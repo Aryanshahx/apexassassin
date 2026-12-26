@@ -94,34 +94,173 @@ func _draw_floor() -> void:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
                 draw_texture_rect_region(tex,clipped,source)
 
+# Profiles are cached for each supplied texture and contact side. Each entry
+# stores how far the artwork is transparent before its visible silhouette,
+# grouped into four source pixels; this is small and reused across levels.
+const EDGE_BUCKET := 4
+static var _grass_edge_profiles := {}
+
+func _grass_prop_side(patch: Rect2, prop: Rect2) -> int:
+    var overlap_y := minf(patch.end.y, prop.end.y) - maxf(patch.position.y, prop.position.y)
+    var overlap_x := minf(patch.end.x, prop.end.x) - maxf(patch.position.x, prop.position.x)
+    if overlap_y > 0.01 and is_equal_approx(patch.end.x, prop.position.x): return 0 # left
+    if overlap_y > 0.01 and is_equal_approx(patch.position.x, prop.end.x): return 1 # right
+    if overlap_x > 0.01 and is_equal_approx(patch.end.y, prop.position.y): return 2 # top
+    if overlap_x > 0.01 and is_equal_approx(patch.position.y, prop.end.y): return 3 # bottom
+    return -1
+
 func _grass_prop_underlay(patch: Rect2, prop: Rect2) -> Rect2:
-    # A purely visual band UNDER the contacted prop fills transparent edge
-    # pixels. It never changes grass tiles, stealth, navigation or collision.
-    var depth := minf(16.0, minf(prop.size.x, prop.size.y))
-    var start_y := maxf(patch.position.y, prop.position.y)
-    var end_y := minf(patch.end.y, prop.end.y)
-    var start_x := maxf(patch.position.x, prop.position.x)
-    var end_x := minf(patch.end.x, prop.end.x)
-    if end_y > start_y and is_equal_approx(patch.end.x, prop.position.x):
-        return Rect2(prop.position.x, start_y, depth, end_y - start_y)
-    if end_y > start_y and is_equal_approx(patch.position.x, prop.end.x):
-        return Rect2(prop.end.x - depth, start_y, depth, end_y - start_y)
-    if end_x > start_x and is_equal_approx(patch.end.y, prop.position.y):
-        return Rect2(start_x, prop.position.y, end_x - start_x, depth)
-    if end_x > start_x and is_equal_approx(patch.position.y, prop.end.y):
-        return Rect2(start_x, prop.end.y - depth, end_x - start_x, depth)
+    # This is a clipping envelope only, not a change to stealth or physics.
+    # The actual drawn band stops at the alpha-aware silhouette below.
+    var side := _grass_prop_side(patch, prop)
+    if side in [0, 1]:
+        var y := maxf(patch.position.y, prop.position.y)
+        return Rect2(prop.position.x, y, prop.size.x, minf(patch.end.y, prop.end.y) - y)
+    if side in [2, 3]:
+        var x := maxf(patch.position.x, prop.position.x)
+        return Rect2(x, prop.position.y, minf(patch.end.x, prop.end.x) - x, prop.size.y)
     return Rect2()
 
+func _grass_seam_sides(patch: Rect2, art: Rect2) -> Array[int]:
+    # A seam is needed not only at a flush edge: a patch can also end *inside*
+    # a transparent part of a prop before reaching its visible silhouette.
+    # Check each artwork part independently, including repeated wide crates.
+    var sides: Array[int] = []
+    var overlap_y := minf(patch.end.y, art.end.y) - maxf(patch.position.y, art.position.y)
+    var overlap_x := minf(patch.end.x, art.end.x) - maxf(patch.position.x, art.position.x)
+    var epsilon := 0.01
+    if overlap_y > epsilon:
+        if patch.position.x <= art.position.x + epsilon and patch.end.x >= art.position.x - epsilon and patch.end.x < art.end.x - epsilon: sides.append(0)
+        if patch.end.x >= art.end.x - epsilon and patch.position.x <= art.end.x + epsilon and patch.position.x > art.position.x + epsilon: sides.append(1)
+    if overlap_x > epsilon:
+        if patch.position.y <= art.position.y + epsilon and patch.end.y >= art.position.y - epsilon and patch.end.y < art.end.y - epsilon: sides.append(2)
+        if patch.end.y >= art.end.y - epsilon and patch.position.y <= art.end.y + epsilon and patch.position.y > art.position.y + epsilon: sides.append(3)
+    return sides
+
+func _grass_seam_envelope(patch: Rect2, art: Rect2, side: int) -> Rect2:
+    # Clip the alpha-aware bridge to the patch's actual cross-section and to
+    # this artwork part. It remains a purely visual floor underlay.
+    if side in [0, 1]:
+        var y := maxf(patch.position.y, art.position.y)
+        var height := minf(patch.end.y, art.end.y) - y
+        return Rect2(art.position.x, y, art.size.x, maxf(height, 0.0))
+    if side in [2, 3]:
+        var x := maxf(patch.position.x, art.position.x)
+        var width := minf(patch.end.x, art.end.x) - x
+        return Rect2(x, art.position.y, maxf(width, 0.0), art.size.y)
+    return Rect2()
+
+func _prop_art_parts(index: int) -> Array[Dictionary]:
+    # Keep the same textures and the same repeated-wide-crate rule as cover.
+    var prop: Rect2 = level.crate_rects[index]
+    var item: Array = level.data.crates[index]
+    var kind := str(item[4]) if item.size() > 4 else "crate_wood"
+    var newer := _progressive_prop_name(int(level.data.id), index)
+    var tex: Texture2D = NEW_PROPS[newer] if not newer.is_empty() else PROPS.get(kind, PROPS["crate_wood"])
+    var top := _cover_top_rect(prop)
+    var parts: Array[Dictionary] = []
+    if newer.is_empty() and kind.begins_with("crate_") and prop.size.x > prop.size.y * 1.4:
+        var half := top.size.x * 0.5
+        parts.append({"rect":Rect2(top.position, Vector2(half,top.size.y)), "texture":tex})
+        parts.append({"rect":Rect2(top.position + Vector2(half,0), Vector2(top.size.x-half,top.size.y)), "texture":tex})
+    else:
+        parts.append({"rect":top, "texture":tex})
+    return parts
+
+func _grass_edge_profile(tex: Texture2D, side: int) -> PackedInt32Array:
+    var key := "%d:%d" % [tex.get_instance_id(), side]
+    if _grass_edge_profiles.has(key): return _grass_edge_profiles[key]
+    var image := tex.get_image()
+    var vertical := side in [0, 1]
+    var width := tex.get_width()
+    var height := tex.get_height()
+    var cross_size := height if vertical else width
+    var depth_size := width if vertical else height
+    var profile := PackedInt32Array()
+    if image == null or (image.is_compressed() and image.decompress() != OK):
+        # A conservative complete envelope avoids a visible bare seam if an
+        # unusual imported texture cannot expose its pixels at runtime.
+        profile.resize(ceili(float(cross_size) / EDGE_BUCKET))
+        profile.fill(depth_size)
+        _grass_edge_profiles[key] = profile
+        return profile
+    for first in range(0, cross_size, EDGE_BUCKET):
+        var farthest := 0
+        for cross in range(first, mini(first + EDGE_BUCKET, cross_size)):
+            var found := -1
+            var best_alpha := 0.0
+            var best_at := -1
+            for depth in range(depth_size):
+                var x := depth if side == 0 else (width - 1 - depth if side == 1 else cross)
+                var y := cross if vertical else (depth if side == 2 else height - 1 - depth)
+                var alpha := image.get_pixel(x,y).a
+                if alpha > best_alpha:
+                    best_alpha = alpha
+                    best_at = depth
+                if alpha >= 0.95:
+                    found = depth
+                    break
+            # Entirely transparent rays need no bridge; there is no visible
+            # prop on that ray. Semi-transparent-only rays use their strongest
+            # pixel so the bridge still reaches the visible artwork.
+            if found < 0 and best_alpha >= 0.05: found = best_at
+            if found >= 0: farthest = maxi(farthest, found + 2)
+        # Round outwards, so grouped rays and linear filtering never leave a
+        # crack. Opaque crate art usually produces just one short band.
+        profile.append(mini(depth_size, ceili(float(farthest) / EDGE_BUCKET) * EDGE_BUCKET) if farthest > 0 else 0)
+    _grass_edge_profiles[key] = profile
+    return profile
+
+func _draw_alpha_seam(envelope: Rect2, part: Rect2, tex: Texture2D, side: int) -> void:
+    var profile := _grass_edge_profile(tex, side)
+    var vertical := side in [0, 1]
+    var cross_size := tex.get_height() if vertical else tex.get_width()
+    var depth_size := tex.get_width() if vertical else tex.get_height()
+    var index := 0
+    while index < profile.size():
+        var amount: int = profile[index]
+        var finish := index + 1
+        while finish < profile.size() and profile[finish] == amount: finish += 1
+        if amount > 0:
+            var a := float(index * EDGE_BUCKET) / float(cross_size)
+            var b := float(mini(finish * EDGE_BUCKET, cross_size)) / float(cross_size)
+            var d := float(amount) / float(depth_size)
+            var band := Rect2()
+            match side:
+                0: band = Rect2(part.position + Vector2(0, a * part.size.y), Vector2(d * part.size.x, (b-a) * part.size.y))
+                1: band = Rect2(part.position + Vector2((1.0-d) * part.size.x, a * part.size.y), Vector2(d * part.size.x, (b-a) * part.size.y))
+                2: band = Rect2(part.position + Vector2(a * part.size.x, 0), Vector2((b-a) * part.size.x, d * part.size.y))
+                3: band = Rect2(part.position + Vector2(a * part.size.x, (1.0-d) * part.size.y), Vector2((b-a) * part.size.x, d * part.size.y))
+            band = band.intersection(envelope)
+            if band.has_area():
+                var factor := GRASS_SEAM.get_size() / part.size
+                var source := Rect2((band.position - part.position) * factor, band.size * factor)
+                draw_rect(band, Color(0.18, 0.30, 0.035, 0.38), true)
+                draw_texture_rect_region(GRASS_SEAM, band, source, Color(1, 1, 1, 0.95))
+        index = finish
+
 func _draw_source_grass() -> void:
-    # Underlay first; the cover node draws the prop over it, so visible grass
-    # reaches its real opaque outline even when the prop image has alpha edges.
+    # The floor continues under any intersecting prop, and each true edge
+    # contact reaches the prop's *visible* alpha silhouette, not merely its
+    # collision rectangle. Prop art is still drawn normally above this layer.
     for group: Dictionary in level.grass_groups:
-        # A patch can touch more than one prop. Fill the transparent edge of
-        # every contacted prop, not just the one used to place the patch.
-        for prop: Rect2 in level.crate_rects:
-            var bridge := _grass_prop_underlay(group.bounds, prop)
-            if bridge.has_area():
-                draw_texture_rect(GRASS_SEAM, bridge, false, Color(1, 1, 1, 0.95))
+        var patch: Rect2 = group.bounds
+        for i in range(level.crate_rects.size()):
+            var prop: Rect2 = level.crate_rects[i]
+            var overlap := patch.intersection(prop)
+            if overlap.has_area():
+                draw_rect(overlap, Color(0.18, 0.30, 0.035, 0.38), true)
+                draw_texture_rect(GRASS_SEAM, overlap, false, Color(1, 1, 1, 0.90))
+            # A small overlap does not guarantee visual contact: the patch
+            # can end before the first opaque pixel inside transparent art.
+            # Extend the same alpha-aware seam for flush *and* overlapping
+            # approaches, independently for every part and approach side.
+            if not patch.intersects(prop, true) and _grass_prop_side(patch, prop) < 0: continue
+            for part: Dictionary in _prop_art_parts(i):
+                var art: Rect2 = part.rect
+                for side: int in _grass_seam_sides(patch, art):
+                    var envelope := _grass_seam_envelope(patch, art, side)
+                    if envelope.has_area(): _draw_alpha_seam(envelope, art, part.texture, side)
     # Concealment remains exactly the complete requested rectangular tiles.
     for tile: Rect2 in level.grass_rects:
         if is_equal_approx(tile.size.x, float(level.GRASS_TILE)) and is_equal_approx(tile.size.y, float(level.GRASS_TILE)):
@@ -190,18 +329,9 @@ func _draw_cover() -> void:
             draw_texture_rect(LAMP,Rect2(Vector2(lamp_point.x-14.0,top.position.y+2.0),Vector2(28.0,10.0)),false)
     for i in range(level.crate_rects.size()):
         var r: Rect2 = level.crate_rects[i]
-        var item: Array = level.data.crates[i]
-        var kind := str(item[4]) if item.size() > 4 else "crate_wood"
-        var new_kind := _progressive_prop_name(int(level.data.id),i)
-        var tex: Texture2D = NEW_PROPS[new_kind] if not new_kind.is_empty() else PROPS.get(kind,PROPS["crate_wood"])
         _draw_shadow(r)
-        var top := _cover_top_rect(r)
-        if new_kind.is_empty() and kind.begins_with("crate_") and r.size.x > r.size.y * 1.4:
-            var half := top.size.x * 0.5
-            draw_texture_rect(tex,Rect2(top.position,Vector2(half,top.size.y)),false)
-            draw_texture_rect(tex,Rect2(top.position+Vector2(half,0),Vector2(top.size.x-half,top.size.y)),false)
-        else:
-            draw_texture_rect(tex,top,false)
+        for part: Dictionary in _prop_art_parts(i):
+            draw_texture_rect(part.texture, part.rect, false)
     _draw_prop_blood()
 
 func _draw_prop_blood() -> void:

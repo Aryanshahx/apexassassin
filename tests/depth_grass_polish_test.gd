@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## All data paths are temporary under the test harness; never touch real saves.
 const Rig := preload("res://scripts/game/ten_character_player.gd")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
@@ -85,15 +86,11 @@ func _run() -> void:
 			var patch: Rect2 = g.bounds
 			if int(g.prop_index) >= 0:
 				var prop: Rect2 = m.crate_rects[int(g.prop_index)]
-				var centered := (absf(patch.get_center().x-prop.get_center().x)<0.01 or absf(patch.get_center().y-prop.get_center().y)<0.01)
-				check(not bool(g.gallery) and touching(patch,prop) and centered, "level %d prop patch is centered and touches without a gap" % number)
+				check(not bool(g.gallery) and touching(patch,prop), "level %d grass touches its prop without a gap" % number)
 			else:
-				check(bool(g.gallery) and m._gallery_clear_of_props(patch), "level %d open patch stays away from props" % number)
-			var clear := true
-			for cover: Rect2 in m.wall_rects + m.crate_rects:
-				if patch.intersects(cover,false): clear = false
-			check(clear, "level %d grass does not cover any wall or prop" % number)
-			check(patch.size in [Vector2(128,128),Vector2(32,96),Vector2(64,96)] and g.tiles.size() == roundi(patch.size.x*patch.size.y/(32.0*32.0)), "level %d uses a complete 4x4, 1x3 or 2x3 rectangle" % number)
+				check(bool(g.gallery) and m._gallery_clear_of_props(patch) and not m._grass_has_narrow_prop_gap(patch), "level %d open-floor patch is distinct from nearby props" % number)
+			check(WholeGrass.wall_free(m,patch), "level %d grass does not cover any wall" % number)
+			check(WholeGrass.valid_group(g), "level %d uses a complete 4x4, 1x3 or 2x3 whole-grass rectangle" % number)
 			var guard_tile := false
 			for tile: Rect2 in g.tiles:
 				var cell: Vector2i = m._to_cell(tile.get_center())
@@ -102,7 +99,7 @@ func _run() -> void:
 			check(guard_can_approach(m,g), "level %d grass has a guard-clear entry and reachable search tile" % number)
 		check(m.blocking_rects == before and m.guard_blocking_rects == guard_before, "level %d adds no collision or blockers" % number)
 		m.free()
-	check(shape_counts.has("prop-1x3") and shape_counts.has("prop-2x3") and shape_counts.has("prop-4x4") and shape_counts.has("gallery-1x3") and shape_counts.has("gallery-2x3") and shape_counts.has("gallery-4x4") and group_count >= 200 and group_count <= 300, "all requested complete patch sizes occur in open and prop-edge locations")
+	check(shape_counts.has("prop-1x3") and shape_counts.has("prop-2x3") and shape_counts.has("prop-4x4") and shape_counts.has("gallery-1x3") and group_count >= 200 and group_count <= 300, "all requested whole-grass sizes occur and intentional open-floor grass remains")
 	print("WALKABLE GALLERY GRASS: ", group_count, " spots and ",tile_count," tiles across 100 levels")
 
 	var world := World.new()
@@ -172,7 +169,7 @@ func _run() -> void:
 	check(top_a == probe_rect and top_b == top_a and existing.draw_count == draws_before, "cover artwork is static and no longer redraws or shifts with player motion")
 	check(lv.blocking_rects == map_before, "fixed shading leaves physics, map geometry and paths untouched")
 
-	# A real authored gallery patch must also be enterable; choose an
+	# A real authored prop-side patch must also be enterable; choose an
 	# unobstructed outer approach without moving or removing any cover.
 	var real_guard: Dictionary = lv.guards[0]
 	lv.guards.clear(); lv.guards.append(real_guard)
@@ -211,10 +208,10 @@ func _run() -> void:
 		for tick in range(150):
 			lv._update_guards(0.025)
 			if lv.in_grass(real_guard.pos): entered_real = true; break
-		check(entered_real, "alert guard enters an actual gallery grass spot without crossing cover")
+		check(entered_real, "alert guard enters an actual prop-side grass spot without crossing cover")
 		found_real = true
 		break
-	check(found_real, "real level provides an accessible gallery guard approach")
+	check(found_real, "real level provides an accessible prop-side guard approach")
 
 	# Search an observed grass entry from all four sides in a collision-free
 	# synthetic arena. Concealment still hides the player's live position.

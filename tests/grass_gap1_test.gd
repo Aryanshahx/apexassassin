@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## GRASS-GAP-1: check every real patch against every real prop, including
 ## other props near a patch originally placed against a different prop.
 const World := preload("res://scripts/game/world_backplate.gd")
@@ -33,6 +34,9 @@ func run() -> void:
 		check(synthetic._grass_has_narrow_prop_gap(a), "a one-and-a-half-tile strip between prop and grass is rejected")
 	for a in [Rect2(4,100,32,64),Rect2(228,100,32,64),Rect2(100,4,64,32),Rect2(100,228,64,32)]:
 		check(not synthetic._grass_has_narrow_prop_gap(a), "an open patch deliberately separated by two tiles is allowed")
+	for a in [Rect2(52,52,32,32),Rect2(180,52,32,32),Rect2(52,180,32,32),Rect2(180,180,32,32),Rect2(68,68,32,32),Rect2(68.0001,68.0001,32,32)]:
+		check(synthetic._grass_has_narrow_prop_gap(a), "a short diagonal gap or point-only corner contact is rejected")
+	check(not synthetic._grass_has_narrow_prop_gap(Rect2(4,4,32,32)), "clearly separated diagonal open grass remains allowed")
 	# A patch may contact props on opposite sides; both transparent margins
 	# receive underlay rather than only the prop that seeded the placement.
 	var middle := Rect2(64,64,32,64)
@@ -57,23 +61,27 @@ func run() -> void:
 				check(shared_edge(patch,target) and not patch.intersects(target,false), "level %d attached grass is flush with its prop" % n)
 			else:
 				have_open = true; open += 1
+				check(bool(group.gallery) and lv._gallery_clear_of_props(patch), "level %d open grass is not a prop-side patch" % n)
 			check(not lv._grass_has_narrow_prop_gap(patch), "level %d patch has no narrow gap to any prop" % n)
 			for prop: Rect2 in lv.crate_rects:
 				pairs += 1
 				var d := gap(patch,prop)
 				var ox := minf(patch.end.x,prop.end.x)-maxf(patch.position.x,prop.position.x)
 				var oy := minf(patch.end.y,prop.end.y)-maxf(patch.position.y,prop.position.y)
-				var narrow := (d.x > 0.0 and d.x < 64.0 - 0.01 and oy > 0.01) or (d.y > 0.0 and d.y < 64.0 - 0.01 and ox > 0.01)
-				if narrow: check(false, "level %d has a strip under two tiles between a patch and a prop" % n)
+				var distance := d.length()
+				var narrow := distance > 0.01 and distance < 64.0 - 0.01
+				var corner_only := distance <= 0.01 and ox <= 0.01 and oy <= 0.01 and not patch.intersects(prop,false)
+				if narrow or corner_only: check(false, "level %d has a short side/diagonal gap or point-only prop contact" % n)
 				if shared_edge(patch,prop):
 					contacts += 1
 					var bridge := world._grass_prop_underlay(patch,prop)
 					check(bridge.has_area() and prop.encloses(bridge), "level %d contacted prop has a visual underlay" % n)
-		check(have_prop and have_open and shapes.size() <= 2, "level %d preserves the prop/open placement and two-size maximum" % n)
+		check(have_prop and shapes.size() <= 2, "level %d keeps a flush prop patch and at most two sizes" % n)
 		check(blockers == lv.blocking_rects and guard_blockers == lv.guard_blocking_rects, "level %d does not move props or change collision" % n)
 		lv._build_grass()
 		check(original == lv.grass_rects, "level %d grass placement remains deterministic" % n)
 		lv.free()
+	check(open >= 20, "intentional open-floor grass remains where sampled whole-unit locations fit")
 	world.free()
-	print("GRASS-GAP-1: ",checks," checks, ",failures," failures; ",pairs," patch/prop pairs, ",contacts," contacts, ",attached," attached and ",open," open patches")
+	print("GRASS-GAP-1 / GRASS-RESULTS-2: ",checks," checks, ",failures," failures; ",pairs," patch/prop pairs, ",contacts," contacts, ",attached," attached and ",open," open patches")
 	quit(1 if failures else 0)

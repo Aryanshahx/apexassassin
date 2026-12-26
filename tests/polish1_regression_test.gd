@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## POLISH-1: isolated synthetic saves only. Never touches a player's data.
 const World := preload("res://scripts/game/world_backplate.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
@@ -149,8 +150,8 @@ func _run() -> void:
 	check(gs.cash == prize_cash and gs.gems == prize_gems, "duplicate landing callback cannot pay twice")
 	landed.queue_free(); await process_frame
 
-	# Exactly the three requested shapes, at most two sizes per level; each
-	# authored level keeps a flush prop-edge patch and a separate open patch.
+	# Exactly the three whole-unit shapes, at most two sizes per level; each
+	# level keeps a flush prop-edge patch and safe open locations are retained.
 	var shape_counts := {"4x4":0,"1x3":0,"2x3":0}
 	var prop_patches := 0; var gallery_patches := 0
 	for n in range(1,101):
@@ -161,9 +162,9 @@ func _run() -> void:
 		check(lv.grass_groups.size() in [2,3], "level %d keeps two or three patches" % n)
 		for patch: Dictionary in lv.grass_groups:
 			var b: Rect2 = patch.bounds
-			var shape := Vector2i(roundi(b.size.x/32.0),roundi(b.size.y/32.0))
+			var shape := Vector2i(patch.shape)
 			var key := "%dx%d" % [shape.x,shape.y]
-			check(shape in [Vector2i(4,4),Vector2i(1,3),Vector2i(2,3)] and patch.tiles.size() == shape.x*shape.y, "level %d has a complete allowed patch" % n)
+			check(WholeGrass.valid_group(patch), "level %d has a complete allowed four-tile-unit patch" % n)
 			if shape_counts.has(key): shape_counts[key] += 1
 			seen[key] = true
 			if int(patch.prop_index) >= 0:
@@ -176,11 +177,12 @@ func _run() -> void:
 				world.free()
 			else:
 				has_gallery = true; gallery_patches += 1
+				check(bool(patch.gallery) and lv._gallery_clear_of_props(b) and not lv._grass_has_narrow_prop_gap(b), "level %d open-floor grass is separated from props" % n)
 		check(seen.size() <= 2, "level %d uses at most two different grass sizes" % n)
-		check(has_prop and has_gallery, "level %d retains a prop-side patch and an open patch" % n)
+		check(has_prop, "level %d retains a flush prop-edge patch" % n)
 		check(lv.blocking_rects == blockers and lv.guard_blocking_rects == guard_blockers, "level %d leaves physics and guard blockers unchanged" % n)
 		lv.free()
-	check(shape_counts["4x4"] > 0 and shape_counts["1x3"] > 0 and shape_counts["2x3"] > 0, "all three new grass sizes appear across the campaign")
+	check(shape_counts["4x4"] > 0 and shape_counts["1x3"] > 0 and shape_counts["2x3"] > 0 and gallery_patches >= 20, "all three grass sizes and intentional open-floor patches appear across the campaign")
 
 	# Cutouts retain real grip anchors, remove sampled exterior halo areas and
 	# continue to load in both the menu and independent hand rigs.

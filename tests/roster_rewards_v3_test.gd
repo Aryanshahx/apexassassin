@@ -1,4 +1,5 @@
 extends SceneTree
+const WholeGrass := preload("res://tests/whole_grass_helper.gd")
 ## Uses only a declared, disposable user-data root. Exercises the new roster,
 ## gallery patch sizes, actual touch input and an interrupted saved board.
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
@@ -82,7 +83,7 @@ func _run() -> void:
 	check(gs.superior_unlocks.size() == 10 and Choice.read_selection() == {"look":"warrior_monk","weapon":"shadow_blade"}, "old slot unlocks, final selection and weapon survive reload")
 	check(gs.gems == 987 and gs.cash == 654 and gs.current_level == 37 and gs.keys_collected == 1 and gs.upgrades.health == 3, "roster replacement never resets money, level, keys or upgrades")
 
-	# Every group is a filled, complete 4x4, 1x3 or 2x3 tile patch.
+	# Every group is a filled, complete 4x4, 1x3 or 2x3 whole-grass patch.
 	var Level = load("res://scripts/game/level.gd")
 	var group_total := 0; var tile_total := 0
 	for n in range(1,101):
@@ -92,8 +93,8 @@ func _run() -> void:
 			group_total += 1; tile_total += g.tiles.size()
 			var bounds: Rect2 = g.bounds
 			var x := roundi(bounds.size.x / 32.0); var y := roundi(bounds.size.y / 32.0)
-			var valid_shape := Vector2i(x,y) in [Vector2i(4,4),Vector2i(1,3),Vector2i(2,3)]
-			check(valid_shape and g.tiles.size() == x*y and g.tiles.size() in [16,3,6], "level %d patch is exactly a 4x4, 1x3 or 2x3 tile rectangle" % n)
+			var valid_shape := WholeGrass.valid_group(g)
+			check(valid_shape and g.tiles.size() == x*y and g.tiles.size() in [12,24,64], "level %d patch is exactly a 4x4, 1x3 or 2x3 whole-grass rectangle" % n)
 			var occupied := {}
 			for tile: Rect2 in g.tiles:
 				var offset := (tile.position - bounds.position) / 32.0

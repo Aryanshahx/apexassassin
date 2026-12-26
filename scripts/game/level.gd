@@ -59,7 +59,9 @@ const BLOOD_PICKUP_RADIUS := 28.0
 const BLOOD_PRINT_SPACING := 24.0
 const BLOOD_PRINT_LIMIT := 180
 const GRASS_TILE := 32.0
-# Full 32-unit tiles: the three requested sizes, with at most two per level.
+# One grass unit is four individual tiles, arranged in a 2x2 square.
+const GRASS_UNIT := GRASS_TILE * 2.0
+# Patch sizes count whole grass units, not individual tiles.
 const GRASS_SHAPES := [Vector2i(4, 4), Vector2i(1, 3), Vector2i(2, 3)]
 const ActorRigScript := preload("res://scripts/game/six_enemy_rig.gd")
 # Ten selectable characters. Guards keep their approved gun rig.
@@ -68,6 +70,7 @@ const FiveLookSelection := preload("res://scripts/game/ten_character_selection.g
 const WorldBackplate := preload("res://scripts/game/world_backplate.gd")
 const BloodDecals := preload("res://scripts/game/blood_decals.gd")
 const GrassCanopy := preload("res://scripts/game/grass_canopy.gd")
+const LevelResult := preload("res://scripts/ui/level_result.gd")
 const VisibilityRouter := preload("res://scripts/game/visibility_router.gd")
 # Account for the guard artwork's visible footprint, not just its centre.
 const GUARD_GAP := 78.0
@@ -601,44 +604,69 @@ func _has_free_gallery() -> bool:
 	return false
 
 func _grass_has_narrow_prop_gap(patch: Rect2) -> bool:
-	# A patch may touch a prop, or be clearly separate from it. Avoid bare
-	# strips under two tile widths between overlapping edges of any prop and
-	# any grass patch, including a second prop near an attached patch. The tiny
-	# tolerance prevents an exact two-tile gap being rejected by rounding.
+	# A patch may touch a prop, or be clearly separate from it. Reject short
+	# gaps in every direction, including diagonal/corner-to-corner gaps that a
+	# projected-edge-only test misses. Point-only corner contact is also not
+	# a real flush edge and cannot be bridged to transparent artwork reliably.
 	var near_gap_limit := GRASS_TILE * 2.0 - 0.01
 	for prop: Rect2 in crate_rects:
-		var overlap_x := minf(patch.end.x, prop.end.x) - maxf(patch.position.x, prop.position.x)
-		var overlap_y := minf(patch.end.y, prop.end.y) - maxf(patch.position.y, prop.position.y)
 		var gap_x := maxf(maxf(prop.position.x - patch.end.x, patch.position.x - prop.end.x), 0.0)
 		var gap_y := maxf(maxf(prop.position.y - patch.end.y, patch.position.y - prop.end.y), 0.0)
-		if (gap_x > 0.0 and gap_x < near_gap_limit and overlap_y > 0.01) or (gap_y > 0.0 and gap_y < near_gap_limit and overlap_x > 0.01):
-			return true
+		var distance_sq := gap_x * gap_x + gap_y * gap_y
+		if distance_sq > 0.0001 and distance_sq < near_gap_limit * near_gap_limit: return true
+		var overlap_x := minf(patch.end.x, prop.end.x) - maxf(patch.position.x, prop.position.x)
+		var overlap_y := minf(patch.end.y, prop.end.y) - maxf(patch.position.y, prop.position.y)
+		if distance_sq <= 0.0001 and overlap_x <= 0.01 and overlap_y <= 0.01: return true
 	return false
 
-func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, bounds: Rect2, require_free: bool = false, prop_index: int = -1) -> bool:
+func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, bounds: Rect2, require_free: bool = false, prop_index: int = -1, rotated: bool = false) -> bool:
 	if not GRASS_SHAPES.has(shape): return false
 	# Enforce the per-level limit even if a future caller tries a third size.
 	var used_shapes: Array[Vector2i] = []
 	for group: Dictionary in grass_groups:
-		var current := Vector2i((group.bounds as Rect2).size / GRASS_TILE)
+		var current := Vector2i(group.shape)
 		if not used_shapes.has(current): used_shapes.append(current)
 	if used_shapes.size() >= 2 and not used_shapes.has(shape): return false
-	var patch := Rect2(position, Vector2(shape) * GRASS_TILE)
+	var unit_shape := Vector2i(shape.y, shape.x) if rotated else shape
+	var patch := Rect2(position, Vector2(unit_shape) * GRASS_UNIT)
 	if not bounds.encloses(patch) or patch.grow(24.0).has_point(player_pos): return false
 	if require_free and not _gallery_clear_of_props(patch): return false
 	if _grass_has_narrow_prop_gap(patch): return false
-	# Grass occupies floor only. It never changes or hides the real obstacles.
-	for cover: Rect2 in wall_rects + crate_rects:
+	# Never cover a wall or move a blocker. Props may sit over the grass: the
+	# floor layer continues underneath them and the canopy is clipped around
+	# their real artwork. This prevents bare strips along adjacent prop edges.
+	for cover: Rect2 in wall_rects:
 		if patch.intersects(cover, false): return false
+	var covered_area := 0.0
+	for prop: Rect2 in crate_rects:
+		var hit := patch.intersection(prop)
+		covered_area += hit.size.x * hit.size.y
+		if hit.has_area():
+			# Do not allow a prop to cut one patch into smaller separate
+			# visible pieces, even though the full patch continues below it.
+			var cuts_across_x := hit.position.x <= patch.position.x + 0.01 and hit.end.x >= patch.end.x - 0.01 and hit.position.y > patch.position.y + 0.01 and hit.end.y < patch.end.y - 0.01
+			var cuts_across_y := hit.position.y <= patch.position.y + 0.01 and hit.end.y >= patch.end.y - 0.01 and hit.position.x > patch.position.x + 0.01 and hit.end.x < patch.end.x - 0.01
+			if cuts_across_x or cuts_across_y: return false
+	# Keep at least three quarters of every complete patch visible. Otherwise
+	# an obscured 1x3 unit patch could look like the removed 1x1 patch.
+	if covered_area > patch.size.x * patch.size.y * 0.25 + 0.01: return false
 	for group in grass_groups:
 		if patch.grow(16.0).intersects(group.bounds, true): return false
 	var tiles: Array[Rect2] = []
 	var cells: Array[Vector2i] = []
-	for y in range(shape.y):
-		for x in range(shape.x):
+	for y in range(unit_shape.y * 2):
+		for x in range(unit_shape.x * 2):
 			var tile := Rect2(position + Vector2(x,y) * GRASS_TILE, Vector2.ONE * GRASS_TILE)
 			var cell := _to_cell(tile.get_center())
-			if int(region_by_cell.get(cell,-2)) != player_region: return false
+			if int(region_by_cell.get(cell,-2)) != player_region:
+				# A full tile can continue beneath a prop, but no inaccessible
+				# uncovered floor may be included in the patch.
+				var under_prop := false
+				for prop: Rect2 in crate_rects:
+					if prop.has_point(tile.get_center()):
+						under_prop = true
+						break
+				if not under_prop: return false
 			tiles.append(tile); cells.append(cell)
 	# Require an approach on the real enlarged guard grid and a reachable
 	# interior tile. This preserves search behavior even for free-standing grass.
@@ -673,25 +701,51 @@ func _try_gallery_grass(position: Vector2, shape: Vector2i, player_region: int, 
 	if chosen_side < 0: return false
 	grass_rects.append_array(tiles)
 	grass_groups.append({"layout":"%s-%dx%d" % ["prop" if prop_index >= 0 else "gallery", shape.x,shape.y], "tiles":tiles, "cells":cells,
-		"bounds":patch, "shape":shape, "prop_index":prop_index, "side":long_side if long_side >= 0 else chosen_side, "gallery":prop_index < 0})
+		"bounds":patch, "shape":shape, "rotated":rotated, "prop_index":prop_index, "side":long_side if long_side >= 0 else chosen_side, "gallery":prop_index < 0})
 	return true
 
 func _try_prop_grass(shape: Vector2i, prop_order: Array[int], region: int, bounds: Rect2) -> bool:
-	# All three sizes share floor and guard-entry checks. A prop-side patch
-	# touches the exact prop edge without a gap or overlapping its collision.
-	var size := Vector2(shape) * GRASS_TILE
-	for prop_index in prop_order:
-		var prop: Rect2 = crate_rects[prop_index]
-		for offset in range(4):
-			var side := (offset + int(data.id) + prop_index) % 4
-			var position := Vector2.ZERO
-			match side:
-				0: position = Vector2(prop.get_center().x - size.x * 0.5, prop.end.y)
-				1: position = Vector2(prop.get_center().x - size.x * 0.5, prop.position.y - size.y)
-				2: position = Vector2(prop.end.x, prop.get_center().y - size.y * 0.5)
-				_: position = Vector2(prop.position.x - size.x, prop.get_center().y - size.y * 0.5)
-			if _try_gallery_grass(position, shape, region, bounds, false, prop_index):
-				return true
+	# Search the whole edge, not only its centre. A narrow patch may rotate to
+	# fit a corridor, but every patch still touches a real prop with no spacer.
+	for rotated: bool in [false, true]:
+		if rotated and shape.x == shape.y: continue
+		var units := Vector2i(shape.y, shape.x) if rotated else shape
+		var size := Vector2(units) * GRASS_UNIT
+		for prop_index in prop_order:
+			var prop: Rect2 = crate_rects[prop_index]
+			for offset in range(4):
+				var side := (offset + int(data.id) + prop_index) % 4
+				var vertical := side >= 2
+				var edge_start := prop.position.y if vertical else prop.position.x
+				var edge_end := prop.end.y if vertical else prop.end.x
+				var span := size.y if vertical else size.x
+				var positions: Array[float] = [(edge_start + edge_end - span) * 0.5]
+				var along := edge_start - span + GRASS_TILE * 0.5
+				while along <= edge_end - GRASS_TILE * 0.5:
+					positions.append(along)
+					along += GRASS_TILE * 0.5
+				for at in positions:
+					var position := Vector2.ZERO
+					match side:
+						0: position = Vector2(at, prop.end.y)
+						1: position = Vector2(at, prop.position.y - size.y)
+						2: position = Vector2(prop.end.x, at)
+						_: position = Vector2(prop.position.x - size.x, at)
+					if _try_gallery_grass(position, shape, region, bounds, false, prop_index, rotated):
+						return true
+	return false
+
+func _try_open_grass(shape: Vector2i, anchors: Array, region: int, bounds: Rect2) -> bool:
+	# Keep intentional open-floor patches distinct from prop-edge patches.
+	# Bound the search so a crowded map does not stall a mobile level load;
+	# if no sampled safe location fits, the caller uses another prop edge.
+	var limit := mini(anchors.size(), 180)
+	for index in range(limit):
+		var anchor := Vector2(anchors[index])
+		for shift: Vector2 in [Vector2(0.5,0.5), Vector2(0.0,0.0)]:
+			var start: Vector2 = ORIGIN + (anchor + shift) * GRASS_TILE
+			if _try_gallery_grass(start, shape, region, bounds, true, -1, false): return true
+			if shape.x != shape.y and _try_gallery_grass(start, shape, region, bounds, true, -1, true): return true
 	return false
 
 func _build_grass() -> void:
@@ -703,71 +757,50 @@ func _build_grass() -> void:
 	var desired := 3 if int(data.id) == 8 else 2 + (int(data.id) % 2)
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = 782031 + int(data.id) * 1871
-
 	var prop_order: Array[int] = []
 	for i in range(crate_rects.size()): prop_order.append(i)
 	for i in range(prop_order.size() - 1, 0, -1):
-		var j := local_rng.randi_range(0,i)
+		var j := local_rng.randi_range(0, i)
 		var temp := prop_order[i]; prop_order[i] = prop_order[j]; prop_order[j] = temp
-	var order: Array = walkable_regions[region].duplicate()
-	for i in range(order.size()-1,0,-1):
-		var j := local_rng.randi_range(0,i)
-		var temp = order[i]; order[i] = order[j]; order[j] = temp
+	var open_order: Array = walkable_regions[region].duplicate()
+	for i in range(open_order.size() - 1, 0, -1):
+		var j := local_rng.randi_range(0, i)
+		var temp = open_order[i]; open_order[i] = open_order[j]; open_order[j] = temp
 
-	# Give 4x4 a genuine chance first, before a small patch can occupy its only
-	# safe location. Alternate the companion size between levels. If 4x4 cannot
-	# fit, both requested narrow rectangles remain available instead.
-	var small := Vector2i(1,3) if int(data.id) % 2 == 0 else Vector2i(2,3)
-	var other_small := Vector2i(2,3) if small == Vector2i(1,3) else Vector2i(1,3)
-	var have_large := _try_prop_grass(Vector2i(4,4), prop_order, region, bounds)
-	if not have_large:
-		for anchor: Vector2i in order:
-			for shift in [0.5, 0.0]:
-				var start := ORIGIN + (Vector2(anchor) + Vector2.ONE * float(shift)) * GRASS_TILE
-				if _try_gallery_grass(start, Vector2i(4,4), region, bounds, true):
-					have_large = true
+	# Start with an attached patch, then prefer a truly open-floor patch when
+	# one of the sampled whole-unit locations fits. Keep the existing safe
+	# prop-edge fallback on tighter maps and never use more than two sizes.
+	for slot in range(desired):
+		var choices: Array[Vector2i] = []
+		if slot == 0:
+			choices = [Vector2i(4,4), Vector2i(2,3), Vector2i(1,3)]
+		else:
+			var used: Array[Vector2i] = []
+			for group: Dictionary in grass_groups:
+				var shape := Vector2i(group.shape)
+				if not used.has(shape): used.append(shape)
+			if used.size() == 2:
+				choices = used.duplicate()
+				choices.reverse()
+			elif used.has(Vector2i(4,4)):
+				choices = [Vector2i(2,3), Vector2i(1,3), Vector2i(4,4)]
+			elif used.has(Vector2i(2,3)):
+				choices = [Vector2i(1,3), Vector2i(2,3)]
+			else:
+				choices = [Vector2i(2,3), Vector2i(1,3)]
+		var placed := false
+		if slot == 1:
+			# The narrow size is likeliest to fit an open corridor. Limiting
+			# this optional search also keeps dense-map load times reasonable.
+			var open_shape := Vector2i(1,3)
+			if choices.has(open_shape):
+				placed = _try_open_grass(open_shape, open_order, region, bounds)
+		if not placed:
+			for shape in choices:
+				if _try_prop_grass(shape, prop_order, region, bounds):
+					placed = true
 					break
-			if have_large: break
-	var choices: Array[Vector2i] = []
-	if have_large:
-		choices.append(Vector2i(4,4)); choices.append(small)
-	else:
-		choices.append(small); choices.append(other_small)
-
-	# Place one patch flush against a prop when valid, and retain an open patch
-	# elsewhere when the map permits it. Never add a spacer to a prop edge.
-	var have_prop := false
-	for group: Dictionary in grass_groups:
-		if int(group.prop_index) >= 0: have_prop = true
-	if not have_prop and grass_groups.size() < desired:
-		for shape: Vector2i in [choices[1], choices[0]]:
-			if _try_prop_grass(shape, prop_order, region, bounds): break
-
-	if int(data.id) == 8:
-		for spec in [[Vector2(8.5,50.5),choices[0]], [Vector2(16.5,35.5),choices[1]]]:
-			if grass_groups.size() >= desired: return
-			_try_gallery_grass(ORIGIN + Vector2(spec[0]) * GRASS_TILE, spec[1], region, bounds, true)
-
-	# Prefer the not-yet-used size for variety, while allowing a single size if
-	# that is all the walkable terrain can safely accommodate.
-	for pass_no in range(2):
-		for anchor: Vector2i in order:
-			var start := ORIGIN + (Vector2(anchor) + Vector2.ONE * 0.5) * GRASS_TILE
-			var preferred: Array[Vector2i] = choices.duplicate()
-			if not grass_groups.is_empty() and Vector2i(grass_groups[0].shape) == preferred[0]:
-				preferred.reverse()
-			for shape: Vector2i in preferred:
-				if pass_no == 0 and not _gallery_is_corridor(start + Vector2(shape) * GRASS_TILE * 0.5): continue
-				if _try_gallery_grass(start,shape,region,bounds,true): break
-			if grass_groups.size() >= desired: return
-
-	# In a tight map, additional flush prop-side spots are better than dropping
-	# a patch or relaxing collision/reachability checks.
-	while grass_groups.size() < desired:
-		var before := grass_groups.size()
-		for shape: Vector2i in choices:
-			if _try_prop_grass(shape, prop_order, region, bounds): break
-		if grass_groups.size() == before: break
+		if not placed: break
 
 func _grass_probe_for_guard(g: Dictionary, point: Vector2, direction: Vector2) -> Vector2:
 	# Search a reachable tile inside the entered patch. Guards remember the
@@ -2983,11 +3016,14 @@ func _win() -> void:
 			return
 		_refresh_wallet()
 		Sfx.play("win")
-		var bonus_text := "+%d cash  +%d diamonds" % [100 + bonus_milestone * 5 + money_collected, 10 + gems_collected] if cleared else "Reward already claimed"
+		var bonus_cash := 100 + bonus_milestone * 5 + money_collected if cleared else 0
+		var bonus_gems := 10 + gems_collected if cleared else 0
+		var bonus_text := "+%d cash  +%d diamonds" % [bonus_cash, bonus_gems] if cleared else "Reward already claimed"
 		_end_panel("BONUS COMPLETE!", Color("f5bd32"), bonus_text, [
 			["Next Level", func(): GameState.start_level(GameState.current_level)],
 			["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-		], 100 + bonus_milestone * 5 + money_collected if cleared else 0)
+		], bonus_cash, {"won":true, "bonus":true, "level":bonus_milestone, "cash":bonus_cash,
+			"diamonds":bonus_gems, "already_claimed":not cleared, "look":active_look, "kills":kills, "total":total})
 		return
 	var stars := 3
 	if was_alerted:
@@ -2999,10 +3035,12 @@ func _win() -> void:
 		return
 	_refresh_wallet()
 	Sfx.play("win")
-	_end_panel("LEVEL COMPLETE!", Color("4caf20"), "★".repeat(stars) + "  +%d cash  +%d diamonds" % [50 + level_no * 5 + money_collected, gems_collected], [
+	var awarded_cash := 50 + level_no * 5 + money_collected
+	_end_panel("LEVEL COMPLETE!", Color("4caf20"), "★".repeat(stars) + "  +%d cash  +%d diamonds" % [awarded_cash, gems_collected], [
 		["Bonus Level" if GameState.pending_bonus_level > 0 else "Next Level", func(): GameState.start_level(GameState.current_level)],
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-	], 50 + level_no * 5 + money_collected)
+	], awarded_cash, {"won":true, "bonus":false, "level":level_no, "cash":awarded_cash,
+		"diamonds":gems_collected, "stars":stars, "look":active_look, "kills":kills, "total":total})
 	if GameState.locker_ready():
 		call_deferred("_show_locker")
 
@@ -3027,13 +3065,19 @@ func _retry_completion_save() -> void:
 	_win()
 
 func _lose() -> void:
+	if finished: return
 	finished = true
 	Sfx.play("lose")
-	get_tree().create_timer(0.7).timeout.connect(func():
-		_end_panel("YOU WERE SPOTTED", Color("e63946"), "Use cover and shadows. Strike from behind.", [
-			["Retry", func(): get_tree().reload_current_scene()],
-			["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-		]))
+	# A bound method disconnects safely if the level is left during the delay.
+	get_tree().create_timer(0.7).timeout.connect(_show_loss_result, CONNECT_ONE_SHOT)
+
+func _show_loss_result() -> void:
+	if not is_inside_tree() or not finished or overlay != null: return
+	_end_panel("YOU WERE SPOTTED", Color("e63946"), "Use cover and shadows. Strike from behind.", [
+		["Retry", func(): get_tree().reload_current_scene()],
+		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
+	], 0, {"won":false, "bonus":is_bonus_level, "level":bonus_milestone if is_bonus_level else int(data.id),
+		"look":active_look, "kills":kills, "total":total})
 
 func _pause() -> void:
 	if overlay != null or finished:
@@ -3044,7 +3088,18 @@ func _pause() -> void:
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
 	])
 
-func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_reward: int = 0) -> void:
+func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_reward: int = 0, result_data: Dictionary = {}) -> void:
+	if not result_data.is_empty():
+		var result := LevelResult.new()
+		result.setup(result_data, buttons)
+		overlay = result
+		hud.add_child(result)
+		end_center = result.safe_center
+		end_center.minimum_size_changed.connect(func(): call_deferred("_layout_hud"))
+		ScreenUtil.fit_container(end_center, ScreenUtil.safe_rect(get_viewport()))
+		if cash_reward > 0 and result.reward_source != null:
+			_animate_win_cash.call_deferred(overlay, result.reward_source, cash_reward)
+		return
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.add_child(overlay)
