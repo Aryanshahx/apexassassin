@@ -15,6 +15,10 @@ const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
 const PEAK_GRENADE := preload("res://assets/ui/peak_grenade.svg")
 const PEAK_SMOKE := preload("res://assets/ui/peak_smoke.svg")
+const SHOP_KEY_ART := preload("res://assets/ui/shop/shop_reference_key.png")
+const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_reference_cash.png")
+const SHOP_DIAMOND_ART := preload("res://assets/ui/shop/shop_reference_diamond.png")
+const SHOP_PLAY := preload("res://assets/ui/shop/shop_play.svg")
 
 var canvas: Control
 var cash_label: Label
@@ -52,6 +56,7 @@ var shop_cash_status: Label
 var shop_diamond_button: Button
 var shop_diamond_status: Label
 var privacy_options_button: Button
+var active_locker: Control
 # Collection swipes begin over cards as well as empty space. A completed drag
 # is never allowed to activate the card under the finger.
 var character_category := "standard"
@@ -87,21 +92,31 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit)
 	ScreenUtil.watch(self, _fit)
 	Ads.changed.connect(_refresh_ad_ui)
+	Ads.ad_key_locker_ready.connect(_on_ad_key_locker_ready)
 	_build_resources()
 	_build_character_stage()
 	_build_action_cards()
 	_build_missions()
 	_build_start()
 	_fit()
-	if GameState.locker_ready():
+	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
+func _on_ad_key_locker_ready() -> void:
+	# Never cover a fullscreen ad; the Ads signal is emitted after dismissal.
+	call_deferred("_show_pending_locker")
+
 func _show_pending_locker() -> void:
-	if not GameState.locker_ready():
+	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
-	var locker := LockerRewards.new()
-	add_child(locker)
-	locker.completed.connect(_refresh_values)
+	active_locker = LockerRewards.new()
+	add_child(active_locker)
+	active_locker.completed.connect(_locker_completed)
+
+func _locker_completed() -> void:
+	active_locker = null
+	_refresh_values()
+	if GameState.locker_ready(): call_deferred("_show_pending_locker")
 
 func _fit() -> void:
 	var safe := ScreenUtil.safe_rect(get_viewport())
@@ -1065,81 +1080,117 @@ func _open_privacy_policy() -> void:
 
 func _open_shop() -> void:
 	var box := _screen_base("SHOP")
-	# Keep the shop consistent with the tactical warehouse palette without
-	# changing the independent character or weapon collection screens.
+	# These are live controls, not a screenshot: three blue rows and glossy
+	# gold buttons follow the supplied reference while remaining accessible.
 	var shop_panel := box.get_parent().get_parent().get_parent().get_parent() as PanelContainer
 	if shop_panel != null:
-		shop_panel.add_theme_stylebox_override("panel", _box(Color("203836"), Color("142824"), 22, 4))
-	var intro := _font(22, 2)
-	intro.text = "OPTIONAL REWARDS  •  Choose Load, then Watch."
+		shop_panel.add_theme_stylebox_override("panel", _box(Color("081e52"), Color("215ccc"), 22, 4))
+	var intro := _font(21, 2)
+	intro.text = "OPTIONAL REWARDS  •  Choose an ad to watch."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.add_theme_color_override("font_color", Color("dcf1df"))
+	intro.add_theme_color_override("font_color", Color("d7eaff"))
 	box.add_child(intro)
 	shop_key_balance = _font(20, 2)
 	shop_key_balance.name = "ShopKeyBalance"
 	shop_key_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(shop_key_balance)
-	shop_key_button = _shop_ad_card(box, "KEYS", "Earn 1 key on reward. Up to 3 ad views per device day.", preload("res://assets/ui/v72/key.png"), "key")
+	shop_key_button = _shop_ad_card(box, "KEYS", "Earn 1 key on reward.\nUp to 3 ad views per device day.", SHOP_KEY_ART, "key")
 	shop_key_status = _shop_ad_status(box, "KeyAdStatus")
-	shop_cash_button = _shop_ad_card(box, "CASH", "Earn 500 cash on reward. No daily ad limit.", preload("res://assets/ui/cash.png"), "cash")
+	shop_cash_button = _shop_ad_card(box, "CASH", "Earn 500 cash on reward.\nNo daily ad limit.", SHOP_CASH_ART, "cash")
 	shop_cash_status = _shop_ad_status(box, "CashAdStatus")
-	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward. No daily ad limit.", preload("res://assets/ui/gem.png"), "diamonds")
+	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward.\nNo daily ad limit.", SHOP_DIAMOND_ART, "diamonds")
 	shop_diamond_status = _shop_ad_status(box, "DiamondAdStatus")
+	Ads.prepare_reward_ads()
 	_refresh_ad_ui()
 
 func _shop_ad_status(box: VBoxContainer, node_name: String) -> Label:
-	var status := _font(18, 1)
+	var status := _font(16, 1)
 	status.name = node_name
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_color_override("font_color", Color("d0e4e0"))
+	status.add_theme_color_override("font_color", Color("c9deff"))
 	box.add_child(status)
 	return status
 
 func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: Texture2D, kind: String) -> Button:
 	var card := PanelContainer.new()
 	card.name = "Shop" + title.capitalize() + "Info"
-	card.add_theme_stylebox_override("panel", _raised_box(Color("24414a"), Color("172b34"), 16, 3))
+	card.custom_minimum_size = Vector2(0, 184)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _raised_box(Color("102d69"), Color("276ee1"), 23, 3))
 	box.add_child(card)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	card.add_child(column)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	column.add_child(row)
+	row.name = "RewardRow"
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
 	var icon := TextureRect.new()
+	icon.name = "RewardArtwork"
 	icon.texture = texture
-	icon.custom_minimum_size = Vector2(62, 62)
+	icon.custom_minimum_size = Vector2(128, 145)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(icon)
-	var text := _font(21, 2)
-	text.text = title + "\n" + message
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(text)
+	var text_col := VBoxContainer.new()
+	text_col.name = "RewardDescription"
+	text_col.custom_minimum_size = Vector2(180, 0)
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	text_col.add_theme_constant_override("separation", 0)
+	row.add_child(text_col)
+	var heading := _font(33, 4)
+	heading.name = "RewardHeading"
+	heading.text = title.capitalize()
+	heading.add_theme_color_override("font_color", Color.WHITE)
+	text_col.add_child(heading)
+	var description := _font(18, 2)
+	description.name = "RewardCopy"
+	description.text = message
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_color_override("font_color", Color("f1f6ff"))
+	text_col.add_child(description)
+	var action := VBoxContainer.new()
+	action.name = "RewardAction"
+	action.custom_minimum_size = Vector2(184, 0)
+	action.alignment = BoxContainer.ALIGNMENT_CENTER
+	action.add_theme_constant_override("separation", 3)
+	row.add_child(action)
+	var reward := _font(25, 4)
+	reward.name = "RewardAmount"
+	reward.text = "+1 KEY" if kind == "key" else ("+500 CASH" if kind == "cash" else "+10 DIAMONDS")
+	reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reward.add_theme_color_override("font_color", Color("ffeb28") if kind == "key" else (Color("6af56b") if kind == "cash" else Color("20e3ff")))
+	action.add_child(reward)
 	var button := Button.new()
 	button.name = "WatchKeyAdButton" if kind == "key" else ("WatchCashAdButton" if kind == "cash" else "WatchDiamondAdButton")
-	button.custom_minimum_size = Vector2(0, 68)
-	button.add_theme_font_override("font", FONT)
-	button.add_theme_font_size_override("font_size", 23)
-	var fill := Color("c39133") if kind == "key" else (Color("4ca765") if kind == "cash" else Color("3e9cae"))
-	var normal := _raised_box(fill, Color("1a3031"), 14, 3)
-	normal.shadow_color = Color(fill.r, fill.g, fill.b, 0.58)
-	normal.shadow_size = 7
-	normal.shadow_offset = Vector2.ZERO
+	button.custom_minimum_size = Vector2(0, 70)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_ALL
+	button.icon = SHOP_PLAY if kind != "diamonds" else preload("res://assets/ui/gem.png")
+	button.expand_icon = true
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_constant_override("icon_max_width", 38)
+	button.add_theme_constant_override("h_separation", 4)
+	var font := FontVariation.new()
+	font.base_font = FONT
+	font.variation_embolden = 1.2
+	button.add_theme_font_override("font", font)
+	button.add_theme_font_size_override("font_size", 25)
+	button.add_theme_constant_override("outline_size", 3)
+	button.add_theme_color_override("font_outline_color", Color("241313"))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color("e3e9f5"))
+	var normal := _raised_box(Color("ffb409"), Color("6e2b05"), 16, 4)
+	normal.shadow_color = Color("6e2004")
+	normal.shadow_size = 4
+	normal.shadow_offset = Vector2(0, 5)
 	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", _raised_box(fill.lightened(0.15), Color("f4f3bb"), 14, 3))
-	button.add_theme_stylebox_override("pressed", _raised_box(fill.darkened(0.14), Color("1a3031"), 14, 3))
-	button.add_theme_stylebox_override("disabled", _box(Color("45565a"), Color("26373b"), 14, 3))
-	button.add_theme_color_override("font_color", Color("102627"))
-	button.add_theme_color_override("font_hover_color", Color("102627"))
-	button.add_theme_color_override("font_disabled_color", Color("c6d2cf"))
-	if kind == "key": button.pressed.connect(Ads.request_key_ad)
-	elif kind == "cash": button.pressed.connect(Ads.request_cash_ad)
-	else: button.pressed.connect(Ads.request_diamond_ad)
-	column.add_child(button)
-	# The sweep is purely decorative, clipped to the actual button, and never
-	# intercepts a tap or automatically starts an ad.
+	button.add_theme_stylebox_override("hover", _raised_box(Color("ffca18"), Color("fff1a1"), 16, 4))
+	button.add_theme_stylebox_override("pressed", _raised_box(Color("e38803"), Color("683207"), 16, 4))
+	button.add_theme_stylebox_override("disabled", _box(Color("9a8248"), Color("554c38"), 16, 4))
+	button.pressed.connect(_request_shop_ad.bind(kind))
+	action.add_child(button)
 	button.clip_contents = true
 	var sweep := ColorRect.new()
 	sweep.name = "WatchAdShine"
@@ -1148,35 +1199,45 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	var material := ShaderMaterial.new()
 	material.shader = ShineShader
 	material.set_shader_parameter("rounded_button", true)
-	material.set_shader_parameter("shine_color", Color(1.0, 1.0, 0.86, 0.48))
+	material.set_shader_parameter("shine_color", Color(1.0, 1.0, 0.86, 0.34))
 	sweep.material = material
 	button.add_child(sweep)
 	sweep.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return button
 
+func _request_shop_ad(kind: String) -> void:
+	# Scrolling over a card is not consent to open a fullscreen ad.
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
+	match kind:
+		"key": Ads.request_key_ad()
+		"cash": Ads.request_cash_ad()
+		"diamonds": Ads.request_diamond_ad()
+
 func _refresh_ad_ui() -> void:
 	if is_instance_valid(privacy_options_button):
 		privacy_options_button.visible = Ads.privacy_options_required()
 	if is_instance_valid(shop_key_button):
-		shop_key_balance.text = "Keys: %d/3" % GameState.displayed_key_count()
-		if GameState.key_reserve > 0:
-			shop_key_balance.text += "  •  %d saved for the next locker" % GameState.key_reserve
-		var privacy_detail: String = Ads.privacy_diagnostic_text()
-		for pair in [[shop_key_button, "key"], [shop_cash_button, "cash"], [shop_diamond_button, "diamonds"]]:
+		if is_instance_valid(shop_key_balance):
+			shop_key_balance.text = "Keys: %d/3" % GameState.displayed_key_count()
+			if GameState.key_reserve > 0:
+				shop_key_balance.text += "  •  %d saved for the next locker" % GameState.key_reserve
+		for pair in [[shop_key_button, shop_key_status, "key"], [shop_cash_button, shop_cash_status, "cash"], [shop_diamond_button, shop_diamond_status, "diamonds"]]:
 			var button: Button = pair[0]
-			var kind := String(pair[1])
+			var status: Label = pair[1]
+			var kind := String(pair[2])
 			if not is_instance_valid(button): continue
 			button.text = Ads.ad_button_text(kind)
 			button.disabled = not Ads.can_press_reward_ad(kind)
 			var shine := button.get_node_or_null("WatchAdShine") as Control
 			if shine != null: shine.visible = not button.disabled
-		var detail: String = Ads.status_message
-		if not privacy_detail.is_empty(): detail += "\n" + privacy_detail
-		shop_key_status.text = "%d of 3 key ad views left today. %s" % [GameState.key_ad_views_left(), detail]
-		shop_cash_status.text = detail
-		shop_diamond_status.text = detail
-	# A reward can arrive after the shop was closed; home totals must still update.
+			if is_instance_valid(status): status.text = Ads.ad_status_text(kind)
+		if is_instance_valid(shop_key_status):
+			var privacy_detail: String = Ads.privacy_diagnostic_text()
+			if not privacy_detail.is_empty(): shop_key_status.text += "\n" + privacy_detail
+	# A late reward can arrive after Shop closes; home balances still refresh.
 	_refresh_values()
+	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
+		call_deferred("_show_pending_locker")
 
 func _open_upgrades() -> void:
 	var box := _popup_base("Stat Upgrades")

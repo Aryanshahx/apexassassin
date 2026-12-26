@@ -23,7 +23,7 @@ func _run() -> void:
 	await process_frame
 	var lv = current_scene
 	lv.set_physics_process(false)
-	check(lv.money_label.text == "500" and lv.gem_label.text == "42", "top HUD shows saved total money and diamonds")
+	check(lv.money_label.text == "500" and lv.gem_label.text == "42" and not lv.money_label.visible and not lv.gem_label.visible and not lv.money_icon.visible and not lv.gem_icon.visible, "saved money and diamonds are accurate but hidden during the level")
 	check(not lv.money_caption.visible and not lv.gem_caption.visible and not lv.money_panel.visible and not lv.gem_panel.visible, "currency backgrounds and words are hidden during gameplay")
 	for safe in [Rect2(0,0,720,1280), Rect2(12,20,640,1100), Rect2(20,40,600,900)]:
 		lv._layout_hud_for_rect(safe)

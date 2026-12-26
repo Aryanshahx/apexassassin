@@ -140,7 +140,7 @@ func _run() -> void:
 	check(gs.key_reserve == 3 and gs.locker_board == original_board, "pending board and queued keys survive reload without reroll")
 	gs.locker_board.eligible = true
 	gs.locker_board.opened = [{"index":0,"kind":"diamonds","amount":1},{"index":1,"kind":"diamonds","amount":1},{"index":2,"kind":"diamonds","amount":1}]
-	check(gs.finish_locker_board() and gs.locker_pending() and gs.key_reserve == 0 and not gs.locker_ready(), "queued three create the next board with the original win gate")
+	check(gs.finish_locker_board() and gs.locker_pending() and gs.key_reserve == 0 and gs.locker_ready(), "three banked ad keys create the next board ready after the current locker")
 	gs.locker_board = {}; gs.keys_collected = 0; gs.key_reserve = 0; gs.key_levels_claimed = {}
 	gs.current_level = 1; gs.pending_bonus_level = 0; gs.cash = 1000
 	gs.key_ad_day = ""; gs.key_ad_views = 0; gs.save_game()

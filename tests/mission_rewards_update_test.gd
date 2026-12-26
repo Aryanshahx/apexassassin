@@ -106,9 +106,12 @@ func _run() -> void:
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == saved_before, "failed wheel save leaves previous disk bytes intact")
 	check(DirAccess.remove_absolute(obstruction) == OK, "wheel save obstruction removed")
 
-	# Debug always uses Google's test unit; release unit selection is per reward.
-	check(ads.rewarded_unit_for_build("key", true) == "ca-app-pub-3940256099942544/5224354917", "key debug uses test rewarded unit")
-	check(ads.rewarded_unit_for_build("cash", true) == ads.TEST_KEY_UNIT and ads.rewarded_unit_for_build("diamonds", true) == ads.TEST_KEY_UNIT, "both currency debug ads use the test unit")
+	# The installed preview and release use the user's live units; a deliberately
+	# tagged test export remains available for safe development. No ad is shown.
+	check(ads.rewarded_unit_for_build("key", true) == ads.LIVE_KEY_UNIT, "playable preview uses the requested key unit")
+	check(ads.rewarded_unit_for_build("cash", true) == ads.LIVE_CASH_UNIT and ads.rewarded_unit_for_build("diamonds", true) == ads.LIVE_DIAMOND_UNIT, "playable preview uses the requested currency units")
+	for kind in ["key", "cash", "diamonds"]:
+		check(ads.rewarded_unit_for_build(kind, true, true) == ads.TEST_KEY_UNIT, "explicit test mode uses Google's test unit: " + kind)
 	check(ads.rewarded_unit_for_build("key", false) == "ca-app-pub-8874449394681109/7882402864", "release key unit preserved")
 	check(ads.rewarded_unit_for_build("cash", false) == "ca-app-pub-8874449394681109/8492601945", "release cash unit exact")
 	check(ads.rewarded_unit_for_build("diamonds", false) == "ca-app-pub-8874449394681109/9993385879", "release diamond unit exact")
@@ -190,25 +193,51 @@ func _run() -> void:
 	ads._on_earned_reward(401, RewardedItem.new(1, "cash"))
 	check(gs.cash == fail_cash and gs.key_ad_views == views_before and bool(ads._reward_sessions[401].failed), "failed currency ad pays nothing and cannot refund a key view")
 
-	# A native-free double checks loading, switching and permission denial.
+	# The double records requests but cannot invoke any SDK or network ads.
 	var fake = load("res://tests/fake_mission_reward_ads.gd").new()
 	root.add_child(fake)
 	fake._sdk_ready = true
-	fake._loaded_ad = RewardedAd.new(1234); fake._loaded_kind = "key"
-	check(not fake.can_press_reward_ad("key") and fake.can_press_reward_ad("cash") and fake.can_press_reward_ad("diamonds"), "exhausted key cap does not disable cash or diamond controls")
-	fake.request_cash_ad()
-	check(fake.requested_loads == ["cash"] and fake._loaded_ad == null and fake._session == 0, "switching from a key ad loads cash instead of showing the wrong unit")
-	fake.allowed = false; fake._loaded_ad = RewardedAd.new(1235); fake._loaded_kind = "cash"
-	fake.request_cash_ad()
-	check(fake._session == 0 and fake._loaded_ad == null and fake._consent_retry_needed, "false UMP permission prevents a loaded currency ad from showing")
+	fake.allowed = false
+	fake.prepare_reward_ads()
+	check(fake.requested_loads.is_empty() and fake._consent_retry_needed, "no reward kind preloads when UMP denies permission")
 	fake.allowed = true; fake._consent_retry_needed = false
-	fake._loaded_ad = RewardedAd.new(1236); fake._loaded_kind = "cash"
+	gs.key_ad_views = 0
+	fake.prepare_reward_ads()
+	check(fake.requested_loads == ["key", "cash", "diamonds"], "each rewarded unit starts preloading independently after permission")
+	check(bool(fake._ad_slots.key.loading) and bool(fake._ad_slots.cash.loading) and bool(fake._ad_slots.diamonds.loading) and fake.shown_ads == 0, "preloading never starts a fullscreen ad")
+	check(fake.requests[0].unit == fake.LIVE_KEY_UNIT and fake.requests[1].unit == fake.LIVE_CASH_UNIT and fake.requests[2].unit == fake.LIVE_DIAMOND_UNIT, "each independent preload uses its exact live unit")
+	fake.complete_synthetic_load("diamonds", -1003)
+	fake.complete_synthetic_load("key", -1001)
+	fake.complete_synthetic_load("cash", -1002)
+	check(fake._has_ready_ad("key") and fake._has_ready_ad("cash") and fake._has_ready_ad("diamonds"), "out-of-order callbacks keep all three correct ads ready")
+	gs.key_ad_views = 3
+	check(not fake.can_press_reward_ad("key") and fake.can_press_reward_ad("cash") and fake.can_press_reward_ad("diamonds"), "exhausted key cap never disables currency ads")
 	var before_fake: int = gs.cash
 	fake.request_cash_ad()
-	check(fake._session == 1 and fake._showing and fake._reward_sessions[1].kind == "cash" and gs.cash == before_fake, "explicit Watch starts one cash session but does not pay on show")
+	check(fake._session == 1 and fake._showing and fake.shown_ads == 1 and fake._reward_sessions[1].kind == "cash" and gs.cash == before_fake, "explicit Watch alone starts one cash session without paying")
+	check(fake._has_ready_ad("key") and fake._has_ready_ad("diamonds") and not fake._has_ready_ad("cash"), "showing cash preserves the other two preloaded kinds")
 	fake._on_earned_reward(1, RewardedItem.new(7, "fake"))
-	check(gs.cash == before_fake + 500, "that exact synthetic cash session pays on earned callback only")
-	fake._showing = false; fake._active_ad = null
+	fake._on_earned_reward(1, RewardedItem.new(7, "fake"))
+	check(gs.cash == before_fake + 500, "the selected cash session pays a fixed reward once on the earned callback")
+	fake._on_dismissed(1)
+	await create_timer(0.32).timeout
+	check(fake.requested_loads.count("cash") == 2 and fake.requested_loads.count("diamonds") == 1, "dismissal reloads the consumed kind without discarding the others")
+	# A revoked permission invalidates loaded and in-flight ads; late load
+	# callbacks may not resurrect them or authorize an ad display.
+	var stale_serial: int = fake._ad_slots.cash.serial
+	var stale_generation: int = fake._privacy_generation
+	fake.allowed = false
+	fake.request_diamond_ad()
+	check(fake._session == 1 and fake.shown_ads == 1 and fake._ad_slots.diamonds.ad == null and fake._consent_retry_needed, "permission denial destroys preloaded ads and prevents showing")
+	fake._ad_loaded(RewardedAd.new(-1004), stale_generation, "cash", stale_serial)
+	check(fake._ad_slots.cash.ad == null and not bool(fake._ad_slots.cash.loading), "stale in-flight callbacks cannot restore ads after privacy denial")
+	fake.allowed = true; fake._consent_retry_needed = false
+	fake._ad_slots.cash.ad = RewardedAd.new(-1005)
+	fake._ad_slots.cash.loaded_at = Time.get_ticks_msec() - fake.AD_MAX_AGE_MS - 1
+	check(not fake._has_ready_ad("cash"), "expired cached ads are never offered as ready")
+	fake.request_cash_ad()
+	check(fake.shown_ads == 1 and bool(fake._ad_slots.cash.loading), "an expired ad is reloaded instead of shown")
+	fake._destroy_loaded()
 	fake.queue_free(); await process_frame
 
 	# The real Shop exposes three separate opt-in controls and non-intercepting
@@ -227,26 +256,112 @@ func _run() -> void:
 	check(home.find_child("ShopCashInfo", true, false) != null and home.find_child("ShopDiamondsInfo", true, false) != null, "cash and diamond rewards have separate visible cards")
 	var shop_panel := home.overlay_safe.get_child(0) as PanelContainer
 	var shop_style := shop_panel.get_theme_stylebox("panel") as StyleBoxFlat if shop_panel != null else null
-	check(shop_style != null and shop_style.bg_color.is_equal_approx(Color("203836")), "only Shop uses the intended tactical panel palette")
+	check(shop_style != null and shop_style.bg_color.is_equal_approx(Color("081e52")), "Shop uses the requested dark-blue panel palette")
 	check(home.find_child("TwentyWeaponGrid", true, false) == null, "reward shop does not replace independent Knives")
 	home._close_overlay(); await process_frame
 	gs.cash += 1; ads.changed.emit(); await process_frame
 	check(home.cash_label.text == str(gs.cash), "late ad notification refreshes home balance after Shop closes")
 
-	# Third key earned from an ad while a bonus is queued waits for a genuine
-	# win, including save-failure/retry and preservation of its preselected board.
+	# A third ad-earned key is saved immediately, but cannot cover an ad that
+	# is still fullscreen. Dismissal must open its original board on Home.
+	gs.current_level = 11; gs.unlocked_level = 11; gs.pending_bonus_level = 0
+	gs.active_bonus_level = 0; gs.completed_bonus_levels = {}
+	gs.keys_collected = 2; gs.key_reserve = 0; gs.locker_board = {}; gs.key_levels_claimed = {}
+	gs.cash = 1000; gs.gems = 20; gs.save_game()
+	ads._session = 500; ads._showing = true; ads._settling = false; ads._reward_seen = false
+	ads._reward_sessions[500] = ad_record("key")
+	ads._on_earned_reward(500, RewardedItem.new(1, "key"))
+	var ad_board: Dictionary = gs.locker_board.duplicate(true)
+	check(gs.locker_ready() and not is_instance_valid(home.active_locker), "saved third ad key does not open the locker before dismissal")
+	gs.load_game()
+	check(gs.locker_ready() and gs.locker_board == ad_board, "the exact ad-earned board and eligibility survive reload")
+	ads._on_dismissed(500)
+	await process_frame; await process_frame; await process_frame
+	check(is_instance_valid(home.active_locker) and gs.locker_board == ad_board, "dismissal automatically opens the saved ad-earned board without a win")
+	ads._on_dismissed(500); ads._on_earned_reward(500, RewardedItem.new(1, "key"))
+	check(gs.key_reserve == 0 and gs.locker_board == ad_board, "duplicate earned or close callbacks cannot add a second key")
+	if is_instance_valid(home.active_locker):
+		var first_locker = home.active_locker
+		first_locker._pick(0); first_locker._pick(1); first_locker._pick(2)
+		first_locker._finish(); await process_frame; await process_frame
+		check(not gs.locker_pending() and not is_instance_valid(home.active_locker), "finishing the automatic locker returns to Home")
+
+	# Mediation is allowed to deliver earned after dismissal, including after the
+	# short visual settle. The callback still opens exactly once when saved.
+	gs.keys_collected = 2; gs.key_reserve = 0; gs.locker_board = {}; gs.save_game()
+	ads._session = 501; ads._showing = true; ads._settling = false; ads._reward_seen = false
+	ads._reward_sessions[501] = ad_record("key")
+	ads._on_dismissed(501)
+	ads._finish_session(501)
+	await process_frame; await process_frame
+	check(not gs.locker_pending() and not is_instance_valid(home.active_locker), "dismissal without earned reward pays nothing and opens nothing")
+	ads._on_earned_reward(501, RewardedItem.new(1, "key"))
+	await process_frame; await process_frame; await process_frame
+	check(gs.locker_ready() and is_instance_valid(home.active_locker), "late earned callback opens the locker after dismissal")
+	if is_instance_valid(home.active_locker):
+		var late_locker = home.active_locker
+		late_locker._pick(0); late_locker._pick(1); late_locker._pick(2)
+		late_locker._finish(); await process_frame; await process_frame
+
+	# A late key callback from an older ad may arrive after another fullscreen
+	# ad has started; even then the saved board must wait for the current close.
+	gs.keys_collected = 2; gs.key_reserve = 0; gs.locker_board = {}; gs.save_game()
+	ads._session = 503; ads._showing = true; ads._settling = false; ads._reward_seen = false
+	ads._reward_sessions[503] = ad_record("key")
+	ads._on_dismissed(503); ads._finish_session(503)
+	ads._session = 504; ads._showing = true; ads._reward_seen = false
+	ads._reward_sessions[504] = ad_record("cash")
+	ads._on_earned_reward(503, RewardedItem.new(1, "key"))
+	await process_frame; await process_frame
+	check(gs.locker_ready() and not is_instance_valid(home.active_locker), "late key reward cannot cover a newer fullscreen ad")
+	ads._on_dismissed(504)
+	await process_frame; await process_frame; await process_frame
+	check(is_instance_valid(home.active_locker), "late key reward opens after the newer ad closes")
+	if is_instance_valid(home.active_locker):
+		var later_locker = home.active_locker
+		later_locker._pick(0); later_locker._pick(1); later_locker._pick(2)
+		later_locker._finish(); await process_frame; await process_frame
+
+	# Failed key save must neither show the board nor lose the earned callback.
+	# Retry after close commits once and then opens it without a level win.
+	gs.keys_collected = 2; gs.key_reserve = 0; gs.locker_board = {}; gs.save_game()
+	check(DirAccess.make_dir_absolute(obstruction) == OK, "ad-key save obstruction created")
+	print("EXPECTING synthetic save errors: third ad key")
+	ads._session = 502; ads._showing = true; ads._settling = false; ads._reward_seen = false
+	ads._reward_sessions[502] = ad_record("key")
+	ads._on_earned_reward(502, RewardedItem.new(1, "key"))
+	ads._on_earned_reward(502, RewardedItem.new(1, "key"))
+	ads._on_dismissed(502)
+	await process_frame; await process_frame
+	check(ads.pending_credit and ads._pending_credits == 1 and gs.keys_collected == 2 and not gs.locker_pending() and not is_instance_valid(home.active_locker), "failed third-key save rolls back and does not open a false locker")
+	check(DirAccess.remove_absolute(obstruction) == OK, "ad-key save obstruction removed")
+	ads._retry_credit()
+	await process_frame; await process_frame; await process_frame
+	check(not ads.pending_credit and gs.locker_ready() and is_instance_valid(home.active_locker), "successful post-ad retry saves and automatically opens the earned locker")
+	ads._on_earned_reward(502, RewardedItem.new(1, "key"))
+	check(gs.key_reserve == 0, "retry plus duplicate key callback does not credit again")
+	if is_instance_valid(home.active_locker):
+		var saved_locker = home.active_locker
+		saved_locker._pick(0); saved_locker._pick(1); saved_locker._pick(2)
+		saved_locker._finish(); await process_frame; await process_frame
+
+	# In contrast, a third key earned in a level remains win-gated. Even when a
+	# bonus is queued and an extra ad key is banked, save failure cannot reroll
+	# or unlock that board; a successfully saved bonus win opens it.
 	gs.current_level = 11; gs.unlocked_level = 11; gs.pending_bonus_level = 10
 	gs.active_bonus_level = 0; gs.completed_bonus_levels = {}
 	gs.keys_collected = 2; gs.key_reserve = 0; gs.locker_board = {}; gs.key_levels_claimed = {}
 	gs.cash = 1000; gs.gems = 20; gs.save_game()
-	check(gs.credit_rewarded_key() and gs.locker_pending() and not gs.locker_ready(), "third ad key queues a board without interrupting home")
-	check(gs.credit_rewarded_key() and gs.key_reserve == 1, "an extra earned ad key is banked behind the board")
+	var key_level := 1
+	while key_level <= 100 and not gs.level_has_key(key_level): key_level += 1
+	check(key_level <= 100 and gs.collect_level_key(key_level) and gs.locker_pending() and not gs.locker_ready(), "third level-earned key remains win-gated")
+	check(gs.credit_rewarded_key() and gs.key_reserve == 1 and not gs.locker_ready(), "an extra ad key is banked without unlocking the level-earned board")
 	var board: Dictionary = gs.locker_board.duplicate(true)
 	gs.start_level(11)
 	await process_frame; await process_frame; await process_frame
 	var lv = current_scene
 	lv.set_physics_process(false)
-	check(lv.is_bonus_level and lv.locker_ui == null and not gs.locker_ready(), "queued bonus starts while the board is still win-gated")
+	check(lv.is_bonus_level and lv.locker_ui == null and not gs.locker_ready(), "queued bonus starts while the level-earned board is still win-gated")
 	check(DirAccess.make_dir_absolute(obstruction) == OK, "bonus completion obstruction created")
 	print("EXPECTING synthetic save errors: bonus and locker gate")
 	lv.kills = lv.total
@@ -255,9 +370,9 @@ func _run() -> void:
 	check(DirAccess.remove_absolute(obstruction) == OK, "bonus completion obstruction removed")
 	lv._retry_completion_save()
 	await process_frame; await process_frame; await process_frame
-	check(gs.locker_ready() and lv.locker_ui != null and lv.overlay != null and lv.overlay.name == "VictoryScreen", "successful bonus win automatically opens the saved board above victory")
+	check(gs.locker_ready() and lv.locker_ui != null and lv.overlay != null and lv.overlay.name == "VictoryScreen", "successful bonus win automatically opens the saved level-earned board")
 	if lv.locker_ui != null:
-		check(lv.locker_ui.z_index > 100, "locker stays above the win cash-flight animation")
+		check(lv.locker_ui.z_index > 100, "locker stays above win collection animations")
 	check(gs.locker_board.amounts == board.amounts and gs.locker_board.character_slot == board.character_slot and gs.locker_board.character_id == board.character_id, "bonus win does not reroll or discard the board")
 	if lv.locker_ui != null:
 		var locker = lv.locker_ui
@@ -268,28 +383,50 @@ func _run() -> void:
 		gs.load_game()
 		check(gs.keys_collected == 1 and not gs.locker_pending(), "extra key survives reload")
 
-	# All world feedback lives in a cover-free envelope. Crowded cases use a
-	# separate opaque HUD chip and draw no money/diamond artwork over props.
+	# Keep the original particles/velocities, but never draw their pixels over
+	# props. Text uses a nearby clear floor location instead of a HUD chip.
 	lv.effects.clear(); lv.loot_particles.clear(); lv.blocking_rects.clear()
 	lv.position = Vector2.ZERO; lv.base_position = Vector2.ZERO; lv.scale = Vector2.ONE; lv.cam_scale = 1.0; lv._wallet_scale = 1.0
 	lv.player_pos = Vector2(4000, 4000)
 	var point := Vector2(360, 600)
-	var envelope: Rect2 = lv._loot_region(50, 1)
-	var open: Dictionary = lv._find_loot_anchor(point, envelope)
-	check(not open.is_empty() and lv._loot_area_clear(open.bounds), "an open visible floor location is used for loot")
+	var open: Dictionary = lv._find_loot_anchor(point, lv._loot_text_region("money", 50))
+	check(not open.is_empty() and lv._loot_area_clear(open.bounds), "open floor keeps the old floating cash text at the kill")
 	lv._spawn_loot_effect(point, 50, 1)
-	check(lv.loot_particles.size() == 4 and lv.effects.size() == 2 and not bool(lv.loot_particles[0].hud_only), "cash and diamond effects remain visible on open floor")
+	check(lv.loot_particles.size() == 4 and lv.effects.size() == 2 and lv.loot_particles[0].pos == point, "three old cash particles and one diamond start at the kill")
+	check(is_equal_approx(Vector2(lv.loot_particles[0].vel).length(), 105.0) and Vector2(lv.loot_particles[3].vel) == Vector2(65,-135), "the original radial cash and diamond trajectories are preserved")
+	check(bool(lv.effects[0].loot_text_visible) and bool(lv.effects[1].loot_text_visible) and lv.find_child("KillLootHudFeedback", true, false) == null, "old floating labels remain visible without a replacement HUD chip")
+	var sprite_area := Rect2(0, 0, 60, 60)
+	lv.blocking_rects.append(Rect2(15, 15, 30, 30))
+	var pieces: Array[Rect2] = lv._loot_visible_pieces(sprite_area)
+	var covered_area := 0.0
+	for piece: Rect2 in pieces:
+		covered_area += piece.get_area()
+		check(sprite_area.encloses(piece) and not piece.intersects(lv.blocking_rects[0], false), "clipped particle segment never covers a prop")
+	check(is_equal_approx(covered_area, 2700.0), "clipping removes only the rectangle covered by the prop")
+	lv.blocking_rects.clear()
+	lv.blocking_rects.append(Rect2(point.x-20, point.y-95, 40, 100))
+	lv.effects.clear(); lv.loot_particles.clear()
+	lv._spawn_loot_effect(point, 20, 1)
+	check(lv.loot_particles.size() == 4 and lv.loot_particles[0].pos == point, "crowded kills retain the original animated particles")
+	for e: Dictionary in lv.effects:
+		if bool(e.loot_text_visible):
+			var kind := "money" if e.kind == "moneytext" else "diamond"
+			var text_offset := Vector2(0,-24) if kind == "money" else Vector2(20,-46)
+			var bounds: Rect2 = lv._loot_text_region(kind, int(e.amount))
+			bounds.position += Vector2(e.pos) - text_offset
+			check(lv._loot_area_clear(bounds), "relocated floating reward stays clear of props for its whole rise")
 	for frame in range(12):
 		lv._update_loot_particles(0.06)
 		for part: Dictionary in lv.loot_particles:
-			var half: float = (lv.GEM_LOOT_SIZE if part.kind == "diamond" else lv.CASH_LOOT_SIZE) * 0.5
-			var icon_rect := Rect2(Vector2(part.pos) - Vector2(half, half + 3.0), Vector2(half * 2.0, half * 2.0 + 6.0))
-			check(Rect2(part.bounds).encloses(icon_rect) and lv._loot_area_clear(part.bounds), "moving loot icon stays entirely within a cover-free envelope")
-	lv.effects.clear(); lv.loot_particles.clear()
+			var size: float = lv.GEM_LOOT_SIZE if part.kind == "diamond" else lv.CASH_LOOT_SIZE
+			var area := Rect2(Vector2(part.pos) - Vector2.ONE * size * 0.5, Vector2.ONE * size)
+			for piece: Rect2 in lv._loot_visible_pieces(area):
+				check(not piece.intersects(lv.blocking_rects[0], false), "moving old loot clips away from the prop")
+	lv.blocking_rects.clear()
 	lv.blocking_rects.append(Rect2(-500, -500, 3000, 3000))
 	lv._spawn_loot_effect(point, 20, 1)
-	check(lv.loot_fallback != null and lv.loot_fallback.visible and lv.loot_fallback.get_theme_stylebox("panel").bg_color.a == 1.0, "crowded scene uses a visible opaque HUD reward chip")
-	check(bool(lv.loot_particles[0].hud_only) and bool(lv.effects[0].hud_only) and bool(lv.effects[1].hud_only), "fallback suppresses world currency drawing instead of overlapping props")
+	check(lv._loot_visible_pieces(Rect2(point-Vector2.ONE*10,Vector2.ONE*20)).is_empty(), "a fully occluded particle does not paint over a prop")
+	check(lv.find_child("KillLootHudFeedback", true, false) == null, "even a fully blocked floor does not recreate the rejected chip")
 	lv.blocking_rects.clear()
 
 	# The Peak button is now a logo, while the circular one-hold gesture and

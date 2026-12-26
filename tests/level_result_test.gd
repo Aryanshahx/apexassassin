@@ -58,12 +58,28 @@ func _run() -> void:
 	gs.add_combat_loot(25,2)
 	lv.kills = lv.total; lv.was_alerted = true; lv.damage_taken = 0
 	var total: int = lv.total
-	lv._win(); await process_frame; await process_frame
+	lv._win()
+	check(lv.overlay != null and label(lv.overlay,"CashAmount").text == "+0" and label(lv.overlay,"GemAmount").text == "+0", "saved victory initially presents both rewards at zero")
+	check(label(lv.overlay,"CashBalance").text == "TOTAL 500" and label(lv.overlay,"GemBalance").text == "TOTAL 20", "victory also starts the actual wallet totals before this mission's gains")
+	await process_frame; await process_frame; await process_frame
 	check(lv.overlay != null and lv.overlay.name == "VictoryScreen", "normal win opens the new victory screen")
 	if lv.overlay == null: quit(1); return
 	var result = lv.overlay
 	check(label(result,"ResultTitle").text == "MISSION COMPLETE" and label(result,"ResultLevel").text == "LEVEL 07", "victory identifies the cleared level")
-	check(label(result,"CashAmount").text == "+110" and label(result,"GemAmount").text == "+2", "victory shows earned cash and diamonds including collected loot")
+	check(result.find_child("CashCollectionEffect",true,false) != null and result.find_child("DiamondCollectionEffect",true,false) != null, "victory starts distinct cash and diamond collection flights")
+	result.begin_reward_presentation(result)
+	check(result.find_children("CashCollectionEffect","Control",true,false).size() == 1 and result.find_children("DiamondCollectionEffect","Control",true,false).size() == 1, "repeated presentation cannot duplicate collection effects")
+	await create_timer(0.36).timeout
+	var middle_cash := label(result,"CashAmount").text.to_int()
+	var middle_gems := label(result,"GemAmount").text.to_int()
+	check(middle_cash > 0 and middle_cash < 110 and middle_gems >= 0 and middle_gems <= 2, "saved reward values visibly count up during the animation")
+	check(gs.cash == 610 and gs.gems == 22, "animation progress does not credit the saved wallet again")
+	await create_timer(1.10).timeout
+	check(label(result,"CashAmount").text == "+110" and label(result,"GemAmount").text == "+2", "victory finishes at earned cash and diamonds including collected loot")
+	check(label(result,"CashBalance").text == "TOTAL 610" and label(result,"GemBalance").text == "TOTAL 22", "animated totals finish at the actual saved wallet")
+	result.update_wallet_totals(1110,32)
+	check(label(result,"CashBalance").text == "TOTAL 1110" and label(result,"GemBalance").text == "TOTAL 32" and gs.cash == 610 and gs.gems == 22, "late wallet refresh is presentation-only and does not credit anything")
+	result.update_wallet_totals(gs.cash, gs.gems)
 	var stars = result.find_child("EarnedStars",true,false)
 	check(stars != null and stars.earned == 2 and int(gs.best_stars.get("7",0)) == 2, "the displayed stars match the saved alerted result")
 	var portrait := result.find_child("SelectedCharacter",true,false) as TextureRect
@@ -133,9 +149,13 @@ func _run() -> void:
 		check(lv.is_bonus_level and lv.bonus_milestone == 10, "bonus button opens the real queued bonus scene")
 		var before_bonus_cash: int = gs.cash; var before_bonus_gems: int = gs.gems
 		gs.add_combat_loot(9,2); lv.money_collected = 9; lv.gems_collected = 2; lv.kills = lv.total
-		lv._win(); await process_frame; await process_frame
+		lv._win()
+		check(label(lv.overlay,"CashAmount").text == "+0" and label(lv.overlay,"GemAmount").text == "+0", "bonus rewards also start counting from zero")
+		await process_frame; await process_frame; await process_frame
 		check(lv.overlay != null and lv.overlay.name == "VictoryScreen" and label(lv.overlay,"ResultTitle").text == "BONUS COMPLETE", "bonus win opens its new bonus victory variant")
-		check(label(lv.overlay,"CashAmount").text == "+159" and label(lv.overlay,"GemAmount").text == "+12", "bonus display includes the existing base reward and collected loot")
+		check(lv.overlay.find_child("CashCollectionEffect",true,false) != null and lv.overlay.find_child("DiamondCollectionEffect",true,false) != null, "bonus shows both collection effects")
+		await create_timer(1.42).timeout
+		check(label(lv.overlay,"CashAmount").text == "+159" and label(lv.overlay,"GemAmount").text == "+12", "bonus counters finish at base reward plus collected loot")
 		check(gs.cash == before_bonus_cash + 159 and gs.gems == before_bonus_gems + 12 and gs.pending_bonus_level == 0 and bool(gs.completed_bonus_levels.get("10",false)), "bonus reward is saved once and clears its pending marker")
 		var final_cash: int = gs.cash; var final_gems: int = gs.gems
 		check(not gs.complete_bonus_level(10,1) and gs.cash == final_cash and gs.gems == final_gems, "completed bonus cannot be paid twice")

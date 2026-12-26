@@ -4,6 +4,7 @@ extends Control
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const CASH := preload("res://assets/ui/cash.png")
 const GEM := preload("res://assets/ui/gem.png")
+const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const CARD_SIZE := Vector2(560, 770)
 
@@ -53,6 +54,16 @@ class Stars extends Control:
 
 var safe_center: CenterContainer
 var reward_source: Control
+var cash_reward_label: Label
+var diamond_reward_label: Label
+var cash_balance_label: Label
+var diamond_balance_label: Label
+var cash_reward_icon: Control
+var diamond_reward_icon: Control
+var _reward_started := false
+var _reward_progress := 0.0
+var _cash_total := 0
+var _diamond_total := 0
 var title_label: Label
 var primary_action: Button
 var secondary_action: Button
@@ -213,13 +224,18 @@ func setup(data: Dictionary, actions: Array) -> void:
 	info.add_theme_stylebox_override("panel", _style(Color("142624"), Color("4b6b5c"), 15, 2))
 	card.add_child(info)
 	if won and not bool(data.get("already_claimed", false)):
-		var cash_icon := _icon(info, "CashIcon", CASH, Vector2(15, 21), Vector2(48, 48))
-		_icon(info, "DiamondIcon", GEM, Vector2(255, 21), Vector2(48, 48))
-		_label(info, "CashCaption", "CASH", Vector2(70, 11), Vector2(160, 26), 16, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
-		_label(info, "CashAmount", "+%d" % int(data.get("cash", 0)), Vector2(70, 33), Vector2(160, 42), 29, Color("b4f1a3"), HORIZONTAL_ALIGNMENT_LEFT)
-		_label(info, "GemCaption", "DIAMONDS", Vector2(310, 11), Vector2(164, 26), 16, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
-		_label(info, "GemAmount", "+%d" % int(data.get("diamonds", 0)), Vector2(310, 33), Vector2(164, 42), 29, Color("9feafa"), HORIZONTAL_ALIGNMENT_LEFT)
-		reward_source = cash_icon
+		cash_reward_icon = _icon(info, "CashIcon", CASH, Vector2(15, 21), Vector2(48, 48))
+		diamond_reward_icon = _icon(info, "DiamondIcon", GEM, Vector2(255, 21), Vector2(48, 48))
+		_label(info, "CashCaption", "CASH", Vector2(70, 3), Vector2(160, 23), 15, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
+		cash_reward_label = _label(info, "CashAmount", "+0", Vector2(70, 23), Vector2(160, 33), 27, Color("b4f1a3"), HORIZONTAL_ALIGNMENT_LEFT)
+		cash_balance_label = _label(info, "CashBalance", "", Vector2(70, 57), Vector2(160, 24), 16, Color("cbded6"), HORIZONTAL_ALIGNMENT_LEFT)
+		_label(info, "GemCaption", "DIAMONDS", Vector2(310, 3), Vector2(164, 23), 15, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
+		diamond_reward_label = _label(info, "GemAmount", "+0", Vector2(310, 23), Vector2(164, 33), 27, Color("9feafa"), HORIZONTAL_ALIGNMENT_LEFT)
+		diamond_balance_label = _label(info, "GemBalance", "", Vector2(310, 57), Vector2(164, 24), 16, Color("cbded6"), HORIZONTAL_ALIGNMENT_LEFT)
+		_cash_total = maxi(0, int(data.get("cash_balance", data.get("cash", 0))))
+		_diamond_total = maxi(0, int(data.get("diamond_balance", data.get("diamonds", 0))))
+		_render_reward_progress(0.0)
+		reward_source = portrait
 	elif won:
 		_label(info, "AlreadyClaimed", "REWARD ALREADY CLAIMED", Vector2(16, 15), Vector2(458, 61), 23, Color("ffe3a1"))
 	else:
@@ -230,3 +246,47 @@ func setup(data: Dictionary, actions: Array) -> void:
 	if actions.size() > 1:
 		secondary_action = _button(card, "SecondaryAction", str(actions[1][0]), actions[1][1], Vector2(46, 650), accent, false)
 	_label(card, "ResultFooter", "PROGRESS SAVED" if won else "REGROUP AND TRY AGAIN", Vector2(40, 730), Vector2(480, 25), 15, Color("8ca3aa"))
+
+func _balance_text(label: Label, amount: int) -> void:
+	if not is_instance_valid(label): return
+	label.text = "TOTAL %d" % maxi(0, amount)
+	var font := label.get_theme_font("font")
+	var font_size := 16
+	while font_size > 9 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > label.size.x:
+		font_size -= 1
+	label.add_theme_font_size_override("font_size", font_size)
+
+func _render_reward_progress(progress: float) -> void:
+	_reward_progress = clampf(progress, 0.0, 1.0)
+	var cash := maxi(0, int(result_data.get("cash", 0)))
+	var diamonds := maxi(0, int(result_data.get("diamonds", 0)))
+	var gained_cash := int(round(float(cash) * _reward_progress))
+	var gained_diamonds := int(round(float(diamonds) * _reward_progress))
+	if is_instance_valid(cash_reward_label): cash_reward_label.text = "+%d" % gained_cash
+	if is_instance_valid(diamond_reward_label): diamond_reward_label.text = "+%d" % gained_diamonds
+	_balance_text(cash_balance_label, maxi(0, _cash_total - cash) + gained_cash)
+	_balance_text(diamond_balance_label, maxi(0, _diamond_total - diamonds) + gained_diamonds)
+
+func update_wallet_totals(cash: int, diamonds: int) -> void:
+	# Late saved ad credits or locker prizes can arrive after the win; they
+	# update the visible total but never restart the reward or credit it again.
+	_cash_total = maxi(0, cash)
+	_diamond_total = maxi(0, diamonds)
+	_render_reward_progress(_reward_progress)
+
+func begin_reward_presentation(layer: Control) -> void:
+	# The data and balances were saved before this screen was built. This is
+	# display-only and can never add currency, even if invoked repeatedly.
+	if _reward_started or not is_instance_valid(cash_reward_label) or not is_instance_valid(diamond_reward_label): return
+	_reward_started = true
+	var cash := maxi(0, int(result_data.get("cash", 0)))
+	var diamonds := maxi(0, int(result_data.get("diamonds", 0)))
+	if cash > 0:
+		RewardCollection.show_reward(layer, reward_source, cash_reward_icon, cash)
+	if diamonds > 0:
+		RewardCollection.show_diamond_reward(layer, reward_source, diamond_reward_icon, diamonds, cash <= 0)
+	if cash <= 0 and diamonds <= 0:
+		_render_reward_progress(1.0)
+		return
+	var tween := create_tween()
+	tween.tween_method(_render_reward_progress, 0.0, 1.0, 1.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

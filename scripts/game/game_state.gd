@@ -699,6 +699,9 @@ func credit_rewarded_key() -> bool:
 		if keys_collected >= 3:
 			keys_collected -= 3
 			_make_locker_board()
+			# An earned ad key is already a completed opt-in reward. The board
+			# is saved now, but the UI waits until the fullscreen ad closes.
+			locker_board["eligible"] = true
 	if not save_game():
 		keys_collected = before_count
 		key_reserve = before_reserve
@@ -855,6 +858,9 @@ func finish_locker_board() -> bool:
 	if keys_collected >= 3:
 		keys_collected -= 3
 		_make_locker_board()
+		# Reserve keys came from earned ads. If their third key completes
+		# another board, it is ready as soon as the current locker finishes.
+		locker_board["eligible"] = true
 	if not save_game():
 		locker_board = previous_board
 		key_levels_claimed = previous_claimed

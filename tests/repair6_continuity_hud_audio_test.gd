@@ -62,6 +62,7 @@ func _run() -> void:
   level._layout_hud_for_rect(safe); await process_frame
   var icons: Array[TextureRect] = [level.money_icon, level.gem_icon, level.key_icon]
   var labels: Array[Label] = [level.money_label, level.gem_label, level.key_label]
+  check(not icons[0].visible and not icons[1].visible and not labels[0].visible and not labels[1].visible and icons[2].visible and labels[2].visible, "only the key balance is visible in gameplay " + str(safe.size))
   var centers: Array[Vector2] = []
   for i in range(3):
    var ir := rect_of(icons[i]); var lr := rect_of(labels[i]); centers.append(ir.get_center())

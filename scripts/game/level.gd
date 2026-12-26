@@ -164,12 +164,7 @@ var guards: Array[Dictionary] = []
 var bullets: Array[Dictionary] = []
 var effects: Array[Dictionary] = []
 var loot_particles: Array[Dictionary] = []
-# Crowded locations use an opaque HUD feedback chip instead of painting
-# currency on top of scenery. It is cosmetic and never credits the wallet.
-var loot_fallback: Panel
-var loot_fallback_cash := 0
-var loot_fallback_diamonds := 0
-var loot_fallback_tween: Tween
+# Currency feedback is cosmetic and never credits the wallet.
 var blood_splats: Array[Dictionary] = []
 var blood_footprints: Array[Dictionary] = []
 var blood_steps_remaining := 0
@@ -304,6 +299,8 @@ func _ready() -> void:
 	peak_visual.setup(self)
 	add_child(peak_visual)
 	_build_hud()
+	Ads.ad_key_locker_ready.connect(_on_ad_key_locker_ready)
+	Ads.changed.connect(_on_ads_changed)
 	player_hp = _player_max_health()
 	_build_player_health_bar()
 	get_viewport().size_changed.connect(_fit_world)
@@ -311,7 +308,7 @@ func _ready() -> void:
 	ScreenUtil.watch(self, _on_safe_area_changed)
 	_fit_world()
 	_layout_hud()
-	if GameState.locker_ready():
+	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_locker")
 	if is_bonus_level:
 		hint.text = "BONUS LEVEL — ENEMIES CANNOT DAMAGE YOU"
@@ -430,7 +427,6 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 		peak_aim_help.size = Vector2(maxf(10.0, safe.size.x / s - 170.0), 70.0)
 	if is_instance_valid(end_center):
 		ScreenUtil.fit_container(end_center, safe)
-	if is_instance_valid(loot_fallback): _position_loot_fallback(safe)
 	_refresh_wallet()
 
 func _load_level(n: int) -> void:
@@ -939,8 +935,18 @@ func _collect_key_if_close() -> void:
 		_refresh_wallet()
 		# The third key queues a persistent board; it never interrupts a level.
 
+func _on_ad_key_locker_ready() -> void:
+	call_deferred("_show_locker")
+
+func _on_ads_changed() -> void:
+	if is_instance_valid(overlay) and overlay.name == "VictoryScreen":
+		overlay.update_wallet_totals(GameState.cash, GameState.gems)
+	# Also recover a saved ready board if an ad closed during a scene change.
+	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
+		call_deferred("_show_locker")
+
 func _show_locker() -> void:
-	if not GameState.locker_ready() or locker_ui != null or hud == null:
+	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(locker_ui) or hud == null:
 		return
 	_clear_peak_gesture()
 	dragging = false
@@ -955,6 +961,9 @@ func _show_locker() -> void:
 func _locker_finished() -> void:
 	locker_ui = null
 	_refresh_wallet()
+	if is_instance_valid(overlay) and overlay.name == "VictoryScreen":
+		overlay.update_wallet_totals(GameState.cash, GameState.gems)
+	if GameState.locker_ready(): call_deferred("_show_locker")
 
 func _player_max_health() -> float:
 	# Apply the pictured bonus on top of the untouched existing saved stats.
@@ -1182,6 +1191,7 @@ func _build_hud() -> void:
 	mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mi.size = Vector2(40, 40)
 	mi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mi.visible = false  # Saved balance returns on the victory screen, not the level HUD.
 	hud.add_child(mi)
 	money_caption = _label(19, 2)
 	money_caption.text = "MONEY"
@@ -1190,6 +1200,7 @@ func _build_hud() -> void:
 	money_label = _label(32, 5)
 	money_label.size = Vector2(120, 38)
 	money_label.clip_text = true
+	money_label.visible = false
 	hud.add_child(money_label)
 	var gi := TextureRect.new()
 	gem_icon = gi
@@ -1197,6 +1208,7 @@ func _build_hud() -> void:
 	gi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	gi.size = Vector2(40, 40)
 	gi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gi.visible = false
 	hud.add_child(gi)
 	gem_caption = _label(19, 2)
 	gem_caption.text = "DIAMONDS"
@@ -1205,6 +1217,7 @@ func _build_hud() -> void:
 	gem_label = _label(32, 5)
 	gem_label.size = Vector2(120, 38)
 	gem_label.clip_text = true
+	gem_label.visible = false
 	hud.add_child(gem_label)
 	key_icon = TextureRect.new()
 	key_icon.name = "KeyIcon"
@@ -1814,9 +1827,9 @@ func _loot_area_clear(area: Rect2) -> bool:
 func _find_loot_anchor(point: Vector2, relative: Rect2) -> Dictionary:
 	var bounds := Rect2(point + relative.position, relative.size)
 	if _loot_area_clear(bounds): return {"anchor": point, "bounds": bounds}
-	# Prefer the nearest open floor. If no full effect fits, fall back to the
-	# HUD instead of hiding it behind a prop or forcing it through cover.
-	for ring in range(1, 7):
+	# Prefer the nearest open floor. If the full label cannot fit, the old
+	# particles still play and are clipped only where props would cover them.
+	for ring in range(1, 17):
 		var distance := float(ring) * 24.0
 		for step in range(16):
 			var candidate := point + Vector2.from_angle(float(step) * TAU / 16.0) * distance
@@ -1824,95 +1837,71 @@ func _find_loot_anchor(point: Vector2, relative: Rect2) -> Dictionary:
 			if _loot_area_clear(bounds): return {"anchor": candidate, "bounds": bounds}
 	return {}
 
-func _position_loot_fallback(safe: Rect2) -> void:
-	if not is_instance_valid(loot_fallback): return
-	var s := minf(1.0, minf(safe.size.x / 420.0, safe.size.y / 200.0))
-	loot_fallback.scale = Vector2.ONE * s
-	loot_fallback.position = Vector2(safe.position.x + (safe.size.x - 300.0 * s) * 0.5, safe.position.y + 94.0 * s)
+func _loot_text_region(kind: String, amount: int) -> Rect2:
+	# Bound the original rising text, outline and icon for its entire lifetime.
+	var diamond := kind == "diamond"
+	var fs := 27 if diamond else CASH_FLOAT_TEXT_SIZE
+	var icon_size := 26.0 if diamond else CASH_FLOAT_ICON_SIZE
+	var text := "+%d" % amount
+	var text_width := float(text.length() * fs)
+	var ascent := float(fs)
+	var descent := 8.0
+	if fx_font != null:
+		text_width = fx_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		ascent = fx_font.get_ascent(fs)
+		descent = fx_font.get_descent(fs)
+	var offset := Vector2(20, -46) if diamond else Vector2(0, -24)
+	var width := text_width + icon_size + 4.0 + 14.0
+	var top := -38.0 - maxf(ascent, icon_size - 3.0) - 7.0
+	var bottom := maxf(descent, 3.0) + 7.0
+	return Rect2(offset + Vector2(-width * 0.5, top), Vector2(width, bottom - top))
 
-func _clear_loot_fallback() -> void:
-	if is_instance_valid(loot_fallback): loot_fallback.queue_free()
-	loot_fallback = null
-	loot_fallback_cash = 0
-	loot_fallback_diamonds = 0
-	loot_fallback_tween = null
+func _loot_visible_pieces(area: Rect2) -> Array[Rect2]:
+	# Clip just the parts of the original sprites that would cover solid props.
+	# The particles still originate and move exactly as before, with no HUD chip.
+	var pieces: Array[Rect2] = [area]
+	for blocker: Rect2 in blocking_rects:
+		var next: Array[Rect2] = []
+		for piece: Rect2 in pieces:
+			var cut := piece.intersection(blocker)
+			if not cut.has_area():
+				next.append(piece)
+				continue
+			if cut.position.y > piece.position.y:
+				next.append(Rect2(piece.position, Vector2(piece.size.x, cut.position.y - piece.position.y)))
+			if cut.end.y < piece.end.y:
+				next.append(Rect2(Vector2(piece.position.x, cut.end.y), Vector2(piece.size.x, piece.end.y - cut.end.y)))
+			if cut.position.x > piece.position.x:
+				next.append(Rect2(Vector2(piece.position.x, cut.position.y), Vector2(cut.position.x - piece.position.x, cut.size.y)))
+			if cut.end.x < piece.end.x:
+				next.append(Rect2(Vector2(cut.end.x, cut.position.y), Vector2(piece.end.x - cut.end.x, cut.size.y)))
+		pieces = next
+		if pieces.is_empty(): break
+	return pieces
 
-func _show_loot_fallback(money: int, diamonds: int) -> void:
-	if not is_instance_valid(hud): return
-	if not is_instance_valid(loot_fallback):
-		loot_fallback = Panel.new()
-		loot_fallback.name = "KillLootHudFeedback"
-		loot_fallback.size = Vector2(300, 55)
-		loot_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var back := StyleBoxFlat.new()
-		back.bg_color = Color("193530") # Opaque: artwork is not painted over props.
-		back.border_color = Color("73bc8b")
-		back.set_border_width_all(2)
-		back.set_corner_radius_all(13)
-		loot_fallback.add_theme_stylebox_override("panel", back)
-		hud.add_child(loot_fallback)
-		var cash_art := TextureRect.new()
-		cash_art.name = "CashArt"
-		cash_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		cash_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		cash_art.texture = MONEY_TEX
-		cash_art.position = Vector2(8, 7); cash_art.size = Vector2(42, 40)
-		cash_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		loot_fallback.add_child(cash_art)
-		var cash_text := _label(25, 3)
-		cash_text.name = "CashAmount"
-		cash_text.position = Vector2(52, 4); cash_text.size = Vector2(98, 46)
-		cash_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		cash_text.add_theme_color_override("font_color", Color("baff9e"))
-		loot_fallback.add_child(cash_text)
-		var diamond_art := TextureRect.new()
-		diamond_art.name = "DiamondArt"
-		diamond_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		diamond_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		diamond_art.texture = GEM_TEX
-		diamond_art.position = Vector2(154, 9); diamond_art.size = Vector2(37, 37)
-		diamond_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		loot_fallback.add_child(diamond_art)
-		var diamond_text := _label(25, 3)
-		diamond_text.name = "DiamondAmount"
-		diamond_text.position = Vector2(195, 4); diamond_text.size = Vector2(96, 46)
-		diamond_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		diamond_text.add_theme_color_override("font_color", Color("a3f6ff"))
-		loot_fallback.add_child(diamond_text)
-	loot_fallback_cash += maxi(0, money)
-	loot_fallback_diamonds += maxi(0, diamonds)
-	(loot_fallback.get_node("CashAmount") as Label).text = "+%d" % loot_fallback_cash
-	(loot_fallback.get_node("DiamondAmount") as Label).text = "+%d" % loot_fallback_diamonds
-	(loot_fallback.get_node("DiamondAmount") as Label).visible = loot_fallback_diamonds > 0
-	(loot_fallback.get_node("DiamondArt") as TextureRect).visible = loot_fallback_diamonds > 0
-	_position_loot_fallback(ScreenUtil.safe_rect(get_viewport()))
-	loot_fallback.modulate.a = 1.0
-	if loot_fallback_tween != null and loot_fallback_tween.is_valid(): loot_fallback_tween.kill()
-	var cash_art := loot_fallback.get_node("CashArt") as TextureRect
-	var diamond_art := loot_fallback.get_node("DiamondArt") as TextureRect
-	for icon in [cash_art, diamond_art]:
-		icon.pivot_offset = icon.size * 0.5
-		icon.scale = Vector2.ONE * 0.72
-	loot_fallback_tween = create_tween().set_parallel(true)
-	loot_fallback_tween.tween_property(cash_art, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	loot_fallback_tween.tween_property(diamond_art, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	loot_fallback_tween.tween_property(loot_fallback, "modulate:a", 0.0, 0.30).set_delay(0.72)
-	loot_fallback_tween.chain().tween_callback(_clear_loot_fallback)
+func _draw_loot_on_open_floor(texture: Texture2D, area: Rect2, tint: Color = Color.WHITE) -> void:
+	if texture == null or not area.has_area(): return
+	var tex_size := texture.get_size()
+	for piece: Rect2 in _loot_visible_pieces(area):
+		var src := Rect2((piece.position - area.position) / area.size * tex_size, piece.size / area.size * tex_size)
+		draw_texture_rect_region(texture, piece, src, tint)
 
 func _spawn_loot_effect(point: Vector2, money: int, diamonds: int) -> void:
-	var layout := _find_loot_anchor(point, _loot_region(money, diamonds))
-	var on_hud := layout.is_empty()
-	var anchor: Vector2 = point if on_hud else layout.anchor
-	var bounds: Rect2 = Rect2() if on_hud else layout.bounds
-	if on_hud: _show_loot_fallback(money, diamonds)
+	# Keep the original three cash sprites, one possible diamond and the same
+	# trajectories. Clip their pixels against cover rather than replacing the
+	# effect with an unrelated top-of-screen reward panel.
 	for i in range(3):
 		var angle := -PI * 0.83 + float(i) * PI * 0.33
-		loot_particles.append({"kind": "money", "pos": anchor, "vel": Vector2.from_angle(angle) * (105.0 + i * 15.0), "t": 0.0, "bounds": bounds, "hud_only": on_hud})
-	effects.append({"pos": anchor + Vector2(0, -24), "t": 0.95, "max": 0.95, "kind": "moneytext", "amount": money, "hud_only": on_hud})
+		loot_particles.append({"kind": "money", "pos": point, "vel": Vector2.from_angle(angle) * (105.0 + i * 15.0), "t": 0.0})
+	var cash_location := _find_loot_anchor(point, _loot_text_region("money", money))
+	var cash_anchor: Vector2 = cash_location.get("anchor", point)
+	effects.append({"pos": cash_anchor + Vector2(0, -24), "t": 0.95, "max": 0.95, "kind": "moneytext", "amount": money, "loot_text_visible": not cash_location.is_empty()})
 	if diamonds > 0:
-		loot_particles.append({"kind": "diamond", "pos": anchor, "vel": Vector2(65, -135), "t": 0.0, "bounds": bounds, "hud_only": on_hud})
-		effects.append({"pos": anchor + Vector2(20, -46), "t": 0.95, "max": 0.95, "kind": "diamondtext", "amount": diamonds, "hud_only": on_hud})
-	# The pickup animation is cosmetic and deliberately silent on kills.
+		loot_particles.append({"kind": "diamond", "pos": point, "vel": Vector2(65, -135), "t": 0.0})
+		var gem_location := _find_loot_anchor(point, _loot_text_region("diamond", diamonds))
+		var gem_anchor: Vector2 = gem_location.get("anchor", point)
+		effects.append({"pos": gem_anchor + Vector2(20, -46), "t": 0.95, "max": 0.95, "kind": "diamondtext", "amount": diamonds, "loot_text_visible": not gem_location.is_empty()})
+	# The pickup animation remains cosmetic and deliberately silent on kills.
 
 func _add_blood_splatter(point: Vector2) -> void:
 	var drops := []
@@ -2904,11 +2893,6 @@ func _update_loot_particles(delta: float) -> void:
 		part.vel = part.vel.lerp(Vector2.ZERO, minf(1.0, delta * 6))
 		if part.t > 0.18 and part.pos.distance_to(player_pos) < 150:
 			part.pos = part.pos.lerp(player_pos, minf(1.0, delta * 8))
-		var bounds: Rect2 = part.get("bounds", Rect2())
-		if bounds.has_area():
-			# Keep the icon and its +/-3 bob inside the already clear envelope.
-			var half := (GEM_LOOT_SIZE if part.kind == "diamond" else CASH_LOOT_SIZE) * 0.5
-			part.pos = Vector2(clampf(part.pos.x, bounds.position.x + half, bounds.end.x - half), clampf(part.pos.y, bounds.position.y + half + 3.0, bounds.end.y - half - 3.0))
 		if part.t >= 1.0 or (part.t > 0.18 and part.pos.distance_to(player_pos) < 18):
 			loot_particles.remove_at(i)
 
@@ -3152,11 +3136,10 @@ func _draw() -> void:
 			_draw_cone(g)
 	# Money flies out after every kill; a blue diamond appears only for carriers.
 	for part in loot_particles:
-		if bool(part.get("hud_only", false)): continue
 		var icon: Texture2D = GEM_TEX if part.kind == "diamond" else MONEY_TEX
 		var bob: float = sin(part.t * 6) * 3
 		var icon_size := GEM_LOOT_SIZE if part.kind == "diamond" else CASH_LOOT_SIZE
-		draw_texture_rect(icon, Rect2(part.pos - Vector2.ONE * icon_size * 0.5 + Vector2(0, bob), Vector2.ONE * icon_size), false)
+		_draw_loot_on_open_floor(icon, Rect2(part.pos - Vector2.ONE * icon_size * 0.5 + Vector2(0, bob), Vector2.ONE * icon_size))
 	# Bullets.
 	for b in bullets:
 		var ability := String(b.get("ability", "guard"))
@@ -3172,7 +3155,7 @@ func _draw() -> void:
 		draw_circle(b.pos, thickness, colour)
 	# Effects.
 	for e in effects:
-		if bool(e.get("hud_only", false)): continue
+		if not bool(e.get("loot_text_visible", true)): continue
 		var k: float = e.t / e.max
 		if e.kind == "slash":
 			draw_set_transform(e.pos, e.angle + PI / 2, Vector2.ONE * (1.2 - k * 0.3))
@@ -3402,14 +3385,18 @@ func _pause() -> void:
 func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_reward: int = 0, result_data: Dictionary = {}) -> void:
 	if not result_data.is_empty():
 		var result := LevelResult.new()
-		result.setup(result_data, buttons)
+		var presentation_data := result_data.duplicate(true)
+		if bool(presentation_data.get("won", false)):
+			presentation_data["cash_balance"] = GameState.cash
+			presentation_data["diamond_balance"] = GameState.gems
+		result.setup(presentation_data, buttons)
 		overlay = result
 		hud.add_child(result)
 		end_center = result.safe_center
 		end_center.minimum_size_changed.connect(func(): call_deferred("_layout_hud"))
 		ScreenUtil.fit_container(end_center, ScreenUtil.safe_rect(get_viewport()))
-		if cash_reward > 0 and result.reward_source != null:
-			_animate_win_cash.call_deferred(overlay, result.reward_source, cash_reward)
+		if result.reward_source != null:
+			_begin_win_rewards.call_deferred(result)
 		return
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -3470,6 +3457,12 @@ func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_r
 		box.add_child(btn)
 	if cash_reward > 0 and reward_source != null:
 		_animate_win_cash.call_deferred(overlay, reward_source, cash_reward)
+
+func _begin_win_rewards(result: Control) -> void:
+	if not is_inside_tree(): return
+	await get_tree().process_frame
+	if is_inside_tree() and is_instance_valid(result) and result == overlay:
+		result.begin_reward_presentation(result)
 
 func _animate_win_cash(target_overlay: Control, source: Control, amount: int) -> void:
 	# A player may leave immediately after winning, before this deferred call

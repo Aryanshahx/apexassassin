@@ -132,9 +132,11 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
           # AdMob's Android plugin requires the matching Gradle build template.
-          # Debug builds deliberately use Google's rewarded test ad unit.
+          # This playable preview uses the configured live rewarded units, as
+          # requested. A separate apex_admob_test feature build uses test ads.
           "$GODOT" --headless --path . --install-android-build-template --export-debug 'Android' build/android/apex-red-scarf-preview-debug.apk
           test -s build/android/apex-red-scarf-preview-debug.apk
+          echo 'WARNING: This preview uses live rewarded ads; do not click your own live ads during testing.'
           echo 'This is a debug preview. A different signature cannot update an existing installation.'
       - uses: actions/upload-artifact@v4
         with:

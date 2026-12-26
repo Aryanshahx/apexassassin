@@ -61,7 +61,7 @@ func run() -> void:
   await tap(plus)
   check(is_instance_valid(home.overlay), pair[0]+" plus opens only on touch")
   if is_instance_valid(home.overlay):
-   check(label_text(home.overlay).contains(pair[1]) and home.find_child("WatchKeyAdButton",true,false) != null and home.find_child("TwentyWeaponGrid",true,false) == null, pair[0]+" plus opens the non-weapon shop")
+   check(label_text(home.overlay).to_upper().contains(pair[1]) and home.find_child("WatchKeyAdButton",true,false) != null and home.find_child("TwentyWeaponGrid",true,false) == null, pair[0]+" plus opens the non-weapon shop")
    home._close_overlay();await process_frame
   check([gs.cash,gs.gems,gs.keys_collected,gs.current_level,gs.superior_unlocks] == snapshot, pair[0]+" shop visit does not buy, claim, award or reset anything")
  # Verify wiring without opening an external app or webview.

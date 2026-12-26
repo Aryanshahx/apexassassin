@@ -96,7 +96,7 @@ func _run() -> void:
 		lv.set_physics_process(false)
 		check(lv.key_on_floor and lv.key_label.text == "%d/3" % i, "level %d shows a collectible key and correct counter" % number)
 		check(not lv.money_panel.visible and not lv.gem_panel.visible and not lv.money_caption.visible and not lv.gem_caption.visible, "in-level currency backgrounds and words are hidden")
-		check(lv.money_icon.visible and lv.gem_icon.visible and lv.money_label.text == "512" and lv.gem_label.text == "733", "in-level currency icons and real saved totals stay visible")
+		check(not lv.money_icon.visible and not lv.gem_icon.visible and not lv.money_label.visible and not lv.gem_label.visible and lv.money_label.text == "512" and lv.gem_label.text == "733", "in-level currency icons and values are hidden while saved totals remain exact")
 		check(lv.key_guide.visible, "key level offers an optional find-key guide")
 		lv._guide_to_key()
 		var guided: PackedVector2Array = lv._route_visual_points()
