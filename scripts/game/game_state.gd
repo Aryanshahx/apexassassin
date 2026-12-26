@@ -110,6 +110,8 @@ var selected_knife := "standard"
 var unlocked_knives := {"standard": true}
 var best_stars := {}
 var last_wheel_day := ""
+# The exact last committed prize is additive; old saves may have no details.
+var last_wheel_result := {}
 # Key/locker fields are additive: old schema-4 saves continue to load intact.
 var keys_collected := 0
 var key_levels_claimed := {}
@@ -119,6 +121,8 @@ var locker_board := {}
 const PEAK_SKILL_PRICES := {"grenade": 100, "smoke": 75}
 const PEAK_SKILL_STOCK_LIMIT := 9999
 const KEY_AD_DAILY_LIMIT := 3
+# The ad unit never determines the value: these disclosed amounts are fixed.
+const REWARDED_CURRENCY_AMOUNTS := {"cash": 500, "diamonds": 10}
 const KEY_RESERVE_LIMIT := 9999
 var peak_stock := {"grenade": 3, "smoke": 3}
 # If a locker board is already pending, extra rewarded keys are held for the
@@ -187,6 +191,7 @@ func load_game() -> void:
 	key_reserve = 0
 	key_ad_day = ""
 	key_ad_views = 0
+	last_wheel_result = {}
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
@@ -269,6 +274,7 @@ func load_game() -> void:
 	if stars is Dictionary:
 		best_stars = stars
 	last_wheel_day = String(p.get("last_wheel_day", ""))
+	last_wheel_result = _validated_wheel_result(p.get("last_wheel_result", {}))
 	keys_collected = clampi(int(p.get("keys_collected", 0)), 0, 2)
 	key_levels_claimed = {}
 	var saved_keys: Variant = p.get("key_levels_claimed", {})
@@ -296,7 +302,7 @@ func save_game() -> bool:
 		"haptics_enabled": haptics_enabled, "upgrades": upgrades,
 		"selected_assassin": selected_assassin, "unlocked_assassins": unlocked_assassins,
 		"selected_knife": selected_knife, "unlocked_knives": unlocked_knives,
-		"best_stars": best_stars, "last_wheel_day": last_wheel_day,
+		"best_stars": best_stars, "last_wheel_day": last_wheel_day, "last_wheel_result": last_wheel_result,
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
@@ -418,13 +424,18 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 	if pending_bonus_level != milestone or milestone < 10 or milestone > TOTAL_LEVELS or milestone % 10 != 0 or bool(completed_bonus_levels.get(str(milestone), false)):
 		return false
 	var before := {"kills": total_kills, "cash": cash, "gems": gems,
-		"completed": completed_bonus_levels.duplicate(true), "pending": pending_bonus_level, "active": active_bonus_level}
+		"completed": completed_bonus_levels.duplicate(true), "pending": pending_bonus_level, "active": active_bonus_level,
+		"locker": locker_board.duplicate(true)}
 	total_kills += maxi(0, bonus_kills)
 	cash += 100 + milestone * 5
 	gems += 10
 	completed_bonus_levels[str(milestone)] = true
 	pending_bonus_level = 0
 	active_bonus_level = 0
+	# A genuine bonus win is also a level win. Commit the existing, un-rerolled
+	# three-key board with the completion; failures restore the original gate.
+	if locker_pending():
+		locker_board["eligible"] = true
 	if not save_game():
 		total_kills = before.kills
 		cash = before.cash
@@ -432,6 +443,7 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 		completed_bonus_levels = before.completed
 		pending_bonus_level = before.pending
 		active_bonus_level = before.active
+		locker_board = before.locker
 		return false
 	return true
 
@@ -586,6 +598,26 @@ func add_combat_loot(money: int, diamonds: int) -> void:
 	cash += maxi(0, money)
 	gems += maxi(0, diamonds)
 	save_game()
+
+# Called only after the ad service has received the SDK's earned callback.
+# The fixed amount and wallet are saved together; a failed write rolls back.
+func credit_rewarded_currency(kind: String) -> bool:
+	if not REWARDED_CURRENCY_AMOUNTS.has(kind):
+		return false
+	var amount := int(REWARDED_CURRENCY_AMOUNTS[kind])
+	var old_cash := cash
+	var old_gems := gems
+	if kind == "cash":
+		if cash > 9223372036854775807 - amount: return false
+		cash += amount
+	else:
+		if gems > 9223372036854775807 - amount: return false
+		gems += amount
+	if not save_game():
+		cash = old_cash
+		gems = old_gems
+		return false
+	return true
 
 func peak_skill_count(kind: String) -> int:
 	return int(peak_stock.get(kind, 0)) if PEAK_SKILL_PRICES.has(kind) else 0
@@ -846,6 +878,25 @@ const WHEEL_PRIZES := [
 	{"kind": "gems", "amount": 60, "weight": 3},
 ]
 
+func _validated_wheel_result(value: Variant) -> Dictionary:
+	# Do not invent a previous result for older saves or malformed metadata.
+	if not value is Dictionary or value.is_empty() or String(value.get("day", "")) != last_wheel_day:
+		return {}
+	var raw_index: Variant = value.get("index", null)
+	if not (raw_index is int or raw_index is float): return {}
+	var i := int(raw_index)
+	if float(i) != float(raw_index) or i < 0 or i >= WHEEL_PRIZES.size(): return {}
+	var expected: Dictionary = WHEEL_PRIZES[i]
+	var raw_amount: Variant = value.get("amount", null)
+	if not (raw_amount is int or raw_amount is float): return {}
+	if float(raw_amount) != float(int(expected.amount)) or String(value.get("kind", "")) != String(expected.kind):
+		return {}
+	return {"day": last_wheel_day, "index": i, "kind": String(expected.kind), "amount": int(expected.amount)}
+
+func today_wheel_result() -> Dictionary:
+	if can_spin_wheel(): return {}
+	return _validated_wheel_result(last_wheel_result)
+
 func roll_wheel() -> int:
 	var total := 0
 	for p in WHEEL_PRIZES:
@@ -865,17 +916,20 @@ func claim_wheel(index: int) -> Dictionary:
 	var old_cash := cash
 	var old_gems := gems
 	var old_day := last_wheel_day
+	var old_result := last_wheel_result.duplicate(true)
 	if String(prize.kind) == "gems":
 		gems += int(prize.amount)
 	else:
 		cash += int(prize.amount)
 	last_wheel_day = Time.get_date_string_from_system()
-	# The reward and daily entitlement are one atomic save. On failure the
+	last_wheel_result = {"day": last_wheel_day, "index": i, "kind": String(prize.kind), "amount": int(prize.amount)}
+	# The reward, displayed result and daily entitlement are one atomic save. On failure the
 	# player may retry; no unsaved prize or consumed spin is displayed.
 	if not save_game():
 		cash = old_cash
 		gems = old_gems
 		last_wheel_day = old_day
+		last_wheel_result = old_result
 		return {}
 	return prize
 

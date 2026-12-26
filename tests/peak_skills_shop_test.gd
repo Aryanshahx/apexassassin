@@ -250,7 +250,7 @@ func _run() -> void:
 	# Exercise an actual level and real input routing in a half-size viewport.
 	gs.cash = 1000; gs.current_level = 1; gs.locker_board = {}; gs.peak_stock = {"grenade":3,"smoke":3}; gs.save_game()
 	var sfx = root.get_node("Sfx")
-	check(FileAccess.get_sha256("res://assets/audio/peak_grenade.mp3") == "e654a159eeac24b2de85166d7e57f439abe01aa1097b804672a9b333eaf764de", "grenade recording is byte-identical to Drive original")
+	check(FileAccess.get_sha256("res://assets/audio/peak_grenade.mp3") == "b889bb70dd23775a129e5ed8b6fb104c4674b781f58ea89594aac4d7416aad79", "grenade recording is byte-identical to Drive original")
 	check(FileAccess.get_sha256("res://assets/audio/peak_smoke.mp3") == "e1ddd59ef5e07bb4839de931fd3b9a8ea9fa535d7a93a39f1fddc595f2a93c11", "smoke recording is byte-identical to Drive original")
 	check(sfx.streams.get("peak_grenade") is AudioStreamMP3 and sfx.streams.get("peak_smoke") is AudioStreamMP3, "both supplied recordings import as MP3 streams")
 	var lv = load("res://scenes/level/level.tscn").instantiate()

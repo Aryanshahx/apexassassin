@@ -1,10 +1,12 @@
 extends Node
-## Android-only, optional rewarded keys. Debug APKs use Google's test unit.
-## This is a client-side daily view limit, not anti-fraud protection or SSV.
+## Android-only, opt-in rewarded keys, cash and diamonds. Debug APKs use
+## Google's rewarded test unit. The key limit is client-side, not SSV.
 signal changed
 
 const TEST_KEY_UNIT := "ca-app-pub-3940256099942544/5224354917"
 const LIVE_KEY_UNIT := "ca-app-pub-8874449394681109/7882402864"
+const LIVE_CASH_UNIT := "ca-app-pub-8874449394681109/8492601945"
+const LIVE_DIAMOND_UNIT := "ca-app-pub-8874449394681109/9993385879"
 
 var status_message := "Rewarded ads are available in the Android version."
 # Kept separately so a later loading/status update cannot hide the UMP cause.
@@ -20,6 +22,10 @@ var _loading := false
 var _showing := false
 var _settling := false
 var _loaded_ad: RewardedAd
+var _loaded_kind := ""
+var _requested_kind := "key"
+var _loading_kind := ""
+var _load_serial := 0
 var _active_ad: RewardedAd
 var _loader: RewardedAdLoader
 var _load_callback: RewardedAdLoadCallback
@@ -32,7 +38,12 @@ var _reward_seen := false
 # dismissed ads. Mediation callbacks can arrive after dismissal or even after
 # a later ad starts; each record is credited at most once.
 var _reward_sessions := {}
-var _pending_credits := 0
+# Pending credits stay in memory if a save fails. No further ad is offered
+# until the player retries the exact earned kind. A process killed before the
+# save recovers cannot guarantee that unsaved callback; this is not SSV.
+var _pending_credits := 0 # keys; retained for earlier callers/tests
+var _pending_cash_credits := 0
+var _pending_diamond_credits := 0
 var _privacy_generation := 0
 
 func _ready() -> void:
@@ -54,23 +65,62 @@ func _native_available() -> bool:
 func privacy_options_required() -> bool:
 	return _native_available() and _privacy_known and UserMessagingPlatform.consent_information.get_privacy_options_requirement_status() == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
 
-func key_button_text() -> String:
-	if pending_credit: return "RETRY SAVING YOUR KEY"
+func _valid_reward_kind(kind: String) -> bool:
+	return kind in ["key", "cash", "diamonds"]
+
+func _reward_description(kind: String) -> String:
+	match kind:
+		"key": return "+1 KEY"
+		"cash": return "+500 CASH"
+		"diamonds": return "+10 DIAMONDS"
+	return ""
+
+func _pending_for(kind: String) -> int:
+	match kind:
+		"key": return _pending_credits
+		"cash": return _pending_cash_credits
+		"diamonds": return _pending_diamond_credits
+	return 0
+
+func _sync_pending() -> void:
+	pending_credit = (_pending_credits + _pending_cash_credits + _pending_diamond_credits) > 0
+
+func rewarded_unit_for_build(kind: String, test_build: bool) -> String:
+	if not _valid_reward_kind(kind): return ""
+	if test_build: return TEST_KEY_UNIT
+	match kind:
+		"key": return LIVE_KEY_UNIT
+		"cash": return LIVE_CASH_UNIT
+		"diamonds": return LIVE_DIAMOND_UNIT
+	return ""
+
+func ad_button_text(kind: String) -> String:
+	if not _valid_reward_kind(kind): return "AD UNAVAILABLE"
+	if pending_credit:
+		if _pending_for(kind) > 0: return "RETRY SAVING " + _reward_description(kind)
+		return "SAVE YOUR EARNED REWARD FIRST"
 	if not _native_available(): return "ADS UNAVAILABLE IN THIS BUILD" if OS.get_name() == "Android" else "ADS AVAILABLE ON ANDROID"
-	if GameState.key_ad_views_left() <= 0: return "DAILY AD LIMIT REACHED"
-	if not GameState.can_accept_reward_key(): return "KEY STORAGE IS FULL"
+	if kind == "key" and GameState.key_ad_views_left() <= 0: return "DAILY KEY AD LIMIT REACHED"
+	if kind == "key" and not GameState.can_accept_reward_key(): return "KEY STORAGE IS FULL"
 	if _showing or _settling: return "AD IN PROGRESS"
 	if _consent_busy: return "CHECKING PRIVACY..."
 	if _loading or _sdk_initializing: return "LOADING AD..."
-	if _loaded_ad != null: return "WATCH AD  •  +1 KEY"
-	return "RETRY REWARDED AD"
+	if _loaded_ad != null and _loaded_kind == kind: return "WATCH AD  •  " + _reward_description(kind)
+	return "LOAD AD  •  " + _reward_description(kind)
 
-func can_press_key_ad() -> bool:
-	if pending_credit:
-		return not _showing
-	if not _native_available() or not GameState.can_accept_reward_key() or GameState.key_ad_views_left() <= 0:
+func can_press_reward_ad(kind: String) -> bool:
+	if not _valid_reward_kind(kind): return false
+	if pending_credit: return _pending_for(kind) > 0 and not _showing
+	if not _native_available(): return false
+	if kind == "key" and (not GameState.can_accept_reward_key() or GameState.key_ad_views_left() <= 0):
 		return false
 	return not (_showing or _settling or _consent_busy or _loading or _sdk_initializing)
+
+func key_button_text() -> String:
+	return ad_button_text("key")
+
+func can_press_key_ad() -> bool:
+	return can_press_reward_ad("key")
 
 func _changed(message: String) -> void:
 	status_message = message
@@ -227,12 +277,12 @@ func _finish_consent() -> void:
 		_changed("Starting rewarded ads.")
 		MobileAds.initialize(listener)
 	elif _sdk_ready:
-		_load_key_ad()
+		_load_requested_ad()
 
 func _sdk_initialized(_status: InitializationStatus) -> void:
 	_sdk_initializing = false
 	_sdk_ready = true
-	_load_key_ad()
+	_load_requested_ad()
 
 func show_privacy_options() -> void:
 	if not privacy_options_required() or _consent_busy or _showing:
@@ -251,87 +301,130 @@ func _privacy_form_dismissed(error: FormError) -> void:
 	privacy_diagnostic = ""
 	_finish_consent()
 
+func _load_requested_ad() -> void:
+	# Preserve the key loader as a separate entry point for compatibility.
+	if _requested_kind == "key": _load_key_ad()
+	else: _load_ad(_requested_kind)
+
 func _load_key_ad() -> void:
-	if not _sdk_ready or _consent_busy or _loading or _showing or _settling or _loaded_ad != null:
+	_load_ad("key")
+
+func _load_ad(kind: String) -> void:
+	if not _valid_reward_kind(kind) or not _sdk_ready or _consent_busy or _loading or _showing or _settling or pending_credit or _loaded_ad != null:
 		return
-	if GameState.key_ad_views_left() <= 0:
-		_changed("The daily ad limit resets at the device's local midnight.")
+	if kind == "key" and (GameState.key_ad_views_left() <= 0 or not GameState.can_accept_reward_key()):
+		_changed("Key ads are at their daily limit or key storage is full. Cash and diamond ads have no daily limit.")
 		return
 	if not _ump_can_request_ads():
 		_consent_retry_needed = true
 		_changed("Ads cannot be requested with the current privacy settings. Tap Retry.")
 		return
 	_loading = true
-	_load_callback = RewardedAdLoadCallback.new()
+	_loading_kind = kind
+	_load_serial += 1
+	var serial := _load_serial
 	var generation := _privacy_generation
-	_load_callback.on_ad_loaded = func(ad: RewardedAd): _ad_loaded(ad, generation)
-	_load_callback.on_ad_failed_to_load = _ad_load_failed
+	_load_callback = RewardedAdLoadCallback.new()
+	_load_callback.on_ad_loaded = func(ad: RewardedAd): _ad_loaded(ad, generation, kind, serial)
+	_load_callback.on_ad_failed_to_load = func(error: LoadAdError): _ad_load_failed(error, generation, kind, serial)
 	_loader = RewardedAdLoader.new()
+	# This is based on the actual export feature, not the selected UI reward.
 	# Never request a live unit in a debug build or while testing in the editor.
-	var unit := TEST_KEY_UNIT if OS.has_feature("debug") or OS.has_feature("editor") else LIVE_KEY_UNIT
-	_changed("Loading a rewarded ad; it will not play until you choose Watch.")
+	var unit := rewarded_unit_for_build(kind, OS.has_feature("debug") or OS.has_feature("editor"))
+	_changed("Loading %s. It will not play until you choose Watch." % _reward_description(kind))
 	_loader.load(unit, AdRequest.new(), _load_callback)
 
-func _ad_loaded(ad: RewardedAd, generation: int) -> void:
+func _ad_loaded(ad: RewardedAd, generation: int, kind: String, serial: int) -> void:
+	if serial != _load_serial or not _loading or kind != _loading_kind:
+		if ad != null: ad.destroy()
+		return
 	_loading = false
+	_loading_kind = ""
 	_loader = null
-	if generation != _privacy_generation or _consent_busy or not _ump_can_request_ads():
+	if generation != _privacy_generation or kind != _requested_kind or _consent_busy or not _ump_can_request_ads():
 		if ad != null: ad.destroy()
 		_changed("Privacy settings changed; no ad is ready.")
-		# A privacy refresh can finish while an older ad is still loading.
-		# Once that stale ad is discarded, request a fresh one only if allowed.
-		if not _consent_busy and _sdk_ready and not _showing: _load_key_ad()
+		# Discard in-flight results after a privacy refresh, then recheck before
+		# loading the currently selected reward unit.
+		if not _consent_busy and _sdk_ready and not _showing and not _settling and not pending_credit: _load_requested_ad()
+		return
+	if ad == null:
+		_changed("No ad is available right now. You can retry; no view was used.")
 		return
 	_loaded_ad = ad
-	_changed("Ready. A completed ad earns one key.")
+	_loaded_kind = kind
+	_changed("Ready. Choose Watch to earn %s if the ad grants its reward." % _reward_description(kind))
 
-func _ad_load_failed(_error: LoadAdError) -> void:
+func _ad_load_failed(_error: LoadAdError, generation: int, kind: String, serial: int) -> void:
+	if serial != _load_serial or not _loading or kind != _loading_kind: return
 	_loading = false
+	_loading_kind = ""
 	_loader = null
+	if generation != _privacy_generation or kind != _requested_kind:
+		if not _consent_busy and _sdk_ready and not _showing and not _settling and not pending_credit: _load_requested_ad()
+		return
 	_changed("No ad is available right now. You can retry; no view was used.")
 
 func _destroy_loaded() -> void:
 	if _loaded_ad != null:
 		_loaded_ad.destroy()
 		_loaded_ad = null
+	_loaded_kind = ""
 
 func request_key_ad() -> void:
-	if pending_credit:
+	_request_reward_ad("key")
+
+func request_cash_ad() -> void:
+	_request_reward_ad("cash")
+
+func request_diamond_ad() -> void:
+	_request_reward_ad("diamonds")
+
+func _request_reward_ad(kind: String) -> void:
+	if pending_credit and _pending_for(kind) > 0:
 		_retry_credit()
 		return
-	if not can_press_key_ad():
+	if not can_press_reward_ad(kind):
 		return
+	_requested_kind = kind
+	# One loaded ad at a time: a cash/diamond tap never shows an ad loaded for
+	# a different reward. Loading and watching are separate, explicit choices.
+	if _loaded_ad != null and _loaded_kind != kind:
+		_destroy_loaded()
 	if _loaded_ad == null:
 		if _consent_retry_needed or not _sdk_ready:
 			_refresh_consent()
 		else:
-			_load_key_ad()
+			_load_requested_ad()
 		return
 	if not _ump_can_request_ads():
 		_consent_retry_needed = true
 		_destroy_loaded()
 		_changed("Ads cannot be shown with the current privacy settings.")
 		return
-	# Record a view before the SDK can display the ad. Closing without earning
-	# still counts, while an SDK failed-to-show callback refunds the view.
-	_view_ticket = GameState.reserve_key_ad_view()
-	if _view_ticket.is_empty():
-		_changed("Could not save an ad view, or today's limit is reached.")
-		return
+	_view_ticket = {}
+	if kind == "key":
+		# The key limit counts a displayed view even without an earned reward.
+		# A failed-to-show callback refunds this saved reservation.
+		_view_ticket = GameState.reserve_key_ad_view()
+		if _view_ticket.is_empty():
+			_changed("Could not save a key ad view, or today's limit is reached.")
+			return
 	_session += 1
 	var token := _session
 	_reward_seen = false
 	_showing = true
 	_active_ad = _loaded_ad
 	_loaded_ad = null
-	_reward_sessions[token] = {"earned": false, "failed": false, "closed": false, "ad": _active_ad}
+	_loaded_kind = ""
+	_reward_sessions[token] = {"earned": false, "failed": false, "closed": false, "ad": _active_ad, "kind": kind}
 	_reward_listener = OnUserEarnedRewardListener.new()
 	_reward_listener.on_user_earned_reward = func(item: RewardedItem): _on_earned_reward(token, item)
 	_content_callback = FullScreenContentCallback.new()
 	_content_callback.on_ad_dismissed_full_screen_content = func(): _on_dismissed(token)
 	_content_callback.on_ad_failed_to_show_full_screen_content = func(error: AdError): _on_show_failed(token, error)
 	_active_ad.full_screen_content_callback = _content_callback
-	_changed("Ad in progress. The key is granted only when the reward is earned.")
+	_changed("Ad in progress. %s is granted only when the reward is earned." % _reward_description(kind))
 	_active_ad.show(_reward_listener)
 
 func _on_earned_reward(token: int, _item: RewardedItem) -> void:
@@ -340,11 +433,20 @@ func _on_earned_reward(token: int, _item: RewardedItem) -> void:
 	var record: Dictionary = _reward_sessions[token]
 	if bool(record.earned) or bool(record.failed):
 		return
+	var kind := String(record.get("kind", "key"))
+	if not _valid_reward_kind(kind):
+		_changed("The earned reward could not be identified; no currency was added.")
+		return
+	# Mark the exact shown ad before any save attempt. Duplicate SDK callbacks
+	# can neither credit nor enqueue this record twice, including late callbacks.
 	record.earned = true
 	if token == _session:
 		_reward_seen = true
-	_pending_credits += 1
-	pending_credit = true
+	match kind:
+		"key": _pending_credits += 1
+		"cash": _pending_cash_credits += 1
+		"diamonds": _pending_diamond_credits += 1
+	_sync_pending()
 	_retry_credit()
 	if bool(record.closed):
 		_release_reward_ad(record)
@@ -352,13 +454,19 @@ func _on_earned_reward(token: int, _item: RewardedItem) -> void:
 func _retry_credit() -> void:
 	if not pending_credit:
 		return
-	while _pending_credits > 0:
-		if not GameState.credit_rewarded_key():
-			_changed("Reward earned but saving failed or key storage is full. Tap Retry saving your key.")
-			return
-		_pending_credits -= 1
-	pending_credit = false
-	_changed("Earned keys were saved. Extra keys wait safely for the next locker.")
+	for kind in ["key", "cash", "diamonds"]:
+		while _pending_for(kind) > 0:
+			var saved := GameState.credit_rewarded_key() if kind == "key" else GameState.credit_rewarded_currency(kind)
+			if not saved:
+				_sync_pending()
+				_changed("%s was earned but could not be saved. Keep the app open and tap Retry saving." % _reward_description(kind))
+				return
+			match kind:
+				"key": _pending_credits -= 1
+				"cash": _pending_cash_credits -= 1
+				"diamonds": _pending_diamond_credits -= 1
+	_sync_pending()
+	_changed("Your earned reward was saved.")
 
 func _release_reward_ad(record: Dictionary) -> void:
 	var ad: Variant = record.get("ad")
@@ -374,7 +482,7 @@ func _on_dismissed(token: int) -> void:
 	if _reward_sessions.has(token):
 		_reward_sessions[token].closed = true
 	if not _reward_seen:
-		_changed("Ad closed without an earned reward. No key was added.")
+		_changed("Ad closed without an earned reward. Nothing was added.")
 	else:
 		changed.emit()
 	# Allow the UI to settle before another ad. The callback record and its ad
@@ -391,10 +499,12 @@ func _on_show_failed(token: int, _error: AdError) -> void:
 		if not _reward_seen:
 			_reward_sessions[token].failed = true
 	if not _reward_seen:
-		if not GameState.refund_key_ad_view(_view_ticket):
-			_changed("The ad failed to show and its view could not be refunded to the save.")
+		var kind := "key"
+		if _reward_sessions.has(token): kind = String(_reward_sessions[token].get("kind", "key"))
+		if kind == "key" and not GameState.refund_key_ad_view(_view_ticket):
+			_changed("The key ad failed to show and its view could not be refunded to the save.")
 		else:
-			_changed("The ad could not be shown. No view was used.")
+			_changed("The ad could not be shown. No reward was added.")
 	_finish_session(token)
 
 func _finish_session(token: int) -> void:
@@ -413,4 +523,4 @@ func _finish_session(token: int) -> void:
 	_content_callback = null
 	changed.emit()
 	if not pending_credit:
-		_load_key_ad()
+		_load_requested_ad()

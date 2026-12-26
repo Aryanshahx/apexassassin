@@ -7,11 +7,13 @@ signal skill_chosen(kind: String)
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const GRENADE := preload("res://assets/ui/peak_grenade.svg")
 const SMOKE := preload("res://assets/ui/peak_smoke.svg")
+const LOGO := preload("res://assets/ui/peak_skills_logo.svg")
 const CONTROL_SIZE := Vector2(250, 286)
 const NO_POINTER := -999
 const MOUSE_POINTER := -2
 
 var main_button: Button
+var main_logo: TextureRect
 var grenade_button: Button
 var smoke_button: Button
 var menu_open := false
@@ -34,6 +36,15 @@ func _ready() -> void:
 	main_button.add_theme_font_size_override("font_size", 21)
 	main_button.add_theme_color_override("font_color", Color.WHITE)
 	add_child(main_button)
+	main_logo = TextureRect.new()
+	main_logo.name = "PeakSkillsLogo"
+	main_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	main_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	main_logo.texture = LOGO
+	main_logo.position = Vector2(20, 20)
+	main_logo.size = Vector2(78, 78)
+	main_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_button.add_child(main_logo)
 	grenade_button = _choice("grenade", GRENADE, Vector2(0, 16))
 	smoke_button = _choice("smoke", SMOKE, Vector2(128, 16))
 	refresh()
@@ -84,9 +95,11 @@ func _choice(kind: String, texture: Texture2D, pos: Vector2) -> Button:
 func refresh() -> void:
 	if not is_instance_valid(main_button):
 		return
-	main_button.text = "RELEASE\nTO CANCEL" if menu_open else "PEAK\nSKILLS"
-	main_button.add_theme_font_size_override("font_size", 17 if menu_open else 21)
-	_style(main_button, Color("1b7279"), false)
+	# Logo replaces the wording in both states. The one continuous hold,
+	# slide and release (including release-to-cancel) is unchanged.
+	main_button.text = ""
+	main_logo.modulate = Color("fff3bd") if menu_open else Color.WHITE
+	_style(main_button, Color("1b7279"), menu_open)
 	for item in [[grenade_button, "grenade", "GRENADE", Color("547844")], [smoke_button, "smoke", "SMOKE", Color("496f7e")]]:
 		var button: Button = item[0]
 		var kind: String = item[1]

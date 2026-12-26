@@ -6,26 +6,40 @@ const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const DIAMOND_TEX := preload("res://assets/ui/gem.png")
 const KEY_TEX := preload("res://assets/ui/v72/key.png")
 const SECRET_TEX := preload("res://assets/actors/v72/players/elite.png")
-const VAULT_BG := preload("res://assets/ui/v72/locker_vault_background.png")
+# Reuse the game's actual warehouse artwork rather than a separate purple set.
+const VAULT_BG := preload("res://assets/home/home_bg_v59.jpg")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const DESIGN := Vector2(720, 1280)
+
+# Subtle warehouse-style trim; the board and its nine controls stay live.
+class VaultTrim extends Control:
+	func _draw() -> void:
+		var edge := Color(0.53, 0.72, 0.60, 0.33)
+		draw_line(Vector2(29, 142), Vector2(691, 142), edge, 2.0)
+		draw_line(Vector2(40, 1149), Vector2(680, 1149), edge, 2.0)
+		for x in [22.0, 698.0]:
+			draw_line(Vector2(x, 158), Vector2(x, 324), edge, 3.0)
+			draw_circle(Vector2(x, 151), 4.0, Color("c9aa62"))
+		for i in range(7):
+			var x := 80.0 + float(i) * 93.0
+			draw_line(Vector2(x, 1137), Vector2(x + 28, 1137), Color(0.75, 0.70, 0.42, 0.24), 3.0)
 
 # Vector-drawn individual chest: not a screenshot, and not a baked board.
 class ChestGlyph extends Control:
 	func _draw() -> void:
-		var outline := Color("141338")
+		var outline := Color("172b29")
 		draw_colored_polygon(PackedVector2Array([Vector2(8,35),Vector2(18,13),Vector2(112,13),Vector2(122,35),Vector2(122,88),Vector2(8,88)]),outline)
-		draw_colored_polygon(PackedVector2Array([Vector2(14,34),Vector2(23,19),Vector2(107,19),Vector2(116,34)]),Color("8965d1"))
-		draw_rect(Rect2(14,37,102,44),Color("573d9a"))
-		draw_rect(Rect2(19,42,92,10),Color("7556b9"))
-		draw_rect(Rect2(14,77,102,5),Color("35275f"))
-		draw_rect(Rect2(17,20,9,60),Color("bc97e8"))
-		draw_rect(Rect2(104,20,9,60),Color("bc97e8"))
-		draw_line(Vector2(24,20),Vector2(105,20),Color("d7bef7"),3.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(14,34),Vector2(23,19),Vector2(107,19),Vector2(116,34)]),Color("91a66b"))
+		draw_rect(Rect2(14,37,102,44),Color("466541"))
+		draw_rect(Rect2(19,42,92,10),Color("6e8d57"))
+		draw_rect(Rect2(14,77,102,5),Color("2d4836"))
+		draw_rect(Rect2(17,20,9,60),Color("d6bc70"))
+		draw_rect(Rect2(104,20,9,60),Color("d6bc70"))
+		draw_line(Vector2(24,20),Vector2(105,20),Color("f3e3a4"),3.0)
 		draw_colored_polygon(PackedVector2Array([Vector2(65,35),Vector2(79,51),Vector2(65,68),Vector2(51,51)]),Color("31d8ea"))
 		draw_colored_polygon(PackedVector2Array([Vector2(65,40),Vector2(74,51),Vector2(65,62),Vector2(56,51)]),Color("a0f7f6"))
-		draw_circle(Vector2(20,75),2.5,Color("e8dcfa"))
-		draw_circle(Vector2(110,75),2.5,Color("e8dcfa"))
+		draw_circle(Vector2(20,75),2.5,Color("fff1bf"))
+		draw_circle(Vector2(110,75),2.5,Color("fff1bf"))
 
 var stage: Control
 var remaining: Label
@@ -48,12 +62,12 @@ func _ready() -> void:
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.modulate = Color(0.58, 0.49, 0.92)
+	bg.modulate = Color(0.62, 0.68, 0.60)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	var tint := ColorRect.new()
 	tint.name = "VaultTint"
-	tint.color = Color(0.045, 0.025, 0.13, 0.42)
+	tint.color = Color(0.025, 0.055, 0.045, 0.68)
 	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tint)
@@ -62,6 +76,11 @@ func _ready() -> void:
 	stage.size = DESIGN
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
+	var trim := VaultTrim.new()
+	trim.name = "TacticalVaultTrim"
+	trim.size = DESIGN
+	trim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(trim)
 
 	var title := _label(53, 3)
 	title.name = "VaultTitle"
@@ -76,7 +95,7 @@ func _ready() -> void:
 	subtitle.position = Vector2(30, 97)
 	subtitle.size = Vector2(660, 30)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_color_override("font_color", Color("a9dbe9"))
+	subtitle.add_theme_color_override("font_color", Color("b7dec9"))
 	stage.add_child(subtitle)
 
 	# The feature is the *actual saved board target*, or diamonds when no
@@ -86,13 +105,13 @@ func _ready() -> void:
 	feature.position = Vector2(47, 144)
 	feature.size = Vector2(626, 205)
 	feature.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	feature.add_theme_stylebox_override("panel", _box(Color("27234e"), Color("826cc4"), 24, 3, 7))
+	feature.add_theme_stylebox_override("panel", _box(Color("263f3b"), Color("7a9c78"), 24, 3, 7))
 	stage.add_child(feature)
 	var art_back := Panel.new()
 	art_back.position = Vector2(13, 13)
 	art_back.size = Vector2(188, 179)
 	art_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art_back.add_theme_stylebox_override("panel", _box(Color("171631"), Color("5c619b"), 18, 2))
+	art_back.add_theme_stylebox_override("panel", _box(Color("172d2b"), Color("597b69"), 18, 2))
 	feature.add_child(art_back)
 	feature_art = _art("FeaturedArtwork", Vector2(20, 17), Vector2(174, 169))
 	feature.add_child(feature_art)
@@ -100,7 +119,7 @@ func _ready() -> void:
 	feature_label.name = "FeaturedLabel"
 	feature_label.position = Vector2(223, 18)
 	feature_label.size = Vector2(385, 30)
-	feature_label.add_theme_color_override("font_color", Color("7ae8ef"))
+	feature_label.add_theme_color_override("font_color", Color("b2e8bd"))
 	feature.add_child(feature_label)
 	feature_name = _label(37, 2)
 	feature_name.name = "FeaturedName"
@@ -113,7 +132,7 @@ func _ready() -> void:
 	feature_note.position = Vector2(223, 107)
 	feature_note.size = Vector2(385, 81)
 	feature_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	feature_note.add_theme_color_override("font_color", Color("d7daf0"))
+	feature_note.add_theme_color_override("font_color", Color("d6e7db"))
 	feature.add_child(feature_note)
 
 	var heading := _label(29, 2)
@@ -131,11 +150,11 @@ func _ready() -> void:
 		card.focus_mode = Control.FOCUS_ALL
 		card.clip_contents = true
 		card.set_meta("apex_suppress_ui_tap", true)
-		card.add_theme_stylebox_override("normal", _box(Color("252048"), Color("7562ad"), 21, 3, 5))
-		card.add_theme_stylebox_override("disabled", _box(Color("1c1937"), Color("524877"), 21, 3, 2))
-		card.add_theme_stylebox_override("hover", _box(Color("373060"), Color("a8eff2"), 21, 4, 7))
-		card.add_theme_stylebox_override("pressed", _box(Color("433574"), Color("e5fcfd"), 21, 4, 2))
-		card.add_theme_stylebox_override("focus", _box(Color(0,0,0,0), Color("b4eff4"), 21, 3))
+		card.add_theme_stylebox_override("normal", _box(Color("293f3b"), Color("729177"), 21, 3, 5))
+		card.add_theme_stylebox_override("disabled", _box(Color("1c302e"), Color("425e51"), 21, 3, 2))
+		card.add_theme_stylebox_override("hover", _box(Color("3d5a47"), Color("d5e7a9"), 21, 4, 7))
+		card.add_theme_stylebox_override("pressed", _box(Color("506d48"), Color("fff3be"), 21, 4, 2))
+		card.add_theme_stylebox_override("focus", _box(Color(0,0,0,0), Color("d5efca"), 21, 3))
 		card.pressed.connect(_pick.bind(index))
 		stage.add_child(card)
 		buttons.append(card)
@@ -156,7 +175,7 @@ func _ready() -> void:
 		used.position = Vector2(240 + i * 78, 997)
 		used.size = Vector2(68, 92)
 		used.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		used.add_theme_stylebox_override("panel", _box(Color(0.04, 0.03, 0.09, 0.75), Color(0,0,0,0), 12, 0))
+		used.add_theme_stylebox_override("panel", _box(Color(0.03, 0.06, 0.05, 0.78), Color(0,0,0,0), 12, 0))
 		var used_label := _label(16, 1)
 		used_label.text = "USED"
 		used_label.position = Vector2(0, 59)
@@ -172,7 +191,7 @@ func _ready() -> void:
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_color_override("font_color", Color("e9ecff"))
+	status.add_theme_color_override("font_color", Color("e1efe3"))
 	stage.add_child(status)
 	done = Button.new()
 	done.name = "ContinueButton"
@@ -208,7 +227,7 @@ func _label(size: int, outline: int) -> Label:
 	label.add_theme_font_override("font", FONT)
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_constant_override("outline_size", outline)
-	label.add_theme_color_override("font_outline_color", Color("101025"))
+	label.add_theme_color_override("font_outline_color", Color("101e1b"))
 	label.add_theme_color_override("font_color", Color.WHITE)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
@@ -290,7 +309,7 @@ func _refresh() -> void:
 			glyph.position = Vector2(35, 12)
 			glyph.size = Vector2(130, 95)
 			glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if opened >= 3: glyph.modulate = Color(0.55, 0.55, 0.65)
+			if opened >= 3: glyph.modulate = Color(0.57, 0.65, 0.58)
 			card.add_child(glyph)
 			var lock_text := _label(19, 1)
 			lock_text.name = "Caption"
@@ -298,7 +317,7 @@ func _refresh() -> void:
 			lock_text.position = Vector2(6, 112)
 			lock_text.size = Vector2(188, 31)
 			lock_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			lock_text.add_theme_color_override("font_color", Color("aeb9dd") if opened >= 3 else Color("e3ddf8"))
+			lock_text.add_theme_color_override("font_color", Color("a7baad") if opened >= 3 else Color("e4efdb"))
 			card.add_child(lock_text)
 			continue
 		var reveal := Panel.new()
@@ -306,7 +325,7 @@ func _refresh() -> void:
 		reveal.position = Vector2(4, 4)
 		reveal.size = card.size - Vector2(8, 8)
 		reveal.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		reveal.add_theme_stylebox_override("panel", _box(Color("302553"), Color("e4b95b"), 18, 3))
+		reveal.add_theme_stylebox_override("panel", _box(Color("304c3d"), Color("e4b95b"), 18, 3))
 		card.add_child(reveal)
 		var artwork := _art("Artwork", Vector2(42, 8), Vector2(108, 91))
 		var caption := _label(20, 1)
@@ -335,7 +354,10 @@ func _refresh() -> void:
 
 func _pick(index: int) -> void:
 	var prize: Dictionary = GameState.open_locker(index)
-	if prize.is_empty(): return
+	if prize.is_empty():
+		if index >= 0 and index < buttons.size() and not buttons[index].disabled:
+			status.text = "Could not save this reward. Please try again."
+		return
 	Sfx.play("unlockkey", -3.0)
 	_refresh()
 	if String(prize.kind) == "character":
@@ -354,3 +376,5 @@ func _finish() -> void:
 	if GameState.finish_locker_board():
 		completed.emit()
 		queue_free()
+	else:
+		status.text = "Could not save your progress. Please try Continue again."

@@ -47,6 +47,10 @@ var wheel_badge: Control
 var shop_key_button: Button
 var shop_key_status: Label
 var shop_key_balance: Label
+var shop_cash_button: Button
+var shop_cash_status: Label
+var shop_diamond_button: Button
+var shop_diamond_status: Label
 var privacy_options_button: Button
 # Collection swipes begin over cards as well as empty space. A completed drag
 # is never allowed to activate the card under the finger.
@@ -1061,45 +1065,50 @@ func _open_privacy_policy() -> void:
 
 func _open_shop() -> void:
 	var box := _screen_base("SHOP")
-	var heading := _font(27, 3)
-	heading.text = "KEYS"
-	heading.add_theme_color_override("font_color", Color("ffe17b"))
-	box.add_child(heading)
-	shop_key_balance = _font(22, 2)
+	# Keep the shop consistent with the tactical warehouse palette without
+	# changing the independent character or weapon collection screens.
+	var shop_panel := box.get_parent().get_parent().get_parent().get_parent() as PanelContainer
+	if shop_panel != null:
+		shop_panel.add_theme_stylebox_override("panel", _box(Color("203836"), Color("142824"), 22, 4))
+	var intro := _font(22, 2)
+	intro.text = "OPTIONAL REWARDS  •  Choose Load, then Watch."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_color_override("font_color", Color("dcf1df"))
+	box.add_child(intro)
+	shop_key_balance = _font(20, 2)
 	shop_key_balance.name = "ShopKeyBalance"
 	shop_key_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(shop_key_balance)
-	var disclosure := _font(21, 2)
-	disclosure.text = "Watch a rewarded ad to earn 1 key. Up to 3 ad views per device day. The ad is optional."
-	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(disclosure)
-	shop_key_button = Button.new()
-	shop_key_button.name = "WatchKeyAdButton"
-	shop_key_button.custom_minimum_size = Vector2(0, 70)
-	shop_key_button.add_theme_font_override("font", FONT)
-	shop_key_button.add_theme_font_size_override("font_size", 24)
-	shop_key_button.add_theme_stylebox_override("normal", _box(Color("d99f32"), Color("705018"), 14, 3))
-	shop_key_button.pressed.connect(Ads.request_key_ad)
-	box.add_child(shop_key_button)
-	shop_key_status = _font(19, 2)
-	shop_key_status.name = "KeyAdStatus"
-	shop_key_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(shop_key_status)
-	_add_shop_info(box, "CASH", "Earn cash from guards, missions and completed levels.", preload("res://assets/ui/cash.png"))
-	_add_shop_info(box, "DIAMONDS", "Find diamonds on some guards and in bonus levels or locker rewards.", preload("res://assets/ui/gem.png"))
+	shop_key_button = _shop_ad_card(box, "KEYS", "Earn 1 key on reward. Up to 3 ad views per device day.", preload("res://assets/ui/v72/key.png"), "key")
+	shop_key_status = _shop_ad_status(box, "KeyAdStatus")
+	shop_cash_button = _shop_ad_card(box, "CASH", "Earn 500 cash on reward. No daily ad limit.", preload("res://assets/ui/cash.png"), "cash")
+	shop_cash_status = _shop_ad_status(box, "CashAdStatus")
+	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward. No daily ad limit.", preload("res://assets/ui/gem.png"), "diamonds")
+	shop_diamond_status = _shop_ad_status(box, "DiamondAdStatus")
 	_refresh_ad_ui()
 
-func _add_shop_info(box: VBoxContainer, title: String, message: String, texture: Texture2D) -> void:
+func _shop_ad_status(box: VBoxContainer, node_name: String) -> Label:
+	var status := _font(18, 1)
+	status.name = node_name
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_color_override("font_color", Color("d0e4e0"))
+	box.add_child(status)
+	return status
+
+func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: Texture2D, kind: String) -> Button:
 	var card := PanelContainer.new()
 	card.name = "Shop" + title.capitalize() + "Info"
-	card.add_theme_stylebox_override("panel", _box(Color("244858"), Color("7199a6"), 14, 3))
+	card.add_theme_stylebox_override("panel", _raised_box(Color("24414a"), Color("172b34"), 16, 3))
 	box.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	card.add_child(column)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	card.add_child(row)
+	column.add_child(row)
 	var icon := TextureRect.new()
 	icon.texture = texture
-	icon.custom_minimum_size = Vector2(74, 74)
+	icon.custom_minimum_size = Vector2(62, 62)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(icon)
@@ -1108,20 +1117,65 @@ func _add_shop_info(box: VBoxContainer, title: String, message: String, texture:
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(text)
+	var button := Button.new()
+	button.name = "WatchKeyAdButton" if kind == "key" else ("WatchCashAdButton" if kind == "cash" else "WatchDiamondAdButton")
+	button.custom_minimum_size = Vector2(0, 68)
+	button.add_theme_font_override("font", FONT)
+	button.add_theme_font_size_override("font_size", 23)
+	var fill := Color("c39133") if kind == "key" else (Color("4ca765") if kind == "cash" else Color("3e9cae"))
+	var normal := _raised_box(fill, Color("1a3031"), 14, 3)
+	normal.shadow_color = Color(fill.r, fill.g, fill.b, 0.58)
+	normal.shadow_size = 7
+	normal.shadow_offset = Vector2.ZERO
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", _raised_box(fill.lightened(0.15), Color("f4f3bb"), 14, 3))
+	button.add_theme_stylebox_override("pressed", _raised_box(fill.darkened(0.14), Color("1a3031"), 14, 3))
+	button.add_theme_stylebox_override("disabled", _box(Color("45565a"), Color("26373b"), 14, 3))
+	button.add_theme_color_override("font_color", Color("102627"))
+	button.add_theme_color_override("font_hover_color", Color("102627"))
+	button.add_theme_color_override("font_disabled_color", Color("c6d2cf"))
+	if kind == "key": button.pressed.connect(Ads.request_key_ad)
+	elif kind == "cash": button.pressed.connect(Ads.request_cash_ad)
+	else: button.pressed.connect(Ads.request_diamond_ad)
+	column.add_child(button)
+	# The sweep is purely decorative, clipped to the actual button, and never
+	# intercepts a tap or automatically starts an ad.
+	button.clip_contents = true
+	var sweep := ColorRect.new()
+	sweep.name = "WatchAdShine"
+	sweep.color = Color.WHITE
+	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material := ShaderMaterial.new()
+	material.shader = ShineShader
+	material.set_shader_parameter("rounded_button", true)
+	material.set_shader_parameter("shine_color", Color(1.0, 1.0, 0.86, 0.48))
+	sweep.material = material
+	button.add_child(sweep)
+	sweep.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return button
 
 func _refresh_ad_ui() -> void:
 	if is_instance_valid(privacy_options_button):
 		privacy_options_button.visible = Ads.privacy_options_required()
-	if not is_instance_valid(shop_key_button):
-		return
-	shop_key_balance.text = "Keys: %d/3" % GameState.displayed_key_count()
-	if GameState.key_reserve > 0:
-		shop_key_balance.text += "  •  %d saved for the next locker" % GameState.key_reserve
-	shop_key_button.text = Ads.key_button_text()
-	shop_key_button.disabled = not Ads.can_press_key_ad()
-	shop_key_status.text = "%d of 3 ad views left today. %s" % [GameState.key_ad_views_left(), Ads.status_message]
-	var privacy_detail: String = Ads.privacy_diagnostic_text()
-	if not privacy_detail.is_empty(): shop_key_status.text += "\n" + privacy_detail
+	if is_instance_valid(shop_key_button):
+		shop_key_balance.text = "Keys: %d/3" % GameState.displayed_key_count()
+		if GameState.key_reserve > 0:
+			shop_key_balance.text += "  •  %d saved for the next locker" % GameState.key_reserve
+		var privacy_detail: String = Ads.privacy_diagnostic_text()
+		for pair in [[shop_key_button, "key"], [shop_cash_button, "cash"], [shop_diamond_button, "diamonds"]]:
+			var button: Button = pair[0]
+			var kind := String(pair[1])
+			if not is_instance_valid(button): continue
+			button.text = Ads.ad_button_text(kind)
+			button.disabled = not Ads.can_press_reward_ad(kind)
+			var shine := button.get_node_or_null("WatchAdShine") as Control
+			if shine != null: shine.visible = not button.disabled
+		var detail: String = Ads.status_message
+		if not privacy_detail.is_empty(): detail += "\n" + privacy_detail
+		shop_key_status.text = "%d of 3 key ad views left today. %s" % [GameState.key_ad_views_left(), detail]
+		shop_cash_status.text = detail
+		shop_diamond_status.text = detail
+	# A reward can arrive after the shop was closed; home totals must still update.
 	_refresh_values()
 
 func _open_upgrades() -> void:
@@ -1328,6 +1382,10 @@ func _close_overlay() -> void:
 	shop_key_button = null
 	shop_key_status = null
 	shop_key_balance = null
+	shop_cash_button = null
+	shop_cash_status = null
+	shop_diamond_button = null
+	shop_diamond_status = null
 	privacy_options_button = null
 	overlay_safe = null
 	overlay_inset = Vector2.ZERO

@@ -23,7 +23,7 @@ var spin_btn: Button
 var result_lbl: Label
 var note_lbl: Label
 var spin_audio: AudioStreamPlayer
-var angle := 0.0
+var angle := -PI / 8.0 # Start in a segment centre, never on a boundary.
 var spinning := false
 var win_index := 0
 var prize_gems := 0
@@ -155,16 +155,40 @@ func _fit() -> void:
 	if is_instance_valid(safe_center):
 		ScreenUtil.fit_container(safe_center, safe)
 
+func _segment_angle(index: int) -> float:
+	return fposmod(-(float(index) + 0.5) * TAU / float(GameState.WHEEL_PRIZES.size()), TAU)
+
+func _segment_under_pointer(value: float) -> int:
+	var count := GameState.WHEEL_PRIZES.size()
+	return mini(count - 1, int(floor(fposmod(-value, TAU) / (TAU / float(count)))))
+
+func _prize_text(prize: Dictionary) -> String:
+	return "+%d %s!" % [int(prize.amount), "DIAMONDS" if String(prize.kind) == "gems" else "CASH"]
+
 func _refresh_state() -> void:
 	if GameState.can_spin_wheel():
 		spin_btn.disabled = false
 		spin_btn.text = "SPIN"
 		note_lbl.text = "One free spin every day."
 		result_lbl.text = ""
+		pointer.visible = true
 	else:
 		spin_btn.disabled = true
 		spin_btn.text = "COME BACK TOMORROW"
-		note_lbl.text = "Today's spin is used. A new spin unlocks tomorrow."
+		var saved: Dictionary = GameState.today_wheel_result()
+		if saved.is_empty():
+			# Earlier releases never saved the segment. Do not display a random
+			# position and imply it was the old reward.
+			pointer.visible = false
+			result_lbl.text = "TODAY'S SPIN USED"
+			note_lbl.text = "The previous result was not recorded. New spin tomorrow."
+		else:
+			win_index = int(saved.index)
+			angle = _segment_angle(win_index)
+			pointer.visible = true
+			result_lbl.text = _prize_text(saved)
+			note_lbl.text = "Today's prize was saved. New spin tomorrow!"
+	if is_instance_valid(dial): dial.queue_redraw()
 
 func _spin() -> void:
 	if spinning or not GameState.can_spin_wheel():
@@ -183,8 +207,8 @@ func _spin() -> void:
 	note_lbl.text = "Spinning..."
 	# The committed segment ends with its centre exactly under the pointer,
 	# including when a wheel control is reused with a nonzero starting angle.
-	var seg := TAU / float(GameState.WHEEL_PRIZES.size())
-	var delta := TAU * 4.0 + fposmod(-(float(win_index) + 0.5) * seg - angle, TAU)
+	pointer.visible = true
+	var delta := TAU * 4.0 + fposmod(_segment_angle(win_index) - angle, TAU)
 	var start := angle
 	if Sfx.enabled and GameState.sound_enabled:
 		spin_audio.play()
@@ -199,7 +223,10 @@ func _landed() -> void:
 	if not spinning:
 		return
 	spinning = false
-	angle = fposmod(angle, TAU)
+	# Snap to the centre of the committed segment, not an independently
+	# calculated display result. This is also the angle restored on reopen.
+	angle = _segment_angle(win_index)
+	if is_instance_valid(dial): dial.queue_redraw()
 	if is_instance_valid(spin_audio): spin_audio.stop()
 	var prize := pending_prize
 	pending_prize = {}
@@ -209,10 +236,10 @@ func _landed() -> void:
 	var amount := int(prize.amount)
 	if String(prize.kind) == "gems":
 		prize_gems = amount
-		result_lbl.text = "+%d DIAMONDS!" % amount
+		result_lbl.text = _prize_text(prize)
 	else:
 		prize_cash = amount
-		result_lbl.text = "+%d CASH!" % amount
+		result_lbl.text = _prize_text(prize)
 	Sfx.play("win")
 	GameState.vibrate(30)
 	spin_btn.text = "COME BACK TOMORROW"

@@ -7,12 +7,28 @@ const GEM := preload("res://assets/ui/gem.png")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const CARD_SIZE := Vector2(560, 770)
 
+# A restrained, vector-drawn tactical frame uses the same warehouse palette
+# as the live HUD and home, without baking any reward text into an image.
+class TacticalFrame extends Control:
+	var accent := Color.WHITE
+	func _draw() -> void:
+		var ink := Color(accent.r, accent.g, accent.b, 0.10)
+		for i in range(7):
+			var x := 24.0 + float(i) * 73.0
+			draw_line(Vector2(x, 14), Vector2(x + 26, 14), ink, 3.0)
+			draw_line(Vector2(x, 749), Vector2(x + 26, 749), ink, 3.0)
+		draw_line(Vector2(18, 145), Vector2(18, 314), ink, 2.0)
+		draw_line(Vector2(542, 145), Vector2(542, 314), ink, 2.0)
+		for pt in [Vector2(17, 17), Vector2(543, 17), Vector2(17, 752), Vector2(543, 752)]:
+			draw_circle(pt, 4.0, Color("10211f"))
+			draw_circle(pt, 2.0, Color(accent.r, accent.g, accent.b, 0.65))
+
 class Halo extends Control:
 	var accent := Color.WHITE
 	func _draw() -> void:
 		var c := size * 0.5
 		draw_circle(c, 105, Color(accent.r, accent.g, accent.b, 0.07))
-		draw_circle(c, 91, Color("111a22"))
+		draw_circle(c, 91, Color("162927"))
 		draw_arc(c, 94, 0.0, TAU, 96, Color(accent.r, accent.g, accent.b, 0.95), 4.0, true)
 		draw_arc(c, 105, 0.35, PI - 0.35, 48, Color(accent.r, accent.g, accent.b, 0.28), 2.0, true)
 		draw_arc(c, 105, PI + 0.35, TAU - 0.35, 48, Color(accent.r, accent.g, accent.b, 0.28), 2.0, true)
@@ -134,7 +150,7 @@ func setup(data: Dictionary, actions: Array) -> void:
 
 	var dim := ColorRect.new()
 	dim.name = "ResultBackdrop"
-	dim.color = Color(0.015, 0.025, 0.045, 0.86)
+	dim.color = Color(0.015, 0.035, 0.035, 0.88)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
@@ -146,8 +162,14 @@ func setup(data: Dictionary, actions: Array) -> void:
 	card.custom_minimum_size = CARD_SIZE
 	card.size = CARD_SIZE
 	card.clip_contents = true
-	card.add_theme_stylebox_override("panel", _style(Color("16222b"), Color("38524a") if won else Color("664045"), 26, 4, 12))
+	card.add_theme_stylebox_override("panel", _style(Color("203433"), Color("557765") if won else Color("7b4e4a"), 26, 4, 12))
 	safe_center.add_child(card)
+	var tactical_frame := TacticalFrame.new()
+	tactical_frame.name = "TacticalFrame"
+	tactical_frame.accent = accent
+	tactical_frame.size = CARD_SIZE
+	tactical_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(tactical_frame)
 	var top_line := ColorRect.new()
 	top_line.name = "AccentLine"
 	top_line.position = Vector2(30, 19); top_line.size = Vector2(500, 5)
@@ -188,7 +210,7 @@ func setup(data: Dictionary, actions: Array) -> void:
 	info.name = "ResultInfo"
 	info.position = Vector2(35, 448); info.size = Vector2(490, 91)
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.add_theme_stylebox_override("panel", _style(Color("0f1921"), Color("344952"), 15, 2))
+	info.add_theme_stylebox_override("panel", _style(Color("142624"), Color("4b6b5c"), 15, 2))
 	card.add_child(info)
 	if won and not bool(data.get("already_claimed", false)):
 		var cash_icon := _icon(info, "CashIcon", CASH, Vector2(15, 21), Vector2(48, 48))
