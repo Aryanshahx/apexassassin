@@ -161,6 +161,27 @@ func _bridge_denied(reason: String) -> bool:
 	privacy_bridge_diagnostic = reason
 	return false
 
+# A Java primitive boolean is jboolean (an unsigned byte). Godot 4.7.2's
+# JavaClassWrapper can return that as a Variant int, not a Variant bool.
+# Accept only the two exact representations of a successful Java boolean.
+# Exceptions, unexpected types and other integer values always fail closed.
+func _interpret_ump_permission(result: Variant, java_exception: bool) -> bool:
+	if java_exception:
+		return _bridge_denied("UMP check unavailable: canRequestAds Java exception.")
+	var allowed := false
+	if typeof(result) == TYPE_BOOL:
+		allowed = result
+	elif typeof(result) == TYPE_INT and (result == 0 or result == 1):
+		allowed = (result == 1)
+	else:
+		var actual := type_string(typeof(result))
+		if typeof(result) == TYPE_INT: actual += " (" + str(result) + ")"
+		return _bridge_denied("UMP check unavailable: canRequestAds returned unexpected " + actual + ".")
+	if not allowed:
+		return _bridge_denied("UMP canRequestAds returned false; ads remain blocked.")
+	privacy_bridge_diagnostic = ""
+	return true
+
 func _ump_can_request_ads() -> bool:
 	if not _native_available():
 		return _bridge_denied("UMP check unavailable: Android ad or Java bridge component missing.")
@@ -186,12 +207,7 @@ func _ump_can_request_ads() -> bool:
 		return _bridge_denied("UMP check unavailable: canRequestAds method missing.")
 	var result: Variant = info.call("canRequestAds")
 	failure = bridge.call("get_exception")
-	if failure != null or typeof(result) != TYPE_BOOL:
-		return _bridge_denied("UMP check unavailable: canRequestAds call failed.")
-	if not bool(result):
-		return _bridge_denied("UMP canRequestAds returned false; ads remain blocked.")
-	privacy_bridge_diagnostic = ""
-	return true
+	return _interpret_ump_permission(result, failure != null)
 
 func _finish_consent() -> void:
 	_consent_busy = false

@@ -145,6 +145,36 @@ func _run() -> void:
 	gs.current_level = 1; gs.pending_bonus_level = 0; gs.cash = 1000
 	gs.key_ad_day = ""; gs.key_ad_views = 0; gs.save_game()
 
+	# Exercise the real conversion helper without an Android device. These are
+	# synthetic values, not evidence of a live UMP callback or ad request.
+	# Godot's Android Java bridge can expose Java boolean as an integer 0/1.
+	var permission_cases: Array[Dictionary] = [
+		{"label":"bool false", "value":false, "exception":false, "allowed":false, "diagnostic":"returned false"},
+		{"label":"bool true", "value":true, "exception":false, "allowed":true, "diagnostic":""},
+		{"label":"integer zero", "value":0, "exception":false, "allowed":false, "diagnostic":"returned false"},
+		{"label":"integer one", "value":1, "exception":false, "allowed":true, "diagnostic":""},
+		{"label":"negative integer", "value":-1, "exception":false, "allowed":false, "diagnostic":"unexpected int"},
+		{"label":"integer two", "value":2, "exception":false, "allowed":false, "diagnostic":"unexpected int"},
+		{"label":"integer 255", "value":255, "exception":false, "allowed":false, "diagnostic":"unexpected int"},
+		{"label":"null", "value":null, "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"float one", "value":1.0, "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"string one", "value":"1", "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"string true", "value":"true", "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"array", "value":[1], "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"dictionary", "value":{"allowed":true}, "exception":false, "allowed":false, "diagnostic":"unexpected"},
+		{"label":"exception with boolean true", "value":true, "exception":true, "allowed":false, "diagnostic":"Java exception"},
+		{"label":"exception with integer one", "value":1, "exception":true, "allowed":false, "diagnostic":"Java exception"},
+		{"label":"exception with zero", "value":0, "exception":true, "allowed":false, "diagnostic":"Java exception"},
+	]
+	for spec in permission_cases:
+		ads.privacy_bridge_diagnostic = "stale diagnostic"
+		var permitted: bool = ads._interpret_ump_permission(spec.value, spec.exception)
+		check(permitted == spec.allowed, "UMP conversion: " + spec.label)
+		if spec.allowed:
+			check(ads.privacy_bridge_diagnostic.is_empty(), "allowed UMP conversion clears old diagnostic: " + spec.label)
+		else:
+			check(ads.privacy_bridge_diagnostic.contains(spec.diagnostic), "denied UMP conversion explains: " + spec.label)
+
 	# An update error remains blocked unless the *actual* UMP result is true.
 	# FakeAds stands in for that result; these are not real Android ad requests.
 	var fake = load("res://tests/fake_peak_ads.gd").new()
@@ -168,6 +198,19 @@ func _run() -> void:
 	fake.changed.connect(func(): notifications.count += 1)
 	fake._consent_update_failed(FormError.new(4, "Synthetic in-flight error"))
 	check(notifications.count > 0 and fake.privacy_diagnostic_text().contains("code 4"), "diagnostic reaches the UI even while SDK initialization is busy")
+
+	# Synthetic end-to-end privacy fallback using the actual conversion helper.
+	fake.use_bridge_result = true; fake._sdk_ready = true; fake._sdk_initializing = false
+	fake.load_calls = 0; fake.bridge_value = 0; fake.bridge_exception = false
+	fake._consent_update_failed(FormError.new(3, "Synthetic missing message"))
+	check(fake.load_calls == 0 and fake.privacy_bridge_diagnostic.contains("returned false"), "integer zero cannot load an ad after a privacy error")
+	fake.bridge_value = 1; fake.bridge_exception = true
+	fake._consent_update_failed(FormError.new(3, "Synthetic missing message"))
+	check(fake.load_calls == 0 and fake.privacy_bridge_diagnostic.contains("Java exception"), "Java exception overrides even a true-looking integer")
+	fake.bridge_exception = false
+	fake._consent_update_failed(FormError.new(3, "Synthetic prior state"))
+	check(fake.load_calls == 1 and fake.privacy_diagnostic.contains("prior state"), "integer one permits Google's prior-state path and retains error detail")
+	check(gs.key_ad_views_left() == 3, "bridge checks never spend the daily ad allowance")
 	fake.free()
 	check(not ads._ump_can_request_ads(), "actual non-Android bridge fails closed")
 	ads.privacy_bridge_diagnostic = ""
