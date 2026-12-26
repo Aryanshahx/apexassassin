@@ -56,23 +56,23 @@ func run() -> void:
   check(safe.encloses(home.find_child("SettingsButton",true,false).get_global_rect()), "settings stays in safe rect "+str(safe.size))
  home._fit();await process_frame
  var snapshot := [gs.cash,gs.gems,gs.keys_collected,gs.current_level,gs.superior_unlocks.duplicate(true)]
- for pair in [["Cash","defeating guards"],["Diamonds","guards carry diamonds"],["Keys","Collect three"]]:
+ for pair in [["Cash","CASH"],["Diamonds","DIAMONDS"],["Keys","KEYS"]]:
   var plus := home.find_child(pair[0]+"Button",true,false) as Button
   await tap(plus)
   check(is_instance_valid(home.overlay), pair[0]+" plus opens only on touch")
   if is_instance_valid(home.overlay):
-   check(label_text(home.overlay).contains(pair[1]), pair[0]+" panel describes how to earn it")
+   check(label_text(home.overlay).contains(pair[1]) and home.find_child("WatchKeyAdButton",true,false) != null and home.find_child("TwentyWeaponGrid",true,false) == null, pair[0]+" plus opens the non-weapon shop")
    home._close_overlay();await process_frame
-  check([gs.cash,gs.gems,gs.keys_collected,gs.current_level,gs.superior_unlocks] == snapshot, pair[0]+" info does not buy, claim, award or reset anything")
+  check([gs.cash,gs.gems,gs.keys_collected,gs.current_level,gs.superior_unlocks] == snapshot, pair[0]+" shop visit does not buy, claim, award or reset anything")
  # Verify wiring without opening an external app or webview.
  home._open_settings();await process_frame
  var privacy := home.find_child("PrivacyPolicyButton",true,false) as Button
  check(privacy != null and privacy.pressed.is_connected(Callable(home,"_open_privacy_policy")), "Settings includes a wired Privacy Policy button")
  check(home.PRIVACY_POLICY_URL == POLICY, "Settings targets the exact requested public GitHub URL")
- check(label_text(home.overlay).contains("BUILD: MOBILE-1 / REPAIR-7"), "Settings identifies the new build")
+ check(home.find_child("BuildIdentity",true,false) == null, "Settings no longer displays build text")
  var settings_buttons := []
  for b in home.overlay.find_children("*","Button",true,false): settings_buttons.append((b as Button).text)
- check(settings_buttons.has("Select Level") and settings_buttons.any(func(t):return String(t).begins_with("Sound:")) and settings_buttons.any(func(t):return String(t).begins_with("Haptics:")), "existing settings controls remain")
+ check(not settings_buttons.has("Select Level") and settings_buttons.any(func(t):return String(t).begins_with("Sound:")) and settings_buttons.any(func(t):return String(t).begins_with("Haptics:")), "level select is removed while sound and haptics remain")
  check(settings_buttons.has("Close"), "Settings can still be closed")
  var source := FileAccess.get_file_as_string("res://scripts/ui/home.gd")
  check(source.contains("OS.shell_open(PRIVACY_POLICY_URL)"), "privacy action delegates to the device browser")

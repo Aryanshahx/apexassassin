@@ -70,6 +70,7 @@ jobs:
             platforms;android-36
             build-tools;35.0.1
             build-tools;36.0.0
+            build-tools;36.1.0
       - name: Cache Godot export templates
         uses: actions/cache@v4
         with:
@@ -82,10 +83,12 @@ jobs:
           TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
           mkdir -p "$TPL" .ci build/android
           curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${VERSION}/Godot_v${VERSION}_linux.x86_64.zip" -o .ci/godot.zip
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  .ci/godot.zip' | sha256sum --check
           unzip -q -o .ci/godot.zip -d .ci
           chmod +x ".ci/Godot_v${VERSION}_linux.x86_64"
-          if [ ! -f "$TPL/android_debug.apk" ]; then
+          if [ ! -f "$TPL/android_debug.apk" ] || [ ! -f "$TPL/android_source.zip" ]; then
             curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${VERSION}/Godot_v${VERSION}_export_templates.tpz" -o .ci/templates.tpz
+            echo 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  .ci/templates.tpz' | sha256sum --check
             unzip -q -o .ci/templates.tpz -d "$TPL"
             if [ -d "$TPL/templates" ]; then mv "$TPL/templates"/* "$TPL"/; rmdir "$TPL/templates"; fi
           fi
@@ -126,7 +129,9 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$DEBUG_KEYSTORE"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
-          "$GODOT" --headless --path . --export-debug 'Android' build/android/apex-red-scarf-preview-debug.apk
+          # AdMob's Android plugin requires the matching Gradle build template.
+          # Debug builds deliberately use Google's rewarded test ad unit.
+          "$GODOT" --headless --path . --install-android-build-template --export-debug 'Android' build/android/apex-red-scarf-preview-debug.apk
           test -s build/android/apex-red-scarf-preview-debug.apk
           echo 'This is a debug preview. A different signature cannot update an existing installation.'
       - uses: actions/upload-artifact@v4

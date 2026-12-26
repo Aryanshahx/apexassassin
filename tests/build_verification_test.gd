@@ -43,9 +43,8 @@ func _run() -> void:
 	home._open_settings()
 	await process_frame
 	var identity := home.find_child("BuildIdentity",true,false) as Label
-	check(identity != null and identity.text == "BUILD: MOBILE-1 / REPAIR-7 / ARSENAL-1 / POLISH-1 / GRASS-GAP-1 / GRASS-RESULTS-2", "settings visibly identify this exact APK generation")
-	if identity != null:
-		check(identity.is_visible_in_tree() and ScreenUtil.safe_rect(root).encloses(identity.get_global_rect()), "build identifier is visible inside safe viewport")
+	check(identity == null, "settings no longer shows build identity text")
+	check(home.find_child("PrivacyPolicyButton",true,false) != null, "privacy policy remains accessible in settings")
 	home.queue_free(); await process_frame
 	print("BUILD ID AND START SAFETY: ", checks, " checks, ", failures, " failures")
 	quit(1 if failures else 0)

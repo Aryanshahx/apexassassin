@@ -8,6 +8,11 @@
 
 config_version=5
 
+[admob]
+
+general/android/app_id="ca-app-pub-8874449394681109~2418323197"
+general/ios/enabled=false
+
 [application]
 
 config/name="Apex Assassin"
@@ -24,6 +29,7 @@ config/icon="res://assets/ui/icon.png"
 
 GameState="*res://scripts/game/game_state.gd"
 Sfx="*res://scripts/game/sfx.gd"
+Ads="*res://scripts/game/rewarded_keys.gd"
 
 [display]
 
@@ -34,6 +40,10 @@ window/size/window_height_override=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/admob/plugin.cfg")
 
 [rendering]
 

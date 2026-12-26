@@ -114,6 +114,19 @@ var last_wheel_day := ""
 var keys_collected := 0
 var key_levels_claimed := {}
 var locker_board := {}
+# Additive fields keep all earlier schema-4 progress and locker boards intact.
+# The stock belongs to the player, not an individual level.
+const PEAK_SKILL_PRICES := {"grenade": 100, "smoke": 75}
+const PEAK_SKILL_STOCK_LIMIT := 9999
+const KEY_AD_DAILY_LIMIT := 3
+const KEY_RESERVE_LIMIT := 9999
+var peak_stock := {"grenade": 3, "smoke": 3}
+# If a locker board is already pending, extra rewarded keys are held for the
+# next board rather than being silently lost. This is separate from the 3/3 UI.
+var key_reserve := 0
+# Device-local calendar day, matching the existing wheel. This is not tamper-proof.
+var key_ad_day := ""
+var key_ad_views := 0
 # Keep immutable level data and depot textures alive across level changes. This
 # avoids re-parsing the full 100-level file and re-uploading map art every win.
 var _level_catalog: Array = []
@@ -169,6 +182,11 @@ func _load_standard_unlocks(saved: Dictionary) -> void:
 		for id in catalogue.LOOKS: standard_unlocks[String(id)] = true
 
 func load_game() -> void:
+	# Missing fields in existing saves receive the same initial three of each.
+	peak_stock = {"grenade": 3, "smoke": 3}
+	key_reserve = 0
+	key_ad_day = ""
+	key_ad_views = 0
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
@@ -260,6 +278,13 @@ func load_game() -> void:
 			if number >= 1 and number <= TOTAL_LEVELS and bool(saved_keys[k]):
 				key_levels_claimed[str(number)] = true
 	locker_board = _validated_locker_board(p.get("locker_board", {}))
+	var saved_skills: Variant = p.get("peak_stock", {})
+	if saved_skills is Dictionary:
+		for kind in PEAK_SKILL_PRICES:
+			peak_stock[kind] = clampi(int(saved_skills.get(kind, 3)), 0, PEAK_SKILL_STOCK_LIMIT)
+	key_reserve = clampi(int(p.get("key_reserve", 0)), 0, KEY_RESERVE_LIMIT)
+	key_ad_day = String(p.get("key_ad_day", ""))
+	key_ad_views = clampi(int(p.get("key_ad_views", 0)), 0, KEY_AD_DAILY_LIMIT)
 
 func save_game() -> bool:
 	var data := {
@@ -275,6 +300,8 @@ func save_game() -> bool:
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
+		"peak_stock": peak_stock, "key_reserve": key_reserve,
+		"key_ad_day": key_ad_day, "key_ad_views": key_ad_views,
 	}
 	var tmp := SAVE_PATH + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -560,6 +587,93 @@ func add_combat_loot(money: int, diamonds: int) -> void:
 	gems += maxi(0, diamonds)
 	save_game()
 
+func peak_skill_count(kind: String) -> int:
+	return int(peak_stock.get(kind, 0)) if PEAK_SKILL_PRICES.has(kind) else 0
+
+func buy_peak_skill(kind: String) -> bool:
+	if not PEAK_SKILL_PRICES.has(kind):
+		return false
+	var price := int(PEAK_SKILL_PRICES[kind])
+	if cash < price or peak_skill_count(kind) >= PEAK_SKILL_STOCK_LIMIT:
+		return false
+	cash -= price
+	peak_stock[kind] = peak_skill_count(kind) + 1
+	if not save_game():
+		cash += price
+		peak_stock[kind] = peak_skill_count(kind) - 1
+		return false
+	return true
+
+func consume_peak_skill(kind: String) -> bool:
+	if not PEAK_SKILL_PRICES.has(kind) or peak_skill_count(kind) <= 0:
+		return false
+	peak_stock[kind] = peak_skill_count(kind) - 1
+	if not save_game():
+		peak_stock[kind] = peak_skill_count(kind) + 1
+		return false
+	return true
+
+func key_ad_views_left(day: String = "") -> int:
+	var today := Time.get_date_string_from_system() if day.is_empty() else day
+	return KEY_AD_DAILY_LIMIT - (key_ad_views if key_ad_day == today else 0)
+
+func can_accept_reward_key() -> bool:
+	return not locker_pending() or key_reserve < KEY_RESERVE_LIMIT
+
+# Reserve a view before calling the SDK. This prevents a fourth display even
+# if a player closes the first three videos without earning a reward. A failed
+# show is refunded; a crash between this save and the SDK show may use a slot.
+func reserve_key_ad_view(day: String = "") -> Dictionary:
+	var today := Time.get_date_string_from_system() if day.is_empty() else day
+	if key_ad_views_left(today) <= 0 or not can_accept_reward_key():
+		return {}
+	var ticket := {"day": today, "old_day": key_ad_day, "old_views": key_ad_views}
+	if key_ad_day != today:
+		key_ad_day = today
+		key_ad_views = 0
+	key_ad_views += 1
+	ticket["slot"] = key_ad_views
+	if not save_game():
+		key_ad_day = String(ticket.old_day)
+		key_ad_views = int(ticket.old_views)
+		return {}
+	return ticket
+
+func refund_key_ad_view(ticket: Dictionary) -> bool:
+	if ticket.is_empty() or key_ad_day != String(ticket.get("day", "")) or key_ad_views != int(ticket.get("slot", -1)):
+		return false
+	var current_day := key_ad_day
+	var current_views := key_ad_views
+	key_ad_day = String(ticket.get("old_day", ""))
+	key_ad_views = clampi(int(ticket.get("old_views", 0)), 0, KEY_AD_DAILY_LIMIT)
+	if not save_game():
+		key_ad_day = current_day
+		key_ad_views = current_views
+		return false
+	return true
+
+# Called by the ads service only after the earned-reward callback. A board
+# already using three keys never blocks or discards another earned key.
+func credit_rewarded_key() -> bool:
+	if not can_accept_reward_key():
+		return false
+	var before_count := keys_collected
+	var before_reserve := key_reserve
+	var before_board := locker_board.duplicate(true)
+	if locker_pending():
+		key_reserve += 1
+	else:
+		keys_collected += 1
+		if keys_collected >= 3:
+			keys_collected -= 3
+			_make_locker_board()
+	if not save_game():
+		keys_collected = before_count
+		key_reserve = before_reserve
+		locker_board = before_board
+		return false
+	return true
+
 func level_has_key(number: int) -> bool:
 	if number < 1 or number > TOTAL_LEVELS:
 		return false
@@ -698,12 +812,22 @@ func finish_locker_board() -> bool:
 		return false
 	var previous_board := locker_board.duplicate(true)
 	var previous_claimed := key_levels_claimed.duplicate(true)
+	var previous_count := keys_collected
+	var previous_reserve := key_reserve
 	locker_board = {}
-	# A completed board starts a fresh key cycle, including replayed key levels.
+	# A completed board starts a fresh cycle, including any extra earned keys.
 	key_levels_claimed = {}
+	var moved := mini(key_reserve, 3 - keys_collected)
+	keys_collected += moved
+	key_reserve -= moved
+	if keys_collected >= 3:
+		keys_collected -= 3
+		_make_locker_board()
 	if not save_game():
 		locker_board = previous_board
 		key_levels_claimed = previous_claimed
+		keys_collected = previous_count
+		key_reserve = previous_reserve
 		return false
 	return true
 

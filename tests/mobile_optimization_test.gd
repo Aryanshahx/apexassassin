@@ -99,7 +99,7 @@ func _run() -> void:
   await process_frame
   check(is_instance_valid(home.overlay_safe) and Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale).is_equal_approx(safe), "settings safe container reflows without closing: expected %s got %s" % [safe,Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale)])
   var identity := home.find_child("BuildIdentity",true,false) as Label
-  check(identity != null and _inside(safe,identity), "settings build label stays in safe area")
+  check(identity == null, "settings no longer displays build text")
  home._close_overlay()
  home._open_knives()
  await process_frame

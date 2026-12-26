@@ -13,6 +13,8 @@ const FiveLooks := preload("res://scripts/game/ten_character_selection.gd")
 const AnimatedLookPreview := preload("res://scripts/ui/animated_look_preview.gd")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
+const PEAK_GRENADE := preload("res://assets/ui/peak_grenade.svg")
+const PEAK_SMOKE := preload("res://assets/ui/peak_smoke.svg")
 
 var canvas: Control
 var cash_label: Label
@@ -42,6 +44,10 @@ var design_h := 1280.0
 var wheel_button: BaseButton
 var wheel_badge_pos := Vector2.ZERO
 var wheel_badge: Control
+var shop_key_button: Button
+var shop_key_status: Label
+var shop_key_balance: Label
+var privacy_options_button: Button
 # Collection swipes begin over cards as well as empty space. A completed drag
 # is never allowed to activate the card under the finger.
 var character_category := "standard"
@@ -76,6 +82,7 @@ func _ready() -> void:
 	add_child(canvas)
 	get_viewport().size_changed.connect(_fit)
 	ScreenUtil.watch(self, _fit)
+	Ads.changed.connect(_refresh_ad_ui)
 	_build_resources()
 	_build_character_stage()
 	_build_action_cards()
@@ -268,11 +275,11 @@ func _resource_pill(kind: String, pos: Vector2, icon: Texture2D) -> Panel:
 	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(value)
 	p.set_meta("value_label", value)
-	# The plus is an explicit information control, not a purchase or reward.
+	# Each resource plus opens the same separate, non-weapon shop.
 	# Icon, amount and button all share the same horizontal centreline.
 	var plus := Button.new()
 	plus.name = kind + "Button"
-	plus.tooltip_text = "About " + kind.to_lower()
+	plus.tooltip_text = "Open shop"
 	plus.text = "+"
 	plus.position = Vector2(125, 30)
 	plus.size = Vector2(38, 38)
@@ -285,7 +292,7 @@ func _resource_pill(kind: String, pos: Vector2, icon: Texture2D) -> Panel:
 		style.content_margin_left = 0; style.content_margin_right = 0
 		style.content_margin_top = 0; style.content_margin_bottom = 0
 		plus.add_theme_stylebox_override(state_name, style)
-	plus.pressed.connect(func(): _open_resource_info(kind))
+	plus.pressed.connect(_open_shop)
 	p.add_child(plus)
 	return p
 
@@ -333,7 +340,7 @@ func _build_action_cards() -> void:
 	action_nodes.append(knives)
 	wheel_button = _action_card("WheelButton", "WHEEL", preload("res://assets/ui/wheel_polished.svg"), Color("8d48b7"), 286.0, _spin_wheel)
 	action_nodes.append(wheel_button)
-	var shop := _action_card("ShopButton", "SHOP", preload("res://assets/ui/shop.png"), Color("17b7a7"), 464.0, _open_knives)
+	var shop := _action_card("ShopButton", "SHOP", preload("res://assets/ui/shop.png"), Color("17b7a7"), 464.0, _open_shop)
 	action_nodes.append(shop)
 	if GameState.can_spin_wheel():
 		wheel_badge = _badge(Vector2.ZERO)
@@ -879,6 +886,7 @@ func _on_assassin_changed() -> void:
 
 func _open_knives() -> void:
 	var box := _screen_base("Choose Melee Weapon")
+	_add_peak_skills(box)
 	var caption := _font(21, 2)
 	caption.text = "20 weapons • all use your current combat stats"
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -900,6 +908,67 @@ func _open_knives() -> void:
 	stats.custom_minimum_size = Vector2(0, 60)
 	stats.pressed.connect(_open_upgrades)
 	box.add_child(stats)
+
+func _add_peak_skills(box: VBoxContainer) -> void:
+	var title := _font(31, 3)
+	title.name = "PeakSkillsHeading"
+	title.text = "PEAK SKILLS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color("ffe17b"))
+	box.add_child(title)
+	var info := _font(19, 2)
+	info.text = "Hold PEAK SKILLS in a level, choose, then drag the red aim marker."
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(info)
+	var row := HBoxContainer.new()
+	row.name = "PeakSkillCards"
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	for item in [["grenade", "HAND GRENADE", PEAK_GRENADE], ["smoke", "SMOKE", PEAK_SMOKE]]:
+		var kind := String(item[0])
+		var panel := PanelContainer.new()
+		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_theme_stylebox_override("panel", _box(Color("284b55"), Color("92cbad"), 16, 3))
+		row.add_child(panel)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 4)
+		panel.add_child(column)
+		var icon := TextureRect.new()
+		icon.texture = item[2]
+		icon.custom_minimum_size = Vector2(0, 86)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		column.add_child(icon)
+		var label := _font(20, 2)
+		label.text = "%s  x%d" % [item[1], GameState.peak_skill_count(kind)]
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(label)
+		var buy := Button.new()
+		buy.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
+		buy.text = "+1  •  %d CASH" % int(GameState.PEAK_SKILL_PRICES[kind])
+		buy.custom_minimum_size = Vector2(0, 54)
+		buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buy.add_theme_font_override("font", FONT)
+		buy.add_theme_font_size_override("font_size", 19)
+		buy.add_theme_stylebox_override("normal", _box(Color("d99f32"), Color("705018"), 11, 3))
+		buy.disabled = GameState.cash < int(GameState.PEAK_SKILL_PRICES[kind]) or GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT
+		buy.pressed.connect(_buy_peak_skill.bind(kind))
+		column.add_child(buy)
+
+func _buy_peak_skill(kind: String) -> void:
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
+		return
+	var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
+	if GameState.buy_peak_skill(kind):
+		Sfx.play("upgrade")
+		_refresh_values()
+		_open_knives()
+		_restore_collection_position(collection_scroll, before)
+	else:
+		_popup("Could not buy skill", "Check your cash and try again. No cash was spent if saving failed.")
 
 func _new_weapon_card(id: String, selected: bool) -> Control:
 	var wrap := VBoxContainer.new()
@@ -969,34 +1038,89 @@ func _open_settings() -> void:
 		GameState.save_game()
 		haptics.text = "Haptics: %s" % ("ON" if GameState.haptics_enabled else "OFF"))
 	box.add_child(haptics)
-	var levels := Button.new()
-	levels.text = "Select Level"
-	levels.custom_minimum_size = Vector2(300, 60)
-	levels.pressed.connect(func():
-		_close_overlay()
-		_open_level_select())
-	box.add_child(levels)
 	var privacy := Button.new()
 	privacy.name = "PrivacyPolicyButton"
 	privacy.text = "Privacy Policy"
 	privacy.custom_minimum_size = Vector2(300, 60)
 	privacy.pressed.connect(_open_privacy_policy)
 	box.add_child(privacy)
-	# A visible build marker lets players distinguish the newly built APK from
-	# an older download without touching progress, data or signing settings.
-	var build_id := _font(18, 0)
-	build_id.name = "BuildIdentity"
-	build_id.text = "BUILD: MOBILE-1 / REPAIR-7 / ARSENAL-1 / POLISH-1 / GRASS-GAP-1 / GRASS-RESULTS-2"
-	build_id.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	build_id.add_theme_color_override("font_color", Color("c5d3db"))
-	box.add_child(build_id)
+	privacy_options_button = Button.new()
+	privacy_options_button.name = "AdPrivacyOptionsButton"
+	privacy_options_button.text = "Ad Privacy Choices"
+	privacy_options_button.custom_minimum_size = Vector2(300, 60)
+	privacy_options_button.pressed.connect(Ads.show_privacy_options)
+	box.add_child(privacy_options_button)
+	_refresh_ad_ui()
 	_add_close(box)
 
 func _open_privacy_policy() -> void:
-	# The platform browser opens this public page; the game itself stays offline.
+	# The platform browser opens the public privacy policy.
 	var error := OS.shell_open(PRIVACY_POLICY_URL)
 	if error != OK:
 		_popup("Privacy Policy", "Could not open your browser. Visit: " + PRIVACY_POLICY_URL)
+
+func _open_shop() -> void:
+	var box := _screen_base("SHOP")
+	var heading := _font(27, 3)
+	heading.text = "KEYS"
+	heading.add_theme_color_override("font_color", Color("ffe17b"))
+	box.add_child(heading)
+	shop_key_balance = _font(22, 2)
+	shop_key_balance.name = "ShopKeyBalance"
+	shop_key_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(shop_key_balance)
+	var disclosure := _font(21, 2)
+	disclosure.text = "Watch a rewarded ad to earn 1 key. Up to 3 ad views per device day. The ad is optional."
+	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(disclosure)
+	shop_key_button = Button.new()
+	shop_key_button.name = "WatchKeyAdButton"
+	shop_key_button.custom_minimum_size = Vector2(0, 70)
+	shop_key_button.add_theme_font_override("font", FONT)
+	shop_key_button.add_theme_font_size_override("font_size", 24)
+	shop_key_button.add_theme_stylebox_override("normal", _box(Color("d99f32"), Color("705018"), 14, 3))
+	shop_key_button.pressed.connect(Ads.request_key_ad)
+	box.add_child(shop_key_button)
+	shop_key_status = _font(19, 2)
+	shop_key_status.name = "KeyAdStatus"
+	shop_key_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(shop_key_status)
+	_add_shop_info(box, "CASH", "Earn cash from guards, missions and completed levels.", preload("res://assets/ui/cash.png"))
+	_add_shop_info(box, "DIAMONDS", "Find diamonds on some guards and in bonus levels or locker rewards.", preload("res://assets/ui/gem.png"))
+	_refresh_ad_ui()
+
+func _add_shop_info(box: VBoxContainer, title: String, message: String, texture: Texture2D) -> void:
+	var card := PanelContainer.new()
+	card.name = "Shop" + title.capitalize() + "Info"
+	card.add_theme_stylebox_override("panel", _box(Color("244858"), Color("7199a6"), 14, 3))
+	box.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2(74, 74)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	row.add_child(icon)
+	var text := _font(21, 2)
+	text.text = title + "\n" + message
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(text)
+
+func _refresh_ad_ui() -> void:
+	if is_instance_valid(privacy_options_button):
+		privacy_options_button.visible = Ads.privacy_options_required()
+	if not is_instance_valid(shop_key_button):
+		return
+	shop_key_balance.text = "Keys: %d/3" % GameState.displayed_key_count()
+	if GameState.key_reserve > 0:
+		shop_key_balance.text += "  •  %d saved for the next locker" % GameState.key_reserve
+	shop_key_button.text = Ads.key_button_text()
+	shop_key_button.disabled = not Ads.can_press_key_ad()
+	shop_key_status.text = "%d of 3 ad views left today. %s" % [GameState.key_ad_views_left(), Ads.status_message]
+	_refresh_values()
 
 func _open_upgrades() -> void:
 	var box := _popup_base("Stat Upgrades")
@@ -1199,6 +1323,10 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
+	shop_key_button = null
+	shop_key_status = null
+	shop_key_balance = null
+	privacy_options_button = null
 	overlay_safe = null
 	overlay_inset = Vector2.ZERO
 	collection_scroll = null

@@ -72,6 +72,13 @@ const BloodDecals := preload("res://scripts/game/blood_decals.gd")
 const GrassCanopy := preload("res://scripts/game/grass_canopy.gd")
 const LevelResult := preload("res://scripts/ui/level_result.gd")
 const VisibilityRouter := preload("res://scripts/game/visibility_router.gd")
+const PeakSkillControl := preload("res://scripts/ui/peak_skill_control.gd")
+const PeakSkillVisuals := preload("res://scripts/game/peak_skill_visuals.gd")
+# Initial tuning: an ordinary guard falls within a cover-blocked blast; smoke
+# obscures sight for six seconds. Neither effect changes map collision.
+const PEAK_BLAST_RADIUS := 100.0
+const PEAK_SMOKE_RADIUS := 85.0
+const PEAK_SMOKE_SECONDS := 6.0
 # Account for the guard artwork's visible footprint, not just its centre.
 const GUARD_GAP := 78.0
 # Body clearance beyond the universal four-unit blocker: wider than before.
@@ -226,6 +233,16 @@ var pause_btn: Button
 var target_icon: TextureRect
 var gem_icon: TextureRect
 var money_icon: TextureRect
+var peak_control: Control
+var peak_visual: Node2D
+var peak_aim_help: Label
+var peak_armed := ""
+var peak_target := Vector2.ZERO
+var peak_pointer := -999
+var peak_start_screen := Vector2.ZERO
+var peak_moved := false
+var peak_flights: Array[Dictionary] = []
+var peak_smoke: Array[Dictionary] = []
 
 func _load_depot() -> void:
 	var shared := GameState.depot_textures()
@@ -278,6 +295,9 @@ func _ready() -> void:
 	map_grass = GrassCanopy.new()
 	map_grass.setup(self)
 	add_child(map_grass)
+	peak_visual = PeakSkillVisuals.new()
+	peak_visual.setup(self)
+	add_child(peak_visual)
 	_build_hud()
 	player_hp = _player_max_health()
 	_build_player_health_bar()
@@ -395,6 +415,14 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	if hint:
 		hint.position = Vector2(safe.position.x, safe.end.y - 50)
 		hint.size = Vector2(safe.size.x, 40)
+	if is_instance_valid(peak_control):
+		var skill_scale := minf(s, safe.size.y / 420.0)
+		peak_control.scale = Vector2.ONE * skill_scale
+		peak_control.position = Vector2(safe.position.x + 16.0 * skill_scale, safe.end.y - (286.0 + 16.0) * skill_scale)
+	if is_instance_valid(peak_aim_help):
+		peak_aim_help.scale = Vector2.ONE * s
+		peak_aim_help.position = Vector2(safe.position.x + 150.0 * s, safe.end.y - 102.0 * s)
+		peak_aim_help.size = Vector2(maxf(10.0, safe.size.x / s - 170.0), 70.0)
 	if is_instance_valid(end_center):
 		ScreenUtil.fit_container(end_center, safe)
 	_refresh_wallet()
@@ -1224,6 +1252,16 @@ func _build_hud() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(hint)
+	peak_control = PeakSkillControl.new()
+	peak_control.skill_chosen.connect(_choose_peak_skill)
+	peak_control.skill_cancelled.connect(_cancel_peak_aim)
+	hud.add_child(peak_control)
+	peak_aim_help = _label(20, 3)
+	peak_aim_help.name = "PeakAimInstructions"
+	peak_aim_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	peak_aim_help.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	peak_aim_help.visible = false
+	hud.add_child(peak_aim_help)
 
 func _build_player_health_bar() -> void:
 	# Sibling of the rotating actor: stays horizontal and follows over their head.
@@ -1323,6 +1361,7 @@ func _physics_process(delta: float) -> void:
 		return
 	attack_cd = maxf(0, attack_cd - delta)
 	repath = maxf(0, repath - delta)
+	_update_peak_skills(delta)
 	# Continuous steering while dragging.
 	if dragging and hunt_target < 0:
 		drag_repath -= delta
@@ -2002,10 +2041,11 @@ func _update_guards(delta: float) -> void:
 		var body_touch := _guard_touches_player(g)
 		var first_body_touch := body_touch and not bool(g.get("touching_player", false))
 		g.touching_player = body_touch
-		var cone_sees := not player_concealed and _can_see(g.pos, g.face, player_pos, g.vision)
+		var smoke_screen := _peak_smoke_blocks(g.pos, player_pos)
+		var cone_sees := not player_concealed and not smoke_screen and _can_see(g.pos, g.face, player_pos, g.vision)
 		# An informed guard can turn toward and fire at a directly visible
 		# player outside its old cone; walls and vision range still block shots.
-		var informed_sees: bool = not player_concealed and g.state == GState.ALERT and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
+		var informed_sees: bool = not player_concealed and not smoke_screen and g.state == GState.ALERT and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
 		var sees: bool = cone_sees or informed_sees or body_touch
 		var first_contact: bool = sees and not g.sees_player
 		if sees:
@@ -2078,8 +2118,8 @@ func _update_guards(delta: float) -> void:
 						g.avoid_time = 0.0
 						g.yield_partner = -1
 						g.rig.set_aiming(false)
-					elif not player_concealed:
-						# Preserve the existing short live chase outside grass; inside,
+					elif not player_concealed and not smoke_screen:
+						# Preserve the existing short live chase outside grass/smoke; inside,
 						# pursue only the last position actually known to the guard.
 						g.last_seen = player_pos
 				var target_angle: float = (player_pos - g.pos).angle()
@@ -2221,7 +2261,8 @@ func _sniper_lead(g: Dictionary, target: Vector2, muzzle_offset: float) -> Vecto
 func _fire(g: Dictionary) -> bool:
 	# Defense in depth: grass only permits body contact, and cover always
 	# blocks shots. Projectiles already in flight continue as before.
-	if not _los(g.pos, player_pos) or (in_grass(player_pos) and not _guard_touches_player(g)):
+	var body_touch := _guard_touches_player(g)
+	if not _los(g.pos, player_pos) or ((in_grass(player_pos) or _peak_smoke_blocks(g.pos, player_pos)) and not body_touch):
 		return false
 	var target: Vector2 = player_pos - g.pos
 	var tip_offset: float = absf(g.rig.muzzle.position.y) * g.rig.scale.x
@@ -2752,6 +2793,9 @@ func _update_stealth_hud() -> void:
 	if in_grass(player_pos) and not touched:
 		status = "HIDDEN IN GRASS"
 		colour = Color("7CFC7C")
+	elif _peak_in_smoke(player_pos) and not touched:
+		status = "HIDDEN IN SMOKE"
+		colour = Color("7CFC7C")
 	elif seen:
 		status = "SPOTTED!"
 		colour = Color("ff5a6e")
@@ -2764,6 +2808,12 @@ func _update_stealth_hud() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if finished or overlay != null or locker_ui != null:
+		return
+	if not peak_armed.is_empty():
+		if event.is_action_pressed("ui_cancel"):
+			_cancel_peak_aim()
+		else:
+			_peak_aim_input(event)
 		return
 	if event.is_action_pressed("ui_cancel"):
 		_pause()
@@ -2826,6 +2876,131 @@ func _unhandled_input(event: InputEvent) -> void:
 		dragging = false
 		drag_dirty = false
 		drag_repath = 0.0
+
+func _choose_peak_skill(kind: String) -> void:
+	if finished or overlay != null or locker_ui != null or GameState.peak_skill_count(kind) <= 0:
+		if is_instance_valid(peak_control): peak_control.clear_aim()
+		return
+	peak_armed = kind
+	peak_target = player_pos
+	peak_pointer = -999
+	peak_moved = false
+	# Selecting a skill must not also start a walk or keep a stale drag active.
+	dragging = false
+	drag_dirty = false
+	hunt_target = -1
+	player_path.clear()
+	peak_aim_help.text = "Drag the red target on the map, then release to throw."
+	peak_aim_help.visible = true
+	peak_visual.queue_redraw()
+
+func _cancel_peak_aim() -> void:
+	peak_armed = ""
+	peak_pointer = -999
+	peak_moved = false
+	if is_instance_valid(peak_control): peak_control.clear_aim()
+	if is_instance_valid(peak_aim_help): peak_aim_help.visible = false
+	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
+
+func _peak_target_valid(point: Vector2) -> bool:
+	if data.is_empty() or not is_finite(point.x) or not is_finite(point.y):
+		return false
+	var arena := Rect2(ORIGIN, Vector2(float(data.width), float(data.height)) * CELL)
+	return arena.has_point(point) and not _solid(point)
+
+func _peak_aim_input(event: InputEvent) -> void:
+	var point := Vector2.ZERO
+	var screen := Vector2.ZERO
+	var press := false
+	var release := false
+	var motion := false
+	var pointer := -999
+	if event is InputEventScreenTouch:
+		point = make_input_local(event).position
+		screen = event.position
+		press = event.pressed
+		release = not event.pressed
+		pointer = event.index
+	elif event is InputEventScreenDrag:
+		point = make_input_local(event).position
+		screen = event.position
+		motion = true
+		pointer = event.index
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+		point = make_input_local(event).position
+		screen = event.position
+		press = event.pressed
+		release = not event.pressed
+		pointer = -2
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		point = make_input_local(event).position
+		screen = event.position
+		motion = true
+		pointer = -2
+	else:
+		return
+	if press and peak_pointer == -999:
+		peak_pointer = pointer
+		peak_start_screen = screen
+		peak_target = point
+		peak_moved = false
+	elif motion and pointer == peak_pointer:
+		peak_target = point
+		peak_moved = peak_moved or screen.distance_to(peak_start_screen) >= 8.0
+	elif release and pointer == peak_pointer:
+		peak_pointer = -999
+		if not peak_moved:
+			peak_aim_help.text = "Drag across the map and release to throw."
+		elif not _peak_target_valid(peak_target):
+			peak_aim_help.text = "Choose open floor on the map; drag again."
+		elif GameState.consume_peak_skill(peak_armed):
+			peak_flights.append({"kind": peak_armed, "from": player_pos, "to": peak_target, "t": 0.0, "duration": 0.42})
+			_cancel_peak_aim()
+		else:
+			peak_aim_help.text = "Could not save this throw. Try again."
+	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
+	get_viewport().set_input_as_handled()
+
+func _peak_in_smoke(point: Vector2) -> bool:
+	for cloud: Dictionary in peak_smoke:
+		if point.distance_to(cloud.pos) <= PEAK_SMOKE_RADIUS:
+			return true
+	return false
+
+func _peak_smoke_blocks(a: Vector2, b: Vector2) -> bool:
+	for cloud: Dictionary in peak_smoke:
+		if _segment_circle(a, b, cloud.pos, PEAK_SMOKE_RADIUS):
+			return true
+	return false
+
+func _update_peak_skills(delta: float) -> void:
+	var had_effects := not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_armed.is_empty()
+	for i in range(peak_smoke.size() - 1, -1, -1):
+		peak_smoke[i].t = float(peak_smoke[i].t) - maxf(delta, 0.0)
+		if float(peak_smoke[i].t) <= 0.0:
+			peak_smoke.remove_at(i)
+	for i in range(peak_flights.size() - 1, -1, -1):
+		var flight: Dictionary = peak_flights[i]
+		flight.t = float(flight.t) + maxf(delta, 0.0)
+		if float(flight.t) >= float(flight.duration):
+			peak_flights.remove_at(i)
+			_peak_land(String(flight.kind), flight.to)
+	if is_instance_valid(peak_visual) and (had_effects or not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_armed.is_empty()):
+		peak_visual.queue_redraw()
+
+func _peak_land(kind: String, point: Vector2) -> void:
+	if kind == "smoke":
+		peak_smoke.append({"pos": point, "t": PEAK_SMOKE_SECONDS})
+	else:
+		effects.append({"pos": point, "t": 0.45, "max": 0.45, "kind": "blast_area", "radius": PEAK_BLAST_RADIUS})
+		Sfx.play("shot", -5.0)
+		GameState.vibrate(35)
+		for i in range(guards.size()):
+			var g: Dictionary = guards[i]
+			if bool(g.alive) and Vector2(g.pos).distance_to(point) <= PEAK_BLAST_RADIUS and _los(point, g.pos):
+				g.hp = 0
+				_kill_guard(i, false)
+	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
 
 func _draw() -> void:
 	# Permanent blood now lives in map_blood behind this dynamic layer.
@@ -3082,6 +3257,7 @@ func _show_loss_result() -> void:
 func _pause() -> void:
 	if overlay != null or finished:
 		return
+	_cancel_peak_aim()
 	_end_panel("PAUSED", Color("ffc93c"), "", [
 		["Resume", func(): overlay.queue_free(); overlay = null; end_center = null],
 		["Retry", func(): get_tree().reload_current_scene()],
