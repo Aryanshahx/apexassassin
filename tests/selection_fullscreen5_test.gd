@@ -29,7 +29,11 @@ func inspect_name(label: Label, minimum_font: int, context: String) -> void:
 
 func inspect_price(button: Button, amount: int, currency: String, context: String) -> void:
 	var expected: Texture2D = CASH if currency == "cash" else DIAMOND
-	check(button.icon == expected, context + " uses the exact Shop " + currency + " art")
+	var group := button.get_node_or_null("CompactPrice") as HBoxContainer
+	var art := button.get_node_or_null("CompactPrice/PriceCurrencyIcon") as TextureRect
+	var text := button.get_node_or_null("CompactPrice/PriceText") as Label
+	check(group != null and art != null and art.texture == expected, context + " uses the exact Shop " + currency + " art")
+	check(text != null and text.text == button.text and group.get_theme_constant("separation") <= 2, context + " displays text and icon as one compact group")
 	check(button.text.contains(str(amount)), context + " retains its exact price amount")
 	check(not button.text.to_lower().contains("cash") and not button.text.to_lower().contains("diamond"), context + " uses art instead of currency words")
 	check(button.tooltip_text.contains(str(amount)) and button.tooltip_text.contains(currency), context + " has an accessible price description")
@@ -51,6 +55,7 @@ func inspect_frame(home: Control, screen: Vector2i, is_character: bool) -> void:
 	check(home.find_child("ReferenceCrossedSwords", true, false) == null, str(screen) + " no crossed swords")
 	check(home.find_child("CollectionScrollUp", true, false) == null and home.find_child("CollectionScrollDown", true, false) == null and home.collection_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, str(screen) + " scroll arrows remain hidden")
 	if is_character:
+		check(home.find_child("CharacterCollectionBackdrop", true, false) == null, str(screen) + " no translucent character-grid backdrop")
 		check(home.find_child("CharacterCollectionCaption", true, false) == null, str(screen) + " no Standard/Superior explanation")
 		var gap := home.find_child("CharacterCollectionGap", true, false) as Control
 		var tabs := home.find_child("CharacterCategories", true, false) as Control

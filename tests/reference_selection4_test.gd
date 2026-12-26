@@ -120,7 +120,8 @@ func _run() -> void:
 		check(action.text == expected, id + " shows its actual ownership and price amount")
 		if id != "energy_sword":
 			var art_path := "res://assets/ui/shop/shop_foreground_cash.png" if String(price.currency) == "cash" else "res://assets/ui/shop/shop_foreground_diamond.png"
-			check(action.icon != null and action.icon.resource_path == art_path, id + " uses the corresponding Shop currency image")
+			var icon := action.get_node_or_null("CompactPrice/PriceCurrencyIcon") as TextureRect
+			check(icon != null and icon.texture != null and icon.texture.resource_path == art_path, id + " uses the corresponding Shop currency image")
 	check(gs.cash == 10000 and gs.gems == 1000 and Choice.read_selection() == {"look":"standard", "weapon":"energy_sword"}, "inspection and wheel movement do not change player progress")
 	print("REFERENCE SELECTION: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

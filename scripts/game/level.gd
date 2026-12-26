@@ -82,6 +82,9 @@ const PEAK_SMOKE_RADIUS := 85.0
 const PEAK_SMOKE_SECONDS := 6.0
 # Roughly half the former throw speed (0.42s) so the flight is easy to follow.
 const PEAK_GRENADE_FLIGHT_SECONDS := 0.90
+# The canister travels briefly to the release-time player position, then the
+# original smoke cloud and its six-second rules begin on landing.
+const PEAK_SMOKE_FLIGHT_SECONDS := 0.55
 # Account for the guard artwork's visible footprint, not just its centre.
 const GUARD_GAP := 78.0
 # Body clearance beyond the universal four-unit blocker: wider than before.
@@ -3092,9 +3095,10 @@ func _use_peak_skill(kind: String) -> void:
 		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": PEAK_GRENADE_FLIGHT_SECONDS})
 		_peak_message("Grenade thrown toward the nearest enemy.", 1.8)
 	else:
-		# Smoke is deployed immediately at the player's position, with no aim.
-		_peak_land("smoke", player_pos)
-		_peak_message("Smoke deployed on your position.", 1.8)
+		# No second aim: the release-time player position remains the cloud
+		# centre. Show the canister leaving the hand and landing there first.
+		peak_flights.append({"kind": "smoke", "from": player_pos + Vector2(-26, -22), "to": player_pos, "t": 0.0, "duration": PEAK_SMOKE_FLIGHT_SECONDS})
+		_peak_message("Smoke canister thrown to your position.", 1.8)
 	if is_instance_valid(peak_control): peak_control.refresh()
 	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
 

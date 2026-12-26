@@ -47,9 +47,9 @@ func _draw_smoke(cloud: Dictionary) -> void:
 		draw_arc(p, radius * 0.21, angle, angle + PI * 1.1, 18, Color(0.91, 0.96, 0.95, 0.22 * fade), 2.0, true)
 	# Show the same smoke canister beside the player, in addition to the
 	# existing cloud. This is cosmetic: the rule radius and lifetime do not change.
-	var canister := centre + Vector2(18, 13)
+	var canister := centre
 	draw_circle(canister + Vector2(0, 18), 10.0, Color(0.05, 0.08, 0.08, 0.27 * fade))
-	draw_texture_rect(SMOKE, Rect2(canister + Vector2(-14, -17), Vector2(32, 40)), false, Color(1, 1, 1, fade))
+	draw_texture_rect(SMOKE, Rect2(canister + Vector2(-16, -20), Vector2(32, 40)), false, Color(1, 1, 1, fade))
 
 func _draw_flight(flight: Dictionary) -> void:
 	var ratio := clampf(float(flight.t) / float(flight.duration), 0.0, 1.0)
@@ -62,8 +62,14 @@ func _draw_flight(flight: Dictionary) -> void:
 		var earlier := maxf(0.0, ratio - float(i) * 0.035)
 		var trail := start.lerp(destination, earlier) + Vector2.UP * sin(PI * earlier) * 42.0
 		draw_circle(trail, 3.5 - float(i) * 0.45, Color(0.90, 0.95, 0.75, 0.30 - float(i) * 0.05))
-	draw_set_transform(point, ratio * TAU * 1.5, Vector2.ONE)
-	draw_texture_rect(GRENADE, Rect2(Vector2(-16, -18), Vector2(32, 37)), false)
+	var is_smoke := String(flight.kind) == "smoke"
+	# End upright so the smoke canister meets the identical landed artwork.
+	var spin := TAU * sin(PI * ratio) if is_smoke else ratio * TAU * 1.5
+	draw_set_transform(point, spin, Vector2.ONE)
+	if is_smoke:
+		draw_texture_rect(SMOKE, Rect2(Vector2(-16, -20), Vector2(32, 40)), false)
+	else:
+		draw_texture_rect(GRENADE, Rect2(Vector2(-16, -18), Vector2(32, 37)), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_blast(blast: Dictionary) -> void:

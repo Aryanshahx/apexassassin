@@ -315,8 +315,13 @@ func _run() -> void:
 	var smoke_pos: Vector2 = lv.player_pos
 	for p in sfx.players: p.stop()
 	await _touch(main_at,true); await _touch_drag(smoke_at); await _touch(smoke_at,false)
-	check(gs.peak_skill_count("smoke") == 2 and lv.peak_smoke.size() == 1 and lv.peak_flights.is_empty(), "same hold deploys smoke immediately without a second aim")
-	check(Vector2(lv.peak_smoke[0].pos).is_equal_approx(smoke_pos) and lv._peak_in_smoke(smoke_pos), "smoke appears at player's position, not at choice button")
+	check(gs.peak_skill_count("smoke") == 2 and lv.peak_smoke.is_empty() and lv.peak_flights.size() == 1, "same hold throws one canister without a second aim")
+	check(String(lv.peak_flights[0].kind) == "smoke" and Vector2(lv.peak_flights[0].to).is_equal_approx(smoke_pos), "smoke flight targets the release-time player position")
+	lv._update_peak_skills(0.3)
+	check(lv.peak_smoke.is_empty() and lv.peak_flights.size() == 1 and not lv._peak_in_smoke(smoke_pos), "canister visibly flies before smoke starts")
+	lv._update_peak_skills(0.26)
+	check(lv.peak_flights.is_empty() and lv.peak_smoke.size() == 1, "canister lands exactly once and creates one cloud")
+	check(Vector2(lv.peak_smoke[0].pos).is_equal_approx(smoke_pos) and lv._peak_in_smoke(smoke_pos), "smoke appears at player's release position, not at choice button")
 	var smoke_played := false
 	for p in sfx.players:
 		if p.stream == sfx.streams.get("peak_smoke"): smoke_played = true
@@ -381,7 +386,9 @@ func _run() -> void:
 
 	# Desktop pointer uses the same press-slide-release path, without emulation duplicates.
 	await _mouse_event(_mouse_button(main_at,true)); await _mouse_event(_mouse_motion(smoke_at)); await _mouse_event(_mouse_button(smoke_at,false))
-	check(gs.peak_skill_count("smoke") == remaining_smoke - 1 and lv.peak_smoke.size() == 1, "mouse hold and slide also uses smoke exactly once")
+	check(gs.peak_skill_count("smoke") == remaining_smoke - 1 and lv.peak_flights.size() == 1 and lv.peak_smoke.is_empty(), "mouse hold and slide throws smoke exactly once")
+	lv._update_peak_skills(0.56)
+	check(lv.peak_flights.is_empty() and lv.peak_smoke.size() == 1, "mouse-thrown canister creates its cloud on landing")
 	gs.load_game()
 	check(gs.peak_skill_count("smoke") == remaining_smoke - 1, "smoke stock persists across reload")
 	await _touch(main_at,true,7); await _touch_drag(smoke_at,7)
