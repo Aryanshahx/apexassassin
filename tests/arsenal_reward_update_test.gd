@@ -64,36 +64,37 @@ func _run() -> void:
 	check(not FileAccess.file_exists(gs.SAVE_PATH) and not FileAccess.file_exists(Choice.SAVE_PATH), "fresh synthetic installation starts without a save")
 	check(gs.is_standard_unlocked("standard") and not gs.is_standard_unlocked("shadow"), "new players start with one free Standard")
 	check(Choice.read_selection() == {"look":"standard", "weapon":"energy_sword"}, "safe new-player selection")
-	check(not Choice.save_selection("shadow", "knife"), "unowned Standard cannot be equipped")
-	check(Choice.save_selection("standard", "knife"), "free character can equip a pictured weapon")
+	check(not Choice.save_selection("shadow", "energy_sword"), "unowned Standard cannot be equipped")
+	check(not Choice.save_selection("standard", "knife"), "unowned non-starter weapon cannot be equipped")
+	check(Choice.save_selection("standard", "energy_sword"), "free character equips the free starter weapon")
 	gs.load_game()
 	check(not gs.is_standard_unlocked("shadow") and not Choice._saved_standard_unlocked("shadow"), "schema-2 selection alone does not unlock every character")
 	var speed: float = gs.player_speed()
 	var damage: int = gs.player_damage()
 	var cooldown: float = gs.attack_cooldown()
 	var health: float = gs.max_health()
-	gs.cash = 199
-	check(not gs.buy_standard("shadow", 200) and gs.cash == 199, "insufficient cash is not spent")
+	gs.cash = 599
+	check(not gs.buy_standard("shadow", 600) and gs.cash == 599, "insufficient cash is not spent")
 	gs.cash = 1000
-	gs.gems = 100
+	gs.gems = 120
 	gs.save_game()
 	var disk_before_failure := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	var obstruction := ProjectSettings.globalize_path(gs.SAVE_PATH + ".tmp")
 	check(DirAccess.make_dir_absolute(obstruction) == OK, "synthetic write-failure fixture is isolated")
 	print("EXPECTING synthetic save errors: purchase rollback")
-	check(not gs.buy_standard("shadow", 200) and gs.cash == 1000 and not gs.is_standard_unlocked("shadow") and FileAccess.get_file_as_string(gs.SAVE_PATH) == disk_before_failure, "failed Standard save rolls back cash and entitlement")
-	check(not gs.buy_superior("crimson_blade", 40) and gs.gems == 100 and not gs.is_superior_unlocked("crimson_blade") and FileAccess.get_file_as_string(gs.SAVE_PATH) == disk_before_failure, "failed Superior save rolls back diamonds and entitlement")
+	check(not gs.buy_standard("shadow", 600) and gs.cash == 1000 and not gs.is_standard_unlocked("shadow") and FileAccess.get_file_as_string(gs.SAVE_PATH) == disk_before_failure, "failed Standard save rolls back cash and entitlement")
+	check(not gs.buy_superior("crimson_blade", 120) and gs.gems == 120 and not gs.is_superior_unlocked("crimson_blade") and FileAccess.get_file_as_string(gs.SAVE_PATH) == disk_before_failure, "failed Superior save rolls back diamonds and entitlement")
 	check(DirAccess.remove_absolute(obstruction) == OK, "synthetic write obstruction removed")
 	check(not gs.buy_standard("shadow", 1) and gs.cash == 1000, "forged Standard price is rejected")
-	check(gs.buy_standard("shadow", 200) and gs.cash == 800, "Standard character is unlocked for the listed cash")
-	check(not gs.buy_standard("shadow", 200) and gs.cash == 800, "owned Standard cannot be charged twice")
-	check(Choice.save_selection("shadow", "combat_knife") and Choice.read_selection().look == "shadow", "purchased Standard can be equipped")
+	check(gs.buy_standard("shadow", 600) and gs.cash == 400, "Standard character is unlocked for the listed cash")
+	check(not gs.buy_standard("shadow", 600) and gs.cash == 400, "owned Standard cannot be charged twice")
+	check(Choice.save_selection("shadow", "energy_sword") and Choice.read_selection().look == "shadow", "purchased Standard can be equipped")
 	gs.standard_unlocks["future_standard"] = true
 	gs.save_game()
 	gs.standard_unlocks = {}
 	gs.cash = 0
 	gs.load_game()
-	check(gs.cash == 800 and gs.is_standard_unlocked("shadow") and gs.is_standard_unlocked("future_standard") and not gs.is_standard_unlocked("speed_10"), "new ownership, unknown entitlements and wallet survive reload")
+	check(gs.cash == 400 and gs.is_standard_unlocked("shadow") and gs.is_standard_unlocked("future_standard") and not gs.is_standard_unlocked("speed_10"), "new ownership, unknown entitlements and wallet survive reload")
 	check(gs.player_speed() == speed and gs.player_damage() == damage and gs.attack_cooldown() == cooldown and gs.max_health() == health, "cosmetic purchases do not change saved combat stats")
 
 	# A genuine pre-update main save had every Standard available for free.
@@ -115,7 +116,7 @@ func _run() -> void:
 	check(FileAccess.get_file_as_string(Choice.SAVE_PATH) == old_selection_bytes, "reading legacy selection never overwrites it")
 	var diamond_before: int = gs.gems
 	check(not gs.buy_superior("frost_tech", 20) and gs.gems == diamond_before, "old and forged Superior price cannot bypass new price")
-	check(gs.buy_superior("frost_tech", 40) and gs.gems == diamond_before - 40, "Superior is harder to unlock and charges once")
+	check(gs.buy_superior("frost_tech", 120) and gs.gems == diamond_before - 120, "Superior is harder to unlock and charges once")
 	gs.load_game()
 	check(gs.is_standard_unlocked("health_40") and gs.is_superior_unlocked("crimson_blade") and gs.is_superior_unlocked("frost_tech"), "migrated access and Superior purchases survive save reload")
 
@@ -201,7 +202,7 @@ func _run() -> void:
 	DirAccess.remove_absolute(Choice.LEGACY_SELECTION_PATH)
 	gs.standard_unlocks = {"standard":true}
 	gs.superior_unlocks = {}
-	gs.cash = 500
+	gs.cash = 1000
 	gs.mission2_claimed = false
 	gs.pending_bonus_level = 0
 	gs.locker_board = {}
@@ -228,10 +229,8 @@ func _run() -> void:
 	check(scroll.scroll_vertical < down_position and gs.cash == before_cash, "downward swipe scrolls back up without buying")
 	var tabs := home.find_child("CharacterCategories",true,false) as Control
 	check(tabs != null and tabs.get_parent() != scroll.get_child(0), "character category tabs remain fixed outside the scrolling cards")
-	home.find_child("CollectionScrollDown",true,false).pressed.emit()
-	check(scroll.scroll_vertical > 0, "down arrow scrolls the list")
-	home.find_child("CollectionScrollUp",true,false).pressed.emit()
-	check(scroll.scroll_vertical == 0, "up arrow scrolls the list back to the top")
+	check(home.find_child("CollectionScrollDown",true,false) == null and home.find_child("CollectionScrollUp",true,false) == null, "no scroll-arrow buttons remain")
+	check(scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, "the hidden scrollbar still supports dragging and the mouse wheel")
 	await create_timer(0.32).timeout
 	home._on_look_pressed("shadow")
 	await process_frame
@@ -241,7 +240,7 @@ func _run() -> void:
 		dialog.emit_signal("confirmed")
 		await process_frame
 		await process_frame
-	check(gs.cash == before_cash - 200 and gs.is_standard_unlocked("shadow") and Choice.read_selection().look == "shadow", "confirmed Standard purchase spends exactly once and equips")
+	check(gs.cash == before_cash - 600 and gs.is_standard_unlocked("shadow") and Choice.read_selection().look == "shadow", "confirmed Standard purchase spends exactly once and equips")
 	home._close_overlay()
 	await process_frame
 	var mission_before: int = gs.cash

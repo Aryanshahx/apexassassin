@@ -47,10 +47,11 @@ func _run() -> void:
 	gs.gems = 987; gs.cash = 654; gs.current_level = 37; gs.unlocked_level = 37
 	gs.keys_collected = 1; gs.mission2_claimed = false; gs.locker_board = {}
 	gs.upgrades = {"speed":2,"health":3,"damage":1}
+	gs.weapon_unlocks["shadow_blade"] = true # Explicit cosmetic fixture.
 	gs.save_game()
 	var ids := ["crimson_blade","frost_tech","gold_knight","yellow_goggles","green_ghillie","blue_swat","purple_reaper","red_samurai","neon_cyber","warrior_monk"]
 	var labels := ["Mummy","Flame Fighter","Hazmat","Blue Brute","Neon Robot","Purple Assassin","Hooded Clown","Jester","Zombie","Golden Fighter"]
-	var costs := [40,40,60,60,80,80,100,100,120,120]
+	var costs := [120,120,180,180,240,240,300,300,360,360]
 	check(Choice.SUPERIOR_LOOKS == ids, "the original ten save-slot IDs retain their original order")
 	for i in range(10):
 		var id: String = ids[i]

@@ -9,10 +9,36 @@ const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_g
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
 # Existing owners retain every look. New players unlock Standard looks with
 # cash; Superior prices are deliberately higher than the previous 20–60.
-const STANDARD_COSTS := {"standard": 0, "shadow": 200, "speed_10": 300, "health_10": 400, "speed_20": 600, "health_20": 800, "speed_30": 1100, "health_30": 1500, "speed_40": 2000, "health_40": 2800}
-const SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
+const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400}
+const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360}
+# A queued old locker must retain the replacement reward promised at creation.
+const LEGACY_SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
 const WEAPONS := ["knife", "combat_knife", "karambit", "energy_sword", "dagger", "cleaver", "mace", "battle_axe", "spear", "trident", "lightning_blade", "flame_sword", "shadow_blade", "plasma_blade", "toxic_blade", "chainsaw", "scythe", "hammer", "magic_staff", "ninja_sword"]
 const DEFAULT_WEAPON := "energy_sword"
+# The existing starter stays free. Each other visual weapon has one published
+# currency and price; all retain the same combat stats as before.
+const WEAPON_PRICES := {
+	"energy_sword": {"currency": "free", "amount": 0},
+	"knife": {"currency": "cash", "amount": 500},
+	"combat_knife": {"currency": "cash", "amount": 800},
+	"karambit": {"currency": "cash", "amount": 1200},
+	"dagger": {"currency": "cash", "amount": 1600},
+	"cleaver": {"currency": "cash", "amount": 2000},
+	"mace": {"currency": "cash", "amount": 2400},
+	"battle_axe": {"currency": "cash", "amount": 3000},
+	"spear": {"currency": "cash", "amount": 3600},
+	"hammer": {"currency": "cash", "amount": 4500},
+	"chainsaw": {"currency": "cash", "amount": 5000},
+	"trident": {"currency": "diamonds", "amount": 30},
+	"lightning_blade": {"currency": "diamonds", "amount": 45},
+	"flame_sword": {"currency": "diamonds", "amount": 50},
+	"shadow_blade": {"currency": "diamonds", "amount": 65},
+	"plasma_blade": {"currency": "diamonds", "amount": 80},
+	"toxic_blade": {"currency": "diamonds", "amount": 85},
+	"scythe": {"currency": "diamonds", "amount": 100},
+	"magic_staff": {"currency": "diamonds", "amount": 125},
+	"ninja_sword": {"currency": "diamonds", "amount": 150},
+}
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
 const LOOK_LABELS := {
@@ -95,6 +121,32 @@ static func _can_equip_look(id: String) -> bool:
 		return _saved_superior_unlocked(id)
 	return LOOKS.has(id) and _saved_standard_unlocked(id)
 
+static func legacy_equipped_weapon() -> String:
+	# No old save kept a complete ownership list: retain only the actual last
+	# selection plus the starter, rather than guessing previously used items.
+	var selected := _read_json(SAVE_PATH)
+	if selected.is_empty(): selected = _read_json(LEGACY_SELECTION_PATH)
+	return resolve_weapon(String(selected.get("weapon", DEFAULT_WEAPON)))
+
+static func _saved_weapon_unlocked(id: String) -> bool:
+	if id == DEFAULT_WEAPON: return true
+	if not WEAPONS.has(id): return false
+	var saved := _read_json("user://apex_save_v3.json")
+	if saved.is_empty(): saved = _read_json("user://apex_save_v2.json")
+	var owned: Variant = saved.get("weapon_unlocks", null)
+	if owned is Dictionary: return bool(owned.get(id, false))
+	return id == legacy_equipped_weapon()
+
+static func _persist_weapon_migration() -> bool:
+	# Persist the old equipped entitlement before replacing the selection file.
+	# If saving fails, leave the original selection and both wallets unchanged.
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		var state := tree.root.get_node_or_null("GameState")
+		if state != null and state.has_method("ensure_weapon_migration_saved"):
+			return bool(state.call("ensure_weapon_migration_saved"))
+	return true
+
 static func read_selection() -> Dictionary:
 	var result := {"look": "standard", "weapon": DEFAULT_WEAPON}
 	if FileAccess.file_exists(SAVE_PATH):
@@ -108,6 +160,8 @@ static func read_selection() -> Dictionary:
 		# older selection or any gameplay/progression data.
 		var old := _read_json(LEGACY_SELECTION_PATH)
 		result.weapon = resolve_weapon(str(old.get("weapon", "")))
+	if not _saved_weapon_unlocked(String(result.weapon)):
+		result.weapon = DEFAULT_WEAPON
 	return result
 
 static func portrait(look: String) -> Texture2D:
@@ -120,6 +174,8 @@ static func save_selection(look: String, weapon: String) -> bool:
 	if not _can_equip_look(look) or (not WEAPONS.has(weapon) and not LEGACY_WEAPON_MAP.has(weapon)):
 		return false
 	weapon = resolve_weapon(weapon)
+	if not _saved_weapon_unlocked(weapon) or not _persist_weapon_migration():
+		return false
 	# Atomic write to our own file: an interrupted selection never overwrites
 	# legacy saves, progression, or the previously valid selection.
 	var preserve_legacy_access := _legacy_selection_exists()

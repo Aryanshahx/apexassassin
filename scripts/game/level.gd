@@ -67,6 +67,7 @@ const ActorRigScript := preload("res://scripts/game/six_enemy_rig.gd")
 # Ten selectable characters. Guards keep their approved gun rig.
 const FiveLookPlayerRig := preload("res://scripts/game/ten_character_player.gd")
 const FiveLookSelection := preload("res://scripts/game/ten_character_selection.gd")
+const FOOTSTEP_FILE := "res://assets/audio/footsteps.mp3"
 const WorldBackplate := preload("res://scripts/game/world_backplate.gd")
 const BloodDecals := preload("res://scripts/game/blood_decals.gd")
 const GrassCanopy := preload("res://scripts/game/grass_canopy.gd")
@@ -243,6 +244,9 @@ var peak_help_time := 0.0
 var peak_flights: Array[Dictionary] = []
 var peak_smoke: Array[Dictionary] = []
 var peak_explosions: Array[Dictionary] = []
+var footsteps_player: AudioStreamPlayer
+var _footsteps_focused := true
+var _footsteps_suspended := false
 
 func _load_depot() -> void:
 	var shared := GameState.depot_textures()
@@ -291,6 +295,7 @@ func _ready() -> void:
 	_build_guards()
 	_place_level_key()
 	_build_player()
+	_setup_footsteps()
 	# Above both actor rigs and cover, but below health/alert labels and HUD.
 	map_grass = GrassCanopy.new()
 	map_grass.setup(self)
@@ -949,6 +954,7 @@ func _show_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(locker_ui) or hud == null:
 		return
 	_clear_peak_gesture()
+	_set_footsteps_active(false)
 	dragging = false
 	player_path.clear()
 	locker_ui = LockerRewards.new()
@@ -1366,11 +1372,37 @@ func _refresh_wallet() -> void:
 	if key_guide:
 		key_guide.visible = key_on_floor
 
+func _setup_footsteps() -> void:
+	# A dedicated voice cannot interrupt pooled combat or interface effects.
+	if not ResourceLoader.exists(FOOTSTEP_FILE):
+		push_warning("Footstep recording is missing: " + FOOTSTEP_FILE)
+		return
+	var recording := load(FOOTSTEP_FILE) as AudioStreamMP3
+	if recording == null or recording.get_length() <= 0.0:
+		push_warning("Footstep recording is not a playable MP3")
+		return
+	recording.loop = true
+	footsteps_player = AudioStreamPlayer.new()
+	footsteps_player.name = "MovementFootsteps"
+	footsteps_player.stream = recording
+	footsteps_player.volume_db = -12.0
+	add_child(footsteps_player)
+
+func _set_footsteps_active(moved: bool) -> void:
+	if not is_instance_valid(footsteps_player): return
+	var audible := moved and not finished and overlay == null and locker_ui == null and _footsteps_focused and not _footsteps_suspended and GameState.sound_enabled and Sfx.enabled and not get_tree().paused
+	if audible and not footsteps_player.playing:
+		footsteps_player.play()
+	elif not audible and footsteps_player.playing:
+		footsteps_player.stop()
+
 func _physics_process(delta: float) -> void:
 	if finished or overlay != null or locker_ui != null:
+		_set_footsteps_active(false)
 		return
 	# Micro hit-stop makes each takedown feel weighty.
 	if hit_stop > 0.0:
+		_set_footsteps_active(false)
 		hit_stop -= delta
 		_update_effects(delta)
 		_update_camera(delta)
@@ -1383,6 +1415,7 @@ func _physics_process(delta: float) -> void:
 	invuln = maxf(0, invuln - delta)
 	_update_player_status(delta)
 	if finished:
+		_set_footsteps_active(false)
 		return
 	attack_cd = maxf(0, attack_cd - delta)
 	repath = maxf(0, repath - delta)
@@ -1464,6 +1497,7 @@ func _move_player(delta: float) -> void:
 	if player_health_anchor:
 		player_health_anchor.position = player_pos + Vector2(-HEALTH_BAR_SIZE.x * 0.5, -76)
 	player_rig.set_moving(moved)
+	_set_footsteps_active(moved)
 	if invuln > 0 and int(invuln * 12) % 2 == 0:
 		player_rig.modulate = Color(1, 0.5, 0.5)
 	else:
@@ -3294,6 +3328,7 @@ func _draw_light_fan(points: PackedVector2Array, color: Color) -> void:
 func _win() -> void:
 	if finished:
 		return
+	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true
 	var level_no := GameState.current_level
@@ -3358,6 +3393,7 @@ func _retry_completion_save() -> void:
 
 func _lose() -> void:
 	if finished: return
+	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true
 	Sfx.play("lose")
@@ -3375,6 +3411,7 @@ func _show_loss_result() -> void:
 func _pause() -> void:
 	if overlay != null or finished:
 		return
+	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	_end_panel("PAUSED", Color("ffc93c"), "", [
 		["Resume", func(): overlay.queue_free(); overlay = null; end_center = null],
@@ -3478,3 +3515,15 @@ func _animate_win_cash(target_overlay: Control, source: Control, amount: int) ->
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_pause()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_footsteps_focused = false
+		_set_footsteps_active(false)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_footsteps_focused = true
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_footsteps_suspended = true
+		_set_footsteps_active(false)
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_footsteps_suspended = false
+	elif what == NOTIFICATION_PAUSED:
+		_set_footsteps_active(false)

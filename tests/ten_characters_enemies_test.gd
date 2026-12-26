@@ -140,6 +140,7 @@ func _run() -> void:
 		player.queue_free()
 	# Real home and each character selection card continuously use the equipped rig.
 	gs.standard_unlocks["speed_30"] = true # Explicit synthetic ownership fixture.
+	gs.weapon_unlocks["hammer"] = true
 	gs.save_game()
 	check(Choice.save_selection("speed_30", "thor"), "saved synthetic character selection")
 	var home: Control = load("res://scenes/home/home.tscn").instantiate()

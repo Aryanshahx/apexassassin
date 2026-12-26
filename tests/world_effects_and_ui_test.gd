@@ -106,8 +106,11 @@ func _run() -> void:
 	check(scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page, "all ten characters exceed the scroll viewport")
 	var previous := Choice.read_selection()
 	var touch_point: Vector2 = root.get_stretch_transform() * portrait.get_global_rect().get_center()
+	var portrait_maximum := maxi(0, roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page))
 	await _swipe(touch_point, Vector2(0, -110))
-	check(scroll.scroll_vertical > 100, "finger drag on portrait scrolls the actual character screen")
+	# The redesigned cards may leave less than 100 pixels of scroll range.
+	# Still require a genuine swipe on the portrait to move through that range.
+	check(portrait_maximum > 0 and scroll.scroll_vertical >= maxi(1, mini(100, portrait_maximum - 3)), "finger drag on portrait scrolls the actual character screen")
 	check(Choice.read_selection() == previous, "swiping a portrait does not select it")
 	home._on_look_pressed("health_40")
 	check(Choice.read_selection() == previous, "release of a drag cannot equip a different character")

@@ -57,6 +57,9 @@ func _run() -> void:
 	for id in ["standard", "shadow"]:
 		check(is_equal_approx(Choice.health_multiplier(id), 1.0) and is_equal_approx(Choice.speed_multiplier(id), 1.0), id + " gets no invented bonus")
 		check(Choice.bonus_label(id) == "NO BONUS", id + " states no new bonus")
+	# Unlock the test axe explicitly; migration only preserves the old hammer.
+	gs.weapon_unlocks["battle_axe"] = true
+	check(gs.save_game(), "synthetic axe entitlement is persisted")
 	check(Choice.save_selection("health_40", "leviathan"), "selection writes its own file")
 	check(Choice.read_selection().look == "health_40" and Choice.read_selection().weapon == "battle_axe", "selection and weapon round-trip independently")
 	check(_read(Choice.LEGACY_SELECTION_PATH) == sentinel, "new selection never overwrites old selection")

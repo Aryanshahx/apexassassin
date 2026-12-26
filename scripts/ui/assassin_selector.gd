@@ -173,7 +173,9 @@ func _build() -> void:
 	scroll = ScrollContainer.new()
 	scroll.name = "AssassinScroll"
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	# The retired selector can still be opened by older callers; keep swiping
+	# available without showing scrollbar arrow buttons.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	scroll.follow_focus = true
 	stage.add_child(scroll)
 	roster = HBoxContainer.new()

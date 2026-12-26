@@ -43,6 +43,8 @@ func _run() -> void:
 	gs.unlocked_assassins = {"ronin":true,"v72_elite":true,"vault_phantom":true,"legacy_custom":true}
 	gs.superior_unlocks = {"blue_swat":true,"warrior_monk":true}
 	gs.keys_collected = 2; gs.key_levels_claimed = {}; gs.locker_board = {}
+	gs.weapon_unlocks["hammer"] = true
+	check(gs.save_game(), "synthetic existing weapon entitlement is saved")
 	check(Choice.save_selection("standard","thor"), "synthetic existing active character and weapon are set")
 	check(gs.save_game(), "synthetic pre-existing progress is saved")
 	var eligible_key := 0
@@ -121,14 +123,14 @@ func _run() -> void:
 	# Buying the preselected target while the board is queued pays a full-price
 	# diamond replacement at its original slot, never a duplicate or lost prize.
 	gs.superior_unlocks.erase("green_ghillie")
-	gs.gems = 100
+	gs.gems = 300
 	gs.locker_board = {"reward_version":2,"character_id":"green_ghillie","character_slot":4,"amounts":[5,6,7,8,9,10,11,12,13],"opened":[],"eligible":true}
 	gs.save_game()
-	check(gs.buy_superior("green_ghillie",80) and gs.gems == 20, "preselected target can be bought while a board waits")
+	check(gs.buy_superior("green_ghillie",240) and gs.gems == 60, "preselected target can be bought while a board waits")
 	ui = Locker.new(); root.add_child(ui); await process_frame
 	check(ui.feature_note.text.contains("Already owned"), "duplicate handling is disclosed before the choice")
 	var replacement: Dictionary = gs.open_locker(4)
-	check(str(replacement.kind) == "diamonds" and int(replacement.amount) == 80 and str(replacement.replacement_for) == "green_ghillie" and gs.gems == 100, "already-owned target becomes its full diamond price")
+	check(str(replacement.kind) == "diamonds" and int(replacement.amount) == 80 and str(replacement.replacement_for) == "green_ghillie" and gs.gems == 140, "old queued board retains its original diamond replacement value")
 	gs.load_game(); ui._refresh()
 	check(str(gs.locker_board.opened[0].replacement_for) == "green_ghillie" and ui.buttons[4].get_node("RevealedPrize/Artwork").texture.resource_path == "res://assets/ui/gem.png", "duplicate compensation and its diamond artwork survive reload")
 	ui.queue_free(); await process_frame

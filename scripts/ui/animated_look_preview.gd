@@ -6,6 +6,10 @@ const PlayerRig := preload("res://scripts/game/ten_character_player.gd")
 var rig
 var appearance := "standard"
 var weapon := "energy_sword"
+# Collection cards can use more of their illustrated window without changing
+# the home-stage scale or any gameplay rig.
+var display_zoom := 1.0
+var display_offset := Vector2.ZERO
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -42,5 +46,5 @@ func _layout_actor() -> void:
 	var dim := maxf(1.0, minf(size.x, size.y))
 	# The equipped weapon extends in front of the fist. Fit the complete rig,
 	# not just the torso, so the equipped illustrated weapon stays in the card.
-	rig.position = size * 0.5 + Vector2(0, dim * 0.17)
-	rig.scale = Vector2.ONE * (dim / 60.0)
+	rig.position = size * 0.5 + Vector2(0, dim * 0.17) + display_offset
+	rig.scale = Vector2.ONE * (dim / 60.0) * display_zoom

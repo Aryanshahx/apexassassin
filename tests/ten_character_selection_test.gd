@@ -40,6 +40,11 @@ func run_checks() -> void:
 		"upgrades": {"speed": 2, "health": 1, "damage": 1},
 		"best_stars": {"12": 3}, "keys_collected": 1, "key_levels_claimed": {"3": true}
 	}
+	# This visual/combat matrix deliberately uses a synthetic all-owned account;
+	# the separate economy test verifies that new players do not get free access.
+	var synthetic_weapons := {}
+	for weapon in Choice.WEAPONS: synthetic_weapons[weapon] = true
+	fixture["weapon_unlocks"] = synthetic_weapons
 	var save := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
 	check(save != null, "created synthetic save in isolated user directory")
 	if save == null:

@@ -98,6 +98,10 @@ var mission_claims := {}
 var superior_unlocks := {}
 # Additive ownership for the current Standard-look roster.
 var standard_unlocks := {"standard": true}
+# The current 20-weapon selection is separate from the legacy combat knives.
+# Store new ownership additively; never alter old combat stats or loadouts.
+var weapon_unlocks := {"energy_sword": true}
+var _weapon_migration_pending := false
 var pending_bonus_level := 0
 var completed_bonus_levels := {}
 var active_bonus_level := 0
@@ -185,6 +189,23 @@ func _load_standard_unlocks(saved: Dictionary) -> void:
 	if not saved.is_empty() or catalogue._legacy_selection_exists():
 		for id in catalogue.LOOKS: standard_unlocks[String(id)] = true
 
+func _load_weapon_unlocks(saved: Dictionary) -> void:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	weapon_unlocks = {catalogue.DEFAULT_WEAPON: true}
+	var owned: Variant = saved.get("weapon_unlocks", null)
+	if owned is Dictionary:
+		for id in owned:
+			if bool(owned[id]): weapon_unlocks[String(id)] = true
+		_weapon_migration_pending = false
+		return
+	# Old saves granted all weapons for free. The user requested that only the
+	# starter and last-equipped weapon carry over to the new purchase system.
+	weapon_unlocks[catalogue.legacy_equipped_weapon()] = true
+	_weapon_migration_pending = not saved.is_empty() or FileAccess.file_exists(catalogue.SAVE_PATH) or FileAccess.file_exists(catalogue.LEGACY_SELECTION_PATH)
+
+func ensure_weapon_migration_saved() -> bool:
+	return not _weapon_migration_pending or save_game()
+
 func load_game() -> void:
 	# Missing fields in existing saves receive the same initial three of each.
 	peak_stock = {"grenade": 3, "smoke": 3}
@@ -196,6 +217,7 @@ func load_game() -> void:
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
 	_load_standard_unlocks(p)
+	_load_weapon_unlocks(p)
 	if p.is_empty():
 		return
 	gems = maxi(0, int(p.get("gems", 0)))
@@ -305,6 +327,7 @@ func save_game() -> bool:
 		"best_stars": best_stars, "last_wheel_day": last_wheel_day, "last_wheel_result": last_wheel_result,
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
+		"weapon_unlocks": weapon_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
 		"peak_stock": peak_stock, "key_reserve": key_reserve,
 		"key_ad_day": key_ad_day, "key_ad_views": key_ad_views,
@@ -324,6 +347,7 @@ func save_game() -> bool:
 	if DirAccess.rename_absolute(tmp, SAVE_PATH) != OK:
 		push_error("Could not commit save file")
 		return false
+	_weapon_migration_pending = false
 	return true
 
 func mission_progress(stat: String) -> int:
@@ -342,6 +366,27 @@ func mission_progress(stat: String) -> int:
 				if int(stars) >= 3: count += 1
 			return count
 	return 0
+
+func is_weapon_unlocked(id: String) -> bool:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if not catalogue.WEAPONS.has(id) and not catalogue.LEGACY_WEAPON_MAP.has(id): return false
+	return bool(weapon_unlocks.get(catalogue.resolve_weapon(id), false))
+
+func buy_weapon(id: String, currency: String, amount: int) -> bool:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if not catalogue.WEAPONS.has(id) or not catalogue.WEAPON_PRICES.has(id) or is_weapon_unlocked(id): return false
+	var price: Dictionary = catalogue.WEAPON_PRICES[id]
+	if currency not in ["cash", "diamonds"] or currency != String(price.currency) or amount != int(price.amount) or amount <= 0: return false
+	if (cash if currency == "cash" else gems) < amount: return false
+	if currency == "cash": cash -= amount
+	else: gems -= amount
+	weapon_unlocks[id] = true
+	if not save_game():
+		weapon_unlocks.erase(id)
+		if currency == "cash": cash += amount
+		else: gems += amount
+		return false
+	return true
 
 func is_standard_unlocked(id: String) -> bool:
 	return bool(standard_unlocks.get(id, false))
@@ -753,8 +798,10 @@ func _make_locker_board(seed_value: int = -1) -> void:
 		if not is_superior_unlocked(id): locked.append(String(id))
 	var target := locked[roll.randi_range(0, locked.size() - 1)] if not locked.is_empty() else ""
 	var slot := roll.randi_range(0, 8) if not target.is_empty() else -1
-	# Existing boards lack reward_version and always retain their Elite rules.
+	# Save the replacement value with new boards so later price changes cannot
+	# silently change a queued reward. Older boards use their original values.
 	locker_board = {"reward_version": 2, "character_id": target, "character_slot": slot,
+		"replacement_value": int(catalogue.SUPERIOR_COSTS.get(target, 0)),
 		"amounts": amounts, "opened": [], "eligible": false}
 
 func _validated_locker_board(value: Variant) -> Dictionary:
@@ -791,6 +838,8 @@ func _validated_locker_board(value: Variant) -> Dictionary:
 	if newer:
 		board["reward_version"] = 2
 		board["character_id"] = target
+		if value.has("replacement_value"):
+			board["replacement_value"] = clampi(int(value.replacement_value), 0, 1000000)
 	return board
 
 func locker_pending() -> bool:
@@ -822,9 +871,11 @@ func open_locker(index: int) -> Dictionary:
 					prize = {"index": index, "kind": "character", "amount": 1, "character_id": target}
 				else:
 					# A player can buy the preselected character while the board is
-					# queued. Never duplicate it or silently discard the reward: pay
-					# at least its full published price in diamonds instead.
-					prize = {"index": index, "kind": "diamonds", "amount": maxi(int(prize.amount), int(catalogue.SUPERIOR_COSTS[target])), "replacement_for": target}
+					# queued. Use its saved value, or the original pre-price-change
+					# value for an old board, without rerolling an earned reward.
+					var fallback: int = int(catalogue.LEGACY_SUPERIOR_COSTS.get(target, 0))
+					var replacement: int = int(locker_board.get("replacement_value", fallback))
+					prize = {"index": index, "kind": "diamonds", "amount": maxi(int(prize.amount), replacement), "replacement_for": target}
 		elif not is_unlocked(VAULT_CHARACTER):
 			# Unfinished pre-update boards must still award their original Elite.
 			unlocked_assassins[VAULT_CHARACTER] = true

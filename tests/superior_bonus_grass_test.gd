@@ -20,7 +20,7 @@ func _run() -> void:
 		quit(1); return
 	var gs = root.get_node("GameState")
 	var sfx = root.get_node("Sfx")
-	var old := {"schema": 4, "cash": 500, "gems": 1000, "current_level": 10, "unlocked_level": 10,
+	var old := {"schema": 4, "cash": 500, "gems": 3000, "current_level": 10, "unlocked_level": 10,
 		"total_kills": 133, "flawless_count": 3, "mission1_claimed": true, "mission2_claimed": false,
 		"mission3_claimed": true, "mission_claims": {"kills_100": true, "levels_25": true, "future": true},
 		"selected_assassin": "ronin", "unlocked_assassins": {"ronin": true},
@@ -30,7 +30,7 @@ func _run() -> void:
 	var file := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
 	file.store_string(JSON.stringify(old)); file.close()
 	gs.load_game()
-	check(gs.cash == 500 and gs.gems == 1000 and gs.keys_collected == 1 and gs.mission1_claimed, "old progress and money load")
+	check(gs.cash == 500 and gs.gems == 3000 and gs.keys_collected == 1 and gs.mission1_claimed, "old progress and money load")
 	check(bool(gs.mission_claims.get("kills_100")) and bool(gs.mission_claims.get("levels_25")) and bool(gs.mission_claims.get("future")), "removed and unknown mission claim records are preserved")
 	check(gs.MISSION_MILESTONES.size() == 2 and gs.MISSION_MILESTONES[0].id == "levels_10" and gs.MISSION_MILESTONES[1].id == "stars_10", "only the two requested extra milestones remain")
 	check(Choice.LOOKS.size() == 10 and Choice.SUPERIOR_LOOKS.size() == 10, "original ten and ten Superior characters are separate")
@@ -40,7 +40,7 @@ func _run() -> void:
 		["neon_cyber",1.30,1.0], ["warrior_monk",1.0,1.30],
 	]
 	check(not Choice.save_selection("crimson_blade", "aurora"), "a locked Superior cannot be equipped")
-	check(not gs.buy_superior("crimson_blade", 0) and gs.gems == 1000, "forged cost cannot buy a character")
+	check(not gs.buy_superior("crimson_blade", 0) and gs.gems == 3000, "forged cost cannot buy a character")
 	root.size = Vector2i(360,640)
 	var home = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home); current_scene = home
@@ -53,12 +53,12 @@ func _run() -> void:
 	home._on_look_pressed("crimson_blade")
 	await process_frame
 	var confirm = home.find_child("SuperiorPurchaseConfirmation", true, false)
-	check(confirm != null and gs.gems == 1000 and not gs.is_superior_unlocked("crimson_blade"), "purchase requires confirmation before spending")
+	check(confirm != null and gs.gems == 3000 and not gs.is_superior_unlocked("crimson_blade"), "purchase requires confirmation before spending")
 	if confirm:
 		confirm.emit_signal("confirmed")
 		await process_frame; await process_frame
-	check(gs.gems == 960 and gs.is_superior_unlocked("crimson_blade") and Choice.read_selection().look == "crimson_blade", "confirmed purchase spends exactly 40 and equips")
-	check(not gs.buy_superior("crimson_blade", 40) and gs.gems == 960, "an owned character cannot be charged twice")
+	check(gs.gems == 2880 and gs.is_superior_unlocked("crimson_blade") and Choice.read_selection().look == "crimson_blade", "confirmed purchase spends exactly 120 and equips")
+	check(not gs.buy_superior("crimson_blade", 120) and gs.gems == 2880, "an owned character cannot be charged twice")
 	for row in expected:
 		var id := String(row[0])
 		check(is_equal_approx(Choice.speed_multiplier(id), float(row[1])) and is_equal_approx(Choice.health_multiplier(id), float(row[2])), id + " has the precise pictured bonus")

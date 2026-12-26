@@ -15,9 +15,10 @@ const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
 const PEAK_GRENADE := preload("res://assets/ui/peak_grenade.svg")
 const PEAK_SMOKE := preload("res://assets/ui/peak_smoke.svg")
-const SHOP_KEY_ART := preload("res://assets/ui/shop/shop_reference_key.png")
-const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_reference_cash.png")
-const SHOP_DIAMOND_ART := preload("res://assets/ui/shop/shop_reference_diamond.png")
+const SHOP_KEY_ART := preload("res://assets/ui/shop/shop_foreground_key.png")
+const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_foreground_cash.png")
+const SHOP_DIAMOND_ART := preload("res://assets/ui/shop/shop_foreground_diamond.png")
+const SHOP_LIGHTS := preload("res://scripts/ui/rotating_shop_lights.gdshader")
 const SHOP_PLAY := preload("res://assets/ui/shop/shop_play.svg")
 
 var canvas: Control
@@ -426,7 +427,7 @@ func _build_missions() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mission_panel.add_child(title)
 	var hint := _font(20, 2)
-	hint.text = "SWIPE FOR MORE ↓"
+	hint.text = "SWIPE FOR MORE"
 	hint.position = Vector2(350, 17)
 	hint.size = Vector2(270, 32)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -662,7 +663,7 @@ func _refresh_card() -> void:
 		selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.read_selection().look]).to_upper()
 
 # ---------------- Full-screen collection screens ----------------
-func _screen_base(title: String, reference_palette := false, hide_scrollbar := false) -> VBoxContainer:
+func _screen_base(title: String, reference_palette := false, _hide_scrollbar := false) -> VBoxContainer:
 	_close_overlay()
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -679,7 +680,7 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	_layout_overlay(safe)
 	overlay.add_child(margin)
 	var panel := PanelContainer.new()
-	var panel_colour := Color("74169d") if reference_palette else Color("1b2f8a")
+	var panel_colour := Color("082d80") if reference_palette else Color("1b2f8a")
 	panel.add_theme_stylebox_override("panel", _box(panel_colour, Color("0d1440"), 22, 4))
 	margin.add_child(panel)
 	var m := MarginContainer.new()
@@ -693,23 +694,22 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	m.add_child(box)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var t := _font(38, 5)
+	var t := _font(35 if reference_palette else 38, 5)
 	t.text = title
 	t.add_theme_color_override("font_color", Color.WHITE)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(t)
-	# Large fixed controls complement swipes and make both directions obvious.
-	# They stay outside the scrolling content and never equip a character.
-	for spec in [["↑", -270], ["↓", 270]]:
-		var arrow := Button.new()
-		arrow.name = "CollectionScrollUp" if int(spec[1]) < 0 else "CollectionScrollDown"
-		arrow.text = String(spec[0])
-		arrow.custom_minimum_size = Vector2(54, 64)
-		arrow.focus_mode = Control.FOCUS_NONE
-		arrow.add_theme_font_size_override("font_size", 28)
-		var distance := int(spec[1])
-		arrow.pressed.connect(func(): _scroll_collection_by(distance))
-		head.add_child(arrow)
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if reference_palette:
+		var title_panel := PanelContainer.new()
+		title_panel.name = "GlossySelectionTitle"
+		title_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_panel.custom_minimum_size = Vector2(0, 64)
+		title_panel.add_theme_stylebox_override("panel", _raised_box(Color("0869d8"), Color("5dcaff"), 17, 4))
+		head.add_child(title_panel)
+		title_panel.add_child(t)
+	else:
+		head.add_child(t)
+	# Swiping and mouse-wheel scrolling remain available without arrow buttons.
 	var close := Button.new()
 	close.text = "X"
 	close.custom_minimum_size = Vector2(64, 64)
@@ -721,7 +721,8 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 	scroll.name = "CollectionScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if hide_scrollbar else ScrollContainer.SCROLL_MODE_AUTO
+	# Hide scrollbar arrow controls as well; drag and mouse-wheel input still work.
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	scroll.follow_focus = false
 	scroll.scroll_deadzone = 8
 	box.add_child(scroll)
@@ -734,7 +735,7 @@ func _screen_base(title: String, reference_palette := false, hide_scrollbar := f
 
 func _open_assassins(category: String = "standard") -> void:
 	character_category = category if category in ["standard", "superior"] else "standard"
-	var box := _screen_base("Choose Character", character_category == "superior", true)
+	var box := _screen_base("Choose Character", true, true)
 	var tabs := HBoxContainer.new()
 	tabs.name = "CharacterCategories"
 	tabs.add_theme_constant_override("separation", 12)
@@ -746,12 +747,15 @@ func _open_assassins(category: String = "standard") -> void:
 		var category_id := String(item[0])
 		var tab := Button.new()
 		tab.name = "SuperiorCategoryButton" if category_id == "superior" else "StandardCategoryButton"
-		tab.text = String(item[1])
-		tab.custom_minimum_size = Vector2(0, 58)
+		tab.text = ("★  " if category_id == "standard" else "◆  ") + String(item[1])
+		tab.custom_minimum_size = Vector2(0, 64)
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.add_theme_font_size_override("font_size", 24)
-		if category_id == character_category: tab.add_theme_color_override("font_color", Color("251b16"))
-		tab.add_theme_stylebox_override("normal", _box(Color("f1ab32") if category_id == character_category else Color("43516b"), Color("181c2c"), 12, 3))
+		tab.add_theme_font_override("font", FONT)
+		tab.add_theme_font_size_override("font_size", 23)
+		tab.add_theme_color_override("font_color", Color.WHITE)
+		tab.add_theme_color_override("font_outline_color", Color("11182b"))
+		tab.add_theme_constant_override("outline_size", 4)
+		tab.add_theme_stylebox_override("normal", _raised_box(Color("ffb508") if category_id == character_category else Color("252c70"), Color("f7ca5f") if category_id == character_category else Color("5960b4"), 15, 4))
 		tab.pressed.connect(func(): _open_assassins(category_id))
 		tabs.add_child(tab)
 	var caption := _font(21, 2)
@@ -771,64 +775,90 @@ func _open_assassins(category: String = "standard") -> void:
 	for id in roster:
 		grid.add_child(_new_look_card(id, chosen == id))
 
+func _selection_action(button: Button, selected: bool) -> void:
+	var bold := FontVariation.new()
+	bold.base_font = FONT
+	bold.variation_embolden = 1.2
+	button.add_theme_font_override("font", bold)
+	button.add_theme_font_size_override("font_size", 20)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color.WHITE)
+	button.add_theme_color_override("font_outline_color", Color("17202f"))
+	button.add_theme_constant_override("outline_size", 3)
+	button.add_theme_stylebox_override("normal", _raised_box(Color("ffb90a"), Color("a45c04"), 12, 3))
+	button.add_theme_stylebox_override("pressed", _box(Color("df8005"), Color("763803"), 12, 3))
+	button.add_theme_stylebox_override("disabled", _raised_box(Color("05a744") if selected else Color("67768e"), Color("85ff8f") if selected else Color("43516d"), 12, 3))
+
 func _new_look_card(id: String, selected: bool) -> Control:
-	var wrap := VBoxContainer.new()
-	wrap.name = "LookCard_" + id
-	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card := Panel.new()
+	card.name = "LookCard_" + id
+	card.custom_minimum_size = Vector2(0, 202)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.clip_contents = true
 	var superior := FiveLooks.SUPERIOR_LOOKS.has(id)
 	var locked := (not GameState.is_superior_unlocked(id)) if superior else (not GameState.is_standard_unlocked(id))
+	card.add_theme_stylebox_override("panel", _raised_box(Color("075cbe") if selected else Color("344868"), Color("7cff4e") if selected else Color("80a7e8"), 19, 5))
 	var picture := Button.new()
 	picture.name = "PortraitButton"
-	picture.custom_minimum_size = Vector2(0, 200)
-	picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picture.add_theme_stylebox_override("normal", _box(Color("205669") if selected else Color("38475a"), Color("83ff92") if selected else Color("a0b2c1"), 16, 4))
+	picture.anchor_right = 0.44; picture.anchor_bottom = 1.0
+	picture.offset_left = 6; picture.offset_top = 9; picture.offset_right = -2; picture.offset_bottom = -8
+	picture.focus_mode = Control.FOCUS_ALL
+	picture.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	picture.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	picture.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 	picture.pressed.connect(func(): _on_look_pressed(id))
+	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
+	icon.display_zoom = 1.30
+	icon.display_offset = Vector2(0, 14)
 	icon.configure(id, FiveLooks.read_selection().weapon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 8; icon.offset_right = -8; icon.offset_top = 6; icon.offset_bottom = -6
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if locked: icon.modulate = Color(0.65, 0.65, 0.7, 1.0)
+	if locked: icon.modulate = Color(0.83, 0.83, 0.88, 1.0)
 	picture.add_child(icon)
+	var title := _font(22, 3)
+	title.name = "CharacterName"
+	title.text = String(FiveLooks.LOOK_NAMES[id])
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.clip_text = true
+	title.anchor_left = 0.44; title.anchor_right = 1.0
+	title.offset_left = 2; title.offset_right = -7; title.offset_top = 28; title.offset_bottom = 82
+	card.add_child(title)
+	var bonus := _font(19, 3)
+	bonus.name = "CharacterBonus"
+	bonus.text = FiveLooks.bonus_label(id)
+	bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bonus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bonus.clip_text = true
+	bonus.add_theme_color_override("font_color", Color("7fff83"))
+	bonus.anchor_left = 0.44; bonus.anchor_right = 1.0
+	bonus.offset_right = -7; bonus.offset_top = 79; bonus.offset_bottom = 112
+	card.add_child(bonus)
+	var button := Button.new()
+	button.name = "EquipLook"
+	button.text = "✓ Equipped" if selected else (("%d DIAMONDS" % int(FiveLooks.SUPERIOR_COSTS[id]) if superior else "%d CASH" % int(FiveLooks.STANDARD_COSTS[id])) if locked else "Equip")
+	button.disabled = selected
+	button.anchor_left = 0.44; button.anchor_right = 1.0
+	button.anchor_top = 1.0; button.anchor_bottom = 1.0
+	button.offset_left = 3; button.offset_right = -10; button.offset_top = -68; button.offset_bottom = -10
+	_selection_action(button, selected)
+	button.pressed.connect(func(): _on_look_pressed(id))
+	card.add_child(button)
 	if locked:
 		var lock := TextureRect.new()
 		lock.name = "SuperiorLock" if superior else "StandardLock"
 		lock.texture = preload("res://assets/ui/lock.png")
 		lock.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		lock.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		lock.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		lock.position = Vector2(-46, 10)
-		lock.size = Vector2(36, 36)
+		lock.anchor_left = 1.0; lock.anchor_right = 1.0
+		lock.offset_left = -43; lock.offset_right = -8; lock.offset_top = 7; lock.offset_bottom = 42
 		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		picture.add_child(lock)
-	wrap.add_child(picture)
-	var name_label := _font(22, 2)
-	name_label.text = String(FiveLooks.LOOK_NAMES[id])
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(0, 34)
-	wrap.add_child(name_label)
-	var bonus := _font(20, 2)
-	bonus.name = "CharacterBonus"
-	bonus.text = FiveLooks.bonus_label(id)
-	bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bonus.add_theme_color_override("font_color", Color("a7ff84"))
-	bonus.custom_minimum_size = Vector2(0, 30)
-	wrap.add_child(bonus)
-	var button := Button.new()
-	button.name = "EquipLook"
-	button.text = "Equipped" if selected else (("Unlock %d diamonds" % int(FiveLooks.SUPERIOR_COSTS[id]) if superior else "Unlock %d cash" % int(FiveLooks.STANDARD_COSTS[id])) if locked else "Equip")
-	button.add_theme_color_override("font_color", Color("251b16"))
-	button.add_theme_color_override("font_hover_color", Color("251b16"))
-	button.disabled = selected
-	button.custom_minimum_size = Vector2(0, 48)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 20)
-	button.add_theme_stylebox_override("normal", _box(Color("ffc93c"), Color("6b4a00"), 12, 3))
-	button.pressed.connect(func(): _on_look_pressed(id))
-	wrap.add_child(button)
-	return wrap
+		card.add_child(lock)
+	return card
 
 func _on_look_pressed(id: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
@@ -840,6 +870,18 @@ func _on_look_pressed(id: String) -> void:
 		_confirm_standard(id)
 		return
 	_equip_look(id)
+
+func _purchase_notice(node_name: String, title: String, message: String) -> void:
+	# Explicit purchase errors are not transient toasts: the player can read
+	# the reason and dismiss it without losing their place in the catalogue.
+	var info := AcceptDialog.new()
+	info.name = node_name
+	info.title = title
+	info.dialog_text = message
+	add_child(info)
+	info.confirmed.connect(info.queue_free)
+	info.canceled.connect(info.queue_free)
+	info.popup_centered(Vector2i(460, 220))
 
 func _confirm_standard(id: String) -> void:
 	var price := int(FiveLooks.STANDARD_COSTS[id])
@@ -859,18 +901,19 @@ func _confirm_standard(id: String) -> void:
 	dialog.ok_button_text = "Unlock"
 	add_child(dialog)
 	dialog.confirmed.connect(func():
+		dialog.hide()
+		dialog.queue_free()
 		if GameState.buy_standard(id, price):
 			_equip_look(id)
 		else:
-			_toast("Could not unlock character. Cash unchanged.")
-		dialog.queue_free())
+			_purchase_notice("CharacterPurchaseSaveError", "Could not unlock character", "The purchase was not saved. Your cash is unchanged."))
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(460, 220))
 
 func _confirm_superior(id: String) -> void:
 	var price := int(FiveLooks.SUPERIOR_COSTS[id])
 	if GameState.gems < price:
-		_toast("Need %d diamonds to unlock %s" % [price, FiveLooks.LOOK_NAMES[id]])
+		_purchase_notice("SuperiorInsufficientFunds", "Not enough diamonds", "Need %d diamonds to unlock %s." % [price, FiveLooks.LOOK_NAMES[id]])
 		return
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "SuperiorPurchaseConfirmation"
@@ -879,11 +922,12 @@ func _confirm_superior(id: String) -> void:
 	dialog.ok_button_text = "Unlock"
 	add_child(dialog)
 	dialog.confirmed.connect(func():
+		dialog.hide()
+		dialog.queue_free()
 		if GameState.buy_superior(id, price):
 			_equip_look(id)
 		else:
-			_toast("Could not unlock character. Diamonds unchanged.")
-		dialog.queue_free())
+			_purchase_notice("CharacterPurchaseSaveError", "Could not unlock character", "The purchase was not saved. Your diamonds are unchanged."))
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(460, 220))
 
@@ -897,14 +941,14 @@ func _equip_look(id: String) -> void:
 		_open_assassins(character_category)
 		_restore_collection_position(collection_scroll, position_before)
 	else:
-		_toast("Could not save the appearance. Your progress is unchanged.")
+		_purchase_notice("CharacterEquipSaveError", "Could not equip character", "Your owned characters are unchanged. Please try equipping it again.")
 
 func _on_assassin_changed() -> void:
 	_refresh_values()
 	_refresh_card()
 
 func _open_knives() -> void:
-	var box := _screen_base("Choose Melee Weapon")
+	var box := _screen_base("Choose Melee Weapon", true, true)
 	_add_peak_skills(box)
 	var caption := _font(21, 2)
 	caption.text = "20 weapons • all use your current combat stats"
@@ -949,7 +993,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var panel := PanelContainer.new()
 		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", _box(Color("284b55"), Color("92cbad"), 16, 3))
+		panel.add_theme_stylebox_override("panel", _raised_box(Color("0751a6"), Color("5bc6ff"), 16, 4))
 		row.add_child(panel)
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override("separation", 4)
@@ -972,7 +1016,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		buy.add_theme_font_override("font", FONT)
 		buy.add_theme_font_size_override("font_size", 19)
-		buy.add_theme_stylebox_override("normal", _box(Color("d99f32"), Color("705018"), 11, 3))
+		buy.add_theme_stylebox_override("normal", _raised_box(Color("ffb90a"), Color("a45c04"), 11, 3))
 		buy.disabled = GameState.cash < int(GameState.PEAK_SKILL_PRICES[kind]) or GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT
 		buy.pressed.connect(_buy_peak_skill.bind(kind))
 		column.add_child(buy)
@@ -990,54 +1034,111 @@ func _buy_peak_skill(kind: String) -> void:
 		_popup("Could not buy skill", "Check your cash and try again. No cash was spent if saving failed.")
 
 func _new_weapon_card(id: String, selected: bool) -> Control:
-	var wrap := VBoxContainer.new()
-	wrap.name = "WeaponCard_" + id
-	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card := Panel.new()
+	card.name = "WeaponCard_" + id
+	card.custom_minimum_size = Vector2(0, 244)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.clip_contents = true
+	var locked: bool = not GameState.is_weapon_unlocked(id)
+	card.add_theme_stylebox_override("panel", _raised_box(Color("0a7182") if selected else Color("0750a7"), Color("7aff52") if selected else Color("5cc9ff"), 19, 4))
 	var picture := Button.new()
 	picture.name = "WeaponButton"
-	picture.custom_minimum_size = Vector2(0, 165)
-	picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picture.add_theme_stylebox_override("normal", _box(Color("205669") if selected else Color("34495b"), Color("83ff92") if selected else Color("a0b2c1"), 16, 4))
+	picture.anchor_right = 1.0
+	picture.offset_left = 8; picture.offset_right = -8; picture.offset_top = 8; picture.offset_bottom = 145
+	picture.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	picture.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	picture.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 	picture.pressed.connect(func(): _on_new_weapon_pressed(id))
+	card.add_child(picture)
 	var icon := TextureRect.new()
+	icon.name = "WeaponArtwork"
 	icon.texture = FiveLooks.weapon_icon(id)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 10; icon.offset_right = -10; icon.offset_top = 10; icon.offset_bottom = -10
+	icon.offset_left = 8; icon.offset_right = -8; icon.offset_top = 8; icon.offset_bottom = -8
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if locked: icon.modulate = Color(0.84, 0.84, 0.9)
 	picture.add_child(icon)
-	wrap.add_child(picture)
-	var name_label := _font(21, 2)
+	var name_label := _font(20, 3)
+	name_label.name = "WeaponName"
 	name_label.text = String(FiveLooks.WEAPON_NAMES[id])
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(0, 34)
-	wrap.add_child(name_label)
+	name_label.clip_text = true
+	name_label.anchor_right = 1.0
+	name_label.offset_left = 6; name_label.offset_right = -6; name_label.offset_top = 138; name_label.offset_bottom = 182
+	card.add_child(name_label)
 	var button := Button.new()
 	button.name = "EquipWeapon"
-	button.text = "Equipped" if selected else "Equip"
+	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
+	button.text = "✓ Equipped" if selected else ("%d %s" % [int(price.amount), String(price.currency).to_upper()] if locked else "Equip")
 	button.disabled = selected
-	button.custom_minimum_size = Vector2(0, 48)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 20)
-	button.add_theme_stylebox_override("normal", _box(Color("ffc93c"), Color("6b4a00"), 12, 3))
+	button.anchor_right = 1.0; button.anchor_top = 1.0; button.anchor_bottom = 1.0
+	button.offset_left = 9; button.offset_right = -9; button.offset_top = -61; button.offset_bottom = -8
+	_selection_action(button, selected)
 	button.pressed.connect(func(): _on_new_weapon_pressed(id))
-	wrap.add_child(button)
-	return wrap
+	card.add_child(button)
+	if locked:
+		var lock := TextureRect.new()
+		lock.name = "WeaponLock"
+		lock.texture = preload("res://assets/ui/lock.png")
+		lock.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lock.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lock.anchor_left = 1.0; lock.anchor_right = 1.0
+		lock.offset_left = -37; lock.offset_right = -7; lock.offset_top = 7; lock.offset_bottom = 37
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(lock)
+	return card
 
 func _on_new_weapon_pressed(id: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
+	if not FiveLooks.WEAPONS.has(id) and not FiveLooks.LEGACY_WEAPON_MAP.has(id): return
+	id = FiveLooks.resolve_weapon(id)
+	if not GameState.is_weapon_unlocked(id):
+		_confirm_weapon(id)
+		return
+	_equip_weapon(id)
+
+func _confirm_weapon(id: String) -> void:
+	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
+	var currency := String(price.currency)
+	var amount := int(price.amount)
+	var available: int = GameState.cash if currency == "cash" else GameState.gems
+	if available < amount:
+		_purchase_notice("WeaponInsufficientFunds", "Not enough " + currency, "Need %d %s to unlock %s." % [amount, currency, FiveLooks.WEAPON_NAMES[id]])
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "WeaponPurchaseConfirmation"
+	dialog.title = "Unlock weapon?"
+	dialog.dialog_text = "Unlock %s for %d %s?" % [FiveLooks.WEAPON_NAMES[id], amount, currency]
+	dialog.ok_button_text = "Unlock"
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		dialog.hide()
+		dialog.queue_free()
+		if GameState.buy_weapon(id, currency, amount):
+			_equip_weapon(id)
+		else:
+			_purchase_notice("WeaponPurchaseSaveError", "Could not unlock weapon", "The purchase was not saved. Your currency is unchanged."))
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(460, 220))
+
+func _equip_weapon(id: String) -> void:
 	var old := FiveLooks.read_selection()
 	var position_before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
 	if FiveLooks.save_selection(old.look, id):
 		Sfx.play("upgrade")
+		_refresh_values()
 		_refresh_card()
 		_open_knives()
 		_restore_collection_position(collection_scroll, position_before)
 	else:
-		_toast("Could not save the weapon. Your progress is unchanged.")
+		# A completed purchase stays owned even if the separate selection write
+		# fails; never falsely say that a successful purchase was not charged.
+		_purchase_notice("WeaponEquipSaveError", "Could not equip weapon", "Your owned weapons are unchanged. Please try equipping it again.")
 
 func _open_settings() -> void:
 	var box := _popup_base("Settings")
@@ -1122,14 +1223,30 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	row.name = "RewardRow"
 	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
+	var art_stage := Control.new()
+	art_stage.name = "RewardArtStage"
+	art_stage.custom_minimum_size = Vector2(128, 145)
+	art_stage.clip_contents = true
+	art_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(art_stage)
+	var lights := ColorRect.new()
+	lights.name = "RotatingRewardLights"
+	lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var light_material := ShaderMaterial.new()
+	light_material.shader = SHOP_LIGHTS
+	light_material.set_shader_parameter("light_color", Color("38ff72") if kind == "cash" else (Color("ffe040") if kind == "key" else Color("27dfff")))
+	light_material.set_shader_parameter("rotation_speed", -0.25 if kind == "diamonds" else 0.28)
+	lights.material = light_material
+	art_stage.add_child(lights)
+	lights.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var icon := TextureRect.new()
 	icon.name = "RewardArtwork"
 	icon.texture = texture
-	icon.custom_minimum_size = Vector2(128, 145)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(icon)
+	art_stage.add_child(icon)
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var text_col := VBoxContainer.new()
 	text_col.name = "RewardDescription"
 	text_col.custom_minimum_size = Vector2(180, 0)
@@ -1270,17 +1387,23 @@ func _open_level_select() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	var scroll := ScrollContainer.new()
+	scroll.name = "LevelSelectScroll"
 	scroll.custom_minimum_size = Vector2(480, 420)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.scroll_deadzone = 8
 	scroll.add_child(grid)
 	box.add_child(scroll)
+	collection_scroll = scroll
 	for i in range(1, GameState.TOTAL_LEVELS + 1):
 		var b := Button.new()
 		var st := int(GameState.best_stars.get(str(i), 0))
 		b.text = str(i) + ("\n" + "★".repeat(st) if st > 0 else "")
 		b.custom_minimum_size = Vector2(84, 64)
 		b.disabled = i > GameState.unlocked_level
-		b.pressed.connect(func(): GameState.start_level(i))
+		b.pressed.connect(func():
+			if not _collection_moved and Time.get_ticks_msec() >= _collection_suppress_until:
+				GameState.start_level(i))
 		grid.add_child(b)
 	_add_close(box)
 
@@ -1335,12 +1458,6 @@ func _add_close(box: VBoxContainer) -> void:
 	close.custom_minimum_size = Vector2(300, 56)
 	close.pressed.connect(_close_overlay)
 	box.add_child(close)
-
-func _scroll_collection_by(distance: int) -> void:
-	if not is_instance_valid(collection_scroll):
-		return
-	var bar := collection_scroll.get_v_scroll_bar()
-	collection_scroll.scroll_vertical = clampi(collection_scroll.scroll_vertical + distance, 0, maxi(0, roundi(bar.max_value - bar.page)))
 
 func _restore_collection_position(target: ScrollContainer, value: int) -> void:
 	await get_tree().process_frame
