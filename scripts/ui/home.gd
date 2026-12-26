@@ -30,6 +30,8 @@ var selected_name_label: Label
 var overlay: Control
 var overlay_safe: Control
 var overlay_inset := Vector2.ZERO
+# Extra breathing room inside the OS-reported safe area on collection screens.
+var overlay_extra_top := 0.0
 var overlay_last_safe := Rect2()
 var start_button: Button
 var hero_stage: TextureRect
@@ -127,7 +129,10 @@ func _fit() -> void:
 func _layout_overlay(safe: Rect2) -> void:
 	overlay_last_safe = safe
 	if is_instance_valid(overlay_safe):
-		var area := Rect2(safe.position + overlay_inset, (safe.size - overlay_inset * 2.0).max(Vector2.ONE))
+		# Content respects the device safe area, then gets additional top room
+		# for camera cutouts. Short windows retain a usable content region.
+		var extra_top := minf(overlay_extra_top, maxf(0.0, safe.size.y * 0.08))
+		var area := Rect2(safe.position + overlay_inset + Vector2(0, extra_top), (safe.size - overlay_inset * 2.0 - Vector2(0, extra_top)).max(Vector2.ONE))
 		ScreenUtil.fit_container(overlay_safe, area)
 
 func _overlay_minimum_changed() -> void:
@@ -755,27 +760,26 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(overlay)
-	var dim := ColorRect.new()
-	dim.color = Color(0.025, 0.04, 0.19, 0.98)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.add_child(dim)
+	# The artwork covers the entire game viewport, including the area around
+	# a cutout. Only controls are inset, so the old dark frame is gone.
+	var background := _reference_image("blue_skull_background.png", "ReferenceBlueSkullPattern")
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(background)
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var margin := MarginContainer.new()
 	overlay_safe = margin
 	margin.minimum_size_changed.connect(_overlay_minimum_changed)
-	overlay_inset = Vector2(16, 12)
+	overlay_inset = Vector2.ZERO
+	overlay_extra_top = 44.0
 	_layout_overlay(safe)
 	overlay.add_child(margin)
-	# Keep a portrait-width collection sheet centered on wide viewports rather
-	# than stretching the reference cards and artwork into horizontal strips.
+	# The background stays fullscreen on wide devices; the interactive cards
+	# retain their portrait proportions and scroll instead of stretching.
 	var stage := Control.new()
 	stage.name = "ReferenceSelectionStage"
 	stage.custom_minimum_size = Vector2(688, 260)
 	margin.add_child(stage)
-	var background := _reference_image("blue_skull_background.png", "ReferenceBlueSkullPattern")
-	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage.add_child(background)
 	var portrait := Control.new()
 	portrait.name = "ReferencePortraitColumn"
 	stage.add_child(portrait)
@@ -809,15 +813,12 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sheet.add_child(head)
 	var character_screen := title == "Choose Character"
-	if character_screen:
-		var swords := _reference_image("crossed_swords.png", "ReferenceCrossedSwords")
-		swords.offset_left = 0; swords.offset_right = 68
-		swords.offset_top = 0; swords.offset_bottom = 68
-		head.add_child(swords)
 	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_full.png", "GlossySelectionTitle")
 	title_art.tooltip_text = title
-	title_art.anchor_right = 0.67 if character_screen else 0.72
-	title_art.offset_left = 75 if character_screen else 0
+	# Keep the title art against the left edge, not centred in its bounds.
+	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	title_art.anchor_right = 1.0
+	title_art.offset_right = -76
 	title_art.offset_top = 0; title_art.offset_bottom = 70
 	head.add_child(title_art)
 	var close := Button.new()
@@ -950,15 +951,14 @@ func _open_assassins(category: String = "standard") -> void:
 		tab.add_child(emblem)
 		tab.pressed.connect(func(): _open_assassins(category_id))
 		tabs.add_child(tab)
-	var caption := _reference_label(20, 3)
-	caption.name = "CharacterCollectionCaption"
-	caption.text = "Superior characters unlock with diamonds • bonuses match the reference" if character_category == "superior" else "Unlock Standard characters with cash • bonuses stack with saved upgrades"
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	caption.custom_minimum_size = Vector2(0, 30)
-	sheet.add_child(caption)
-	sheet.move_child(caption, collection_scroll.get_index())
+	# Retain the marked space between the tabs and the first row, without the
+	# former explanatory sentences. It stays fixed while the cards scroll.
+	var gap := Control.new()
+	gap.name = "CharacterCollectionGap"
+	gap.custom_minimum_size = Vector2(0, 30)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(gap)
+	sheet.move_child(gap, collection_scroll.get_index())
 	var grid := GridContainer.new()
 	grid.name = "SuperiorCharacterGrid" if character_category == "superior" else "TenCharacterGrid"
 	grid.columns = 2
@@ -999,6 +999,16 @@ func _selection_action(button: Button, selected: bool, character_style := false)
 		check.offset_top = -13; check.offset_bottom = 13
 		button.add_child(check)
 
+func _selection_price_icon(button: Button, currency: String, description: String) -> void:
+	# Reuse the exact foreground artwork from the Shop, not generic currency
+	# glyphs. Keep the text description as a tooltip for accessibility.
+	button.icon = SHOP_CASH_ART if currency == "cash" else SHOP_DIAMOND_ART
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 34)
+	button.add_theme_constant_override("h_separation", 2)
+	button.tooltip_text = description
+
 func _new_look_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
 	card.name = "LookCard_" + id
@@ -1024,7 +1034,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.add_child(icon)
-	var title := _reference_label(22, 3)
+	var title := _reference_label(26, 3)
 	title.name = "CharacterName"
 	title.text = String(FiveLooks.LOOK_NAMES[id])
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1032,7 +1042,9 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.clip_text = true
 	title.anchor_left = 0.48; title.anchor_right = 1.0
-	title.offset_left = 1; title.offset_right = -6; title.offset_top = 39; title.offset_bottom = 80
+	# Reserve the top-right badge area, so long two-line names never sit
+	# underneath the selected/lock icon.
+	title.offset_left = 1; title.offset_right = -6; title.offset_top = 44; title.offset_bottom = 110
 	card.add_child(title)
 	var bonus := _reference_label(19, 3, Color("72ff71"))
 	bonus.name = "CharacterBonus"
@@ -1041,17 +1053,21 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	bonus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bonus.clip_text = true
 	bonus.anchor_left = 0.48; bonus.anchor_right = 1.0
-	bonus.offset_right = -6; bonus.offset_top = 80; bonus.offset_bottom = 114
+	bonus.offset_right = -6; bonus.offset_top = 110; bonus.offset_bottom = 135
 	card.add_child(bonus)
 	var button := Button.new()
 	button.name = "EquipLook"
-	button.text = "Equipped" if selected else (("Unlock %d diamonds" % int(FiveLooks.SUPERIOR_COSTS[id]) if superior else "Unlock %d cash" % int(FiveLooks.STANDARD_COSTS[id])) if locked else "Equip")
+	var amount := int(FiveLooks.SUPERIOR_COSTS[id] if superior else FiveLooks.STANDARD_COSTS.get(id, 0))
+	button.text = "Equipped" if selected else ("Unlock %d" % amount if locked else "Equip")
 	button.disabled = selected
 	button.anchor_left = 0.48; button.anchor_right = 1.0
 	button.anchor_top = 1.0; button.anchor_bottom = 1.0
 	button.offset_left = 1; button.offset_right = -9; button.offset_top = -68; button.offset_bottom = -9
 	_selection_action(button, selected, true)
-	if superior and locked: button.add_theme_font_size_override("font_size", 16)
+	if locked:
+		button.add_theme_font_size_override("font_size", 18)
+		var currency := "diamonds" if superior else "cash"
+		_selection_price_icon(button, currency, "Unlock for %d %s" % [amount, currency])
 	button.pressed.connect(func(): _on_look_pressed(id))
 	card.add_child(button)
 	if selected or locked:
@@ -1172,11 +1188,6 @@ func _open_knives() -> void:
 
 func _add_peak_skills(box: VBoxContainer) -> void:
 	box.add_child(_reference_heading_line("PEAK SKILLS", Color("ffe037"), Color("ffda38"), "PeakSkillsHeading"))
-	var info := _reference_label(18, 3)
-	info.text = "Hold PEAK SKILLS in a level, choose, then drag the red aim marker."
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(info)
 	var row := HBoxContainer.new()
 	row.name = "PeakSkillCards"
 	row.add_theme_constant_override("separation", 10)
@@ -1195,6 +1206,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		icon.offset_top = 8; icon.offset_bottom = 113
 		panel.add_child(icon)
 		var label := _reference_label(20, 3)
+		label.name = "PeakSkillName"
 		label.text = "%s  x%d" % [item[1], GameState.peak_skill_count(kind)]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1203,11 +1215,13 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		panel.add_child(label)
 		var buy := Button.new()
 		buy.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
-		buy.text = "+1  •  %d CASH" % int(GameState.PEAK_SKILL_PRICES[kind])
+		var amount := int(GameState.PEAK_SKILL_PRICES[kind])
+		buy.text = "+1  •  %d" % amount
 		buy.anchor_right = 1.0; buy.anchor_top = 1.0; buy.anchor_bottom = 1.0
 		buy.offset_left = 12; buy.offset_right = -12; buy.offset_top = -63; buy.offset_bottom = -10
 		_selection_action(buy, false)
-		buy.disabled = GameState.cash < int(GameState.PEAK_SKILL_PRICES[kind]) or GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT
+		_selection_price_icon(buy, "cash", "Buy 1 %s for %d cash" % [kind, amount])
+		buy.disabled = GameState.cash < amount or GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT
 		if buy.disabled: buy.modulate = Color(0.7, 0.7, 0.7)
 		buy.pressed.connect(_buy_peak_skill.bind(kind))
 		panel.add_child(buy)
@@ -1227,7 +1241,9 @@ func _buy_peak_skill(kind: String) -> void:
 func _new_weapon_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
 	card.name = "WeaponCard_" + id
-	card.custom_minimum_size = Vector2(0, 244)
+	# A little more height lets the larger names wrap without colliding with
+	# the price button; the whole list remains swipeable.
+	card.custom_minimum_size = Vector2(0, 260)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
 	var locked: bool = not GameState.is_weapon_unlocked(id)
@@ -1248,7 +1264,7 @@ func _new_weapon_card(id: String, selected: bool) -> Control:
 	icon.offset_left = 7; icon.offset_right = -7; icon.offset_top = 7; icon.offset_bottom = -7
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.add_child(icon)
-	var name_label := _reference_label(20, 3)
+	var name_label := _reference_label(24, 3)
 	name_label.name = "WeaponName"
 	name_label.text = String(FiveLooks.WEAPON_NAMES[id])
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1256,16 +1272,18 @@ func _new_weapon_card(id: String, selected: bool) -> Control:
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.clip_text = true
 	name_label.anchor_right = 1.0
-	name_label.offset_left = 5; name_label.offset_right = -5; name_label.offset_top = 138; name_label.offset_bottom = 182
+	name_label.offset_left = 5; name_label.offset_right = -5; name_label.offset_top = 136; name_label.offset_bottom = 197
 	card.add_child(name_label)
 	var button := Button.new()
 	button.name = "EquipWeapon"
 	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
-	button.text = "Equipped" if selected else ("%d %s" % [int(price.amount), String(price.currency).to_upper()] if locked else "Equip")
+	button.text = "Equipped" if selected else (str(int(price.amount)) if locked else "Equip")
 	button.disabled = selected
 	button.anchor_right = 1.0; button.anchor_top = 1.0; button.anchor_bottom = 1.0
 	button.offset_left = 9; button.offset_right = -9; button.offset_top = -61; button.offset_bottom = -8
 	_selection_action(button, selected)
+	if locked:
+		_selection_price_icon(button, String(price.currency), "Unlock for %d %s" % [int(price.amount), String(price.currency)])
 	button.pressed.connect(func(): _on_new_weapon_pressed(id))
 	card.add_child(button)
 	if locked:
@@ -1750,6 +1768,7 @@ func _close_overlay() -> void:
 	privacy_options_button = null
 	overlay_safe = null
 	overlay_inset = Vector2.ZERO
+	overlay_extra_top = 0.0
 	collection_scroll = null
 	_collection_touch = -1
 	_collection_mouse = false

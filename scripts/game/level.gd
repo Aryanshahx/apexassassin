@@ -80,6 +80,8 @@ const PeakSkillVisuals := preload("res://scripts/game/peak_skill_visuals.gd")
 const PEAK_BLAST_RADIUS := 100.0
 const PEAK_SMOKE_RADIUS := 85.0
 const PEAK_SMOKE_SECONDS := 6.0
+# Roughly half the former throw speed (0.42s) so the flight is easy to follow.
+const PEAK_GRENADE_FLIGHT_SECONDS := 0.90
 # Account for the guard artwork's visible footprint, not just its centre.
 const GUARD_GAP := 78.0
 # Body clearance beyond the universal four-unit blocker: wider than before.
@@ -3087,7 +3089,7 @@ func _use_peak_skill(kind: String) -> void:
 	if kind == "grenade":
 		# Destination is the nearest enemy's position at release; enemies can
 		# still move during the flight, and existing blast/cover rules apply.
-		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": 0.42})
+		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": PEAK_GRENADE_FLIGHT_SECONDS})
 		_peak_message("Grenade thrown toward the nearest enemy.", 1.8)
 	else:
 		# Smoke is deployed immediately at the player's position, with no aim.

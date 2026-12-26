@@ -1,6 +1,8 @@
 extends Node2D
 ## Cosmetic world-space effects. Collision, damage and timers stay in level.gd.
-const GRENADE := preload("res://assets/ui/peak_grenade.svg")
+# These exact textures also appear on the weapon screen and the in-level HUD.
+const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
+const SMOKE := preload("res://assets/ui/reference_selection4/smoke_reference.png")
 var level: Node2D
 
 func setup(owner: Node2D) -> void:
@@ -43,6 +45,11 @@ func _draw_smoke(cloud: Dictionary) -> void:
 		var angle := age * 0.34 + float(i) * TAU / 5.0
 		var p := centre + Vector2.from_angle(angle) * radius * 0.42
 		draw_arc(p, radius * 0.21, angle, angle + PI * 1.1, 18, Color(0.91, 0.96, 0.95, 0.22 * fade), 2.0, true)
+	# Show the same smoke canister beside the player, in addition to the
+	# existing cloud. This is cosmetic: the rule radius and lifetime do not change.
+	var canister := centre + Vector2(18, 13)
+	draw_circle(canister + Vector2(0, 18), 10.0, Color(0.05, 0.08, 0.08, 0.27 * fade))
+	draw_texture_rect(SMOKE, Rect2(canister + Vector2(-14, -17), Vector2(32, 40)), false, Color(1, 1, 1, fade))
 
 func _draw_flight(flight: Dictionary) -> void:
 	var ratio := clampf(float(flight.t) / float(flight.duration), 0.0, 1.0)
@@ -56,7 +63,7 @@ func _draw_flight(flight: Dictionary) -> void:
 		var trail := start.lerp(destination, earlier) + Vector2.UP * sin(PI * earlier) * 42.0
 		draw_circle(trail, 3.5 - float(i) * 0.45, Color(0.90, 0.95, 0.75, 0.30 - float(i) * 0.05))
 	draw_set_transform(point, ratio * TAU * 1.5, Vector2.ONE)
-	draw_texture_rect(GRENADE, Rect2(Vector2(-13, -13), Vector2(26, 26)), false)
+	draw_texture_rect(GRENADE, Rect2(Vector2(-16, -18), Vector2(32, 37)), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_blast(blast: Dictionary) -> void:

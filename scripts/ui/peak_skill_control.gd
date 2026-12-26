@@ -5,8 +5,9 @@ signal gesture_cancelled
 signal skill_chosen(kind: String)
 
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
-const GRENADE := preload("res://assets/ui/peak_grenade.svg")
-const SMOKE := preload("res://assets/ui/peak_smoke.svg")
+# Use the same artwork shown on the weapon selection screen.
+const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
+const SMOKE := preload("res://assets/ui/reference_selection4/smoke_reference.png")
 const LOGO := preload("res://assets/ui/peak_skills_logo.svg")
 const CONTROL_SIZE := Vector2(250, 286)
 const NO_POINTER := -999

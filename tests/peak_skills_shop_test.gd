@@ -301,7 +301,9 @@ func _run() -> void:
 	check(Vector2(lv.peak_flights[0].to).is_equal_approx(target), "grenade automatically travels toward nearest enemy's release-time position")
 	lv.blocking_rects.clear()
 	lv._update_peak_skills(0.43)
-	check(not nearest.alive and lv.kills == 1 and lv.peak_flights.is_empty(), "grenade lands and eliminates exposed enemy through normal kill flow")
+	check(nearest.alive and lv.peak_flights.size() == 1 and lv.peak_explosions.is_empty(), "slower grenade remains in flight beyond the former 0.42 seconds")
+	lv._update_peak_skills(0.48)
+	check(not nearest.alive and lv.kills == 1 and lv.peak_flights.is_empty(), "grenade lands after 0.90 seconds and eliminates exposed enemy through normal kill flow")
 	check(lv.peak_explosions.size() == 1, "grenade produces a timed detailed blast visual")
 	var grenade_played := false
 	for p in sfx.players:

@@ -72,8 +72,14 @@ func _run() -> void:
 			preview.rig._process(0.18)
 			check(preview.rig.walk_time > before, id + " running animation advances")
 			var name_label := card.get_node("CharacterName") as Label
-			var name_width := name_label.get_theme_font("font").get_string_size(name_label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,name_label.get_theme_font_size("font_size")).x
-			check(name_width <= name_label.size.x + 1.0, id + " name fits its card")
+			var name_font := name_label.get_theme_font("font")
+			var name_size := name_label.get_theme_font_size("font_size")
+			var line_count := name_label.get_line_count()
+			var line_spacing := maxi(0, name_label.get_theme_constant("line_spacing"))
+			check(name_size >= 26 and line_count * name_font.get_height(name_size) + maxi(0, line_count - 1) * line_spacing <= name_label.size.y + 1.0, id + " larger name fits vertically, including wrapped lines")
+			check(name_label.get_visible_line_count() == line_count, id + " displays every wrapped name line")
+			for word in name_label.text.split(" "):
+				check(name_font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x <= name_label.size.x + 1.0, id + " name word fits horizontally")
 			var bonus := card.get_node("CharacterBonus") as Label
 			check(bonus.text == Choice.bonus_label(id), id + " shows its live bonus")
 			var action := card.get_node("EquipLook") as Button
@@ -110,8 +116,11 @@ func _run() -> void:
 		check(art != null and art.texture == Choice.weapon_icon(id), id + " uses the game's weapon artwork")
 		var action := card.get_node("EquipWeapon") as Button
 		var price: Dictionary = Choice.WEAPON_PRICES[id]
-		var expected := "Equipped" if id == "energy_sword" else "%d %s" % [int(price.amount),String(price.currency).to_upper()]
-		check(action.text == expected, id + " shows its actual ownership and cash/diamond price")
+		var expected := "Equipped" if id == "energy_sword" else str(int(price.amount))
+		check(action.text == expected, id + " shows its actual ownership and price amount")
+		if id != "energy_sword":
+			var art_path := "res://assets/ui/shop/shop_foreground_cash.png" if String(price.currency) == "cash" else "res://assets/ui/shop/shop_foreground_diamond.png"
+			check(action.icon != null and action.icon.resource_path == art_path, id + " uses the corresponding Shop currency image")
 	check(gs.cash == 10000 and gs.gems == 1000 and Choice.read_selection() == {"look":"standard", "weapon":"energy_sword"}, "inspection and wheel movement do not change player progress")
 	print("REFERENCE SELECTION: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

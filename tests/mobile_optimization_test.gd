@@ -106,7 +106,9 @@ func _run() -> void:
  var sheet_safe := Rect2(12,32,920,1200)
  home._layout_overlay(sheet_safe)
  await process_frame
- check(Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale).is_equal_approx(Rect2(sheet_safe.position+Vector2(16,12),sheet_safe.size-Vector2(32,24))), "open collection sheet follows changed insets")
+ var extra_top := minf(44.0, sheet_safe.size.y * 0.08)
+ var expected_sheet := Rect2(sheet_safe.position + Vector2(0,extra_top), sheet_safe.size - Vector2(0,extra_top))
+ check(Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale).is_equal_approx(expected_sheet), "open full-screen collection follows changed safe area with extra top padding")
  home._close_overlay()
  # Simulate inset changes with a provider: no relayout until the value changes.
  var watcher_state := {"rect": Rect2(0,0,100,200), "calls": 0}
