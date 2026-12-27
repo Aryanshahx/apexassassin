@@ -67,13 +67,15 @@ func run() -> void:
  # Verify wiring without opening an external app or webview.
  home._open_settings();await process_frame
  var privacy := home.find_child("PrivacyPolicyButton",true,false) as Button
- check(privacy != null and privacy.pressed.is_connected(Callable(home,"_open_privacy_policy")), "Settings includes a wired Privacy Policy button")
+ check(privacy != null and privacy.text == "View" and privacy.get_signal_connection_list("pressed").size() > 0, "Settings includes a wired Privacy Policy View button")
  check(home.PRIVACY_POLICY_URL == POLICY, "Settings targets the exact requested public GitHub URL")
  check(home.find_child("BuildIdentity",true,false) == null, "Settings no longer displays build text")
  var settings_buttons := []
  for b in home.overlay.find_children("*","Button",true,false): settings_buttons.append((b as Button).text)
- check(not settings_buttons.has("Select Level") and settings_buttons.any(func(t):return String(t).begins_with("Sound:")) and settings_buttons.any(func(t):return String(t).begins_with("Haptics:")), "level select is removed while sound and haptics remain")
- check(settings_buttons.has("Close"), "Settings can still be closed")
+ var sound := home.find_child("SoundToggleButton",true,false) as Button
+ var haptics := home.find_child("HapticsToggleButton",true,false) as Button
+ check(not settings_buttons.has("Select Level") and sound != null and haptics != null and sound.text in ["ON","OFF"] and haptics.text in ["ON","OFF"], "level select is removed while sound and haptics remain")
+ check(home.find_child("CloseSelection",true,false) is Button, "Settings can still be closed with the red X")
  var source := FileAccess.get_file_as_string("res://scripts/ui/home.gd")
  check(source.contains("OS.shell_open(PRIVACY_POLICY_URL)"), "privacy action delegates to the device browser")
  var policy := FileAccess.get_file_as_string("res://privacypolicy.md")

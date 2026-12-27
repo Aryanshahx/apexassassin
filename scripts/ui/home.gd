@@ -21,9 +21,22 @@ const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_foreground_cash.png")
 const SHOP_DIAMOND_ART := preload("res://assets/ui/shop/shop_foreground_diamond.png")
 const SHOP_LIGHTS := preload("res://scripts/ui/rotating_shop_lights.gdshader")
 const SHOP_PLAY := preload("res://assets/ui/shop/shop_play.svg")
+# Reference art is decorative only. All labels, balances and controls stay live.
+const SHOP9_KEY := preload("res://assets/ui/shop_settings9/shop_key_tile.png")
+const SHOP9_CASH := preload("res://assets/ui/shop_settings9/shop_cash_tile.png")
+const SHOP9_DIAMOND := preload("res://assets/ui/shop_settings9/shop_diamond_tile.png")
+const SETTINGS9_SOUND := preload("res://assets/ui/shop_settings9/settings_sound.png")
+const SETTINGS9_HAPTICS := preload("res://assets/ui/shop_settings9/settings_haptics.png")
+const SETTINGS9_PRIVACY := preload("res://assets/ui/shop_settings9/settings_privacy.png")
+const MENU9_HEADER := preload("res://assets/ui/shop_settings9/title_blank.png")
 
 var canvas: Control
 var cash_label: Label
+var _displayed_cash := 0
+var _cash_animation_start := 0
+var _cash_animation_target := 0
+var _cash_counting := false
+var _cash_count_tween: Tween
 var gems_label: Label
 var keys_label: Label
 var card_art: Control
@@ -60,6 +73,8 @@ var shop_cash_status: Label
 var shop_diamond_button: Button
 var shop_diamond_status: Label
 var privacy_options_button: Button
+var privacy_options_row: Control
+var _peak_purchase_busy := false
 var active_locker: Control
 var active_purchase_confirmation: ConfirmationDialog
 # Collection swipes begin over cards as well as empty space. A completed drag
@@ -590,9 +605,11 @@ func _claim_mission(index: int) -> void:
 				sweep.queue_free()
 			var label := button.get_node_or_null("MissionClaimLabel") as Label
 			if label != null: label.text = "CLAIMED"
+		# The wallet and claimed flag were already saved as one transaction.
+		# Only the visible counter is interpolated; repeated claims retarget from
+		# its current display value, never paying or saving from the animation.
+		_animate_mission_cash()
 		_refresh_values()
-		# Cash was committed exactly once above; the following is visual/audio
-		# feedback only, so leaving the screen cannot lose or duplicate it.
 		RewardCollection.show_reward(canvas, card, cash_label, reward)
 
 func _build_start() -> void:
@@ -649,10 +666,40 @@ func _fit_amount(label: Label) -> void:
 		size -= 1
 	label.add_theme_font_size_override("font_size", size)
 
-func _refresh_values() -> void:
-	if cash_label:
-		cash_label.text = str(GameState.cash)
+func _set_displayed_cash(amount: int) -> void:
+	_displayed_cash = maxi(0, amount)
+	if is_instance_valid(cash_label):
+		cash_label.text = str(_displayed_cash)
 		_fit_amount(cash_label)
+
+func _cash_animation_step(progress: float) -> void:
+	var delta := _cash_animation_target - _cash_animation_start
+	_set_displayed_cash(_cash_animation_start + int(round(float(delta) * clampf(progress, 0.0, 1.0))))
+
+func _animate_mission_cash() -> void:
+	if _cash_count_tween != null and _cash_count_tween.is_valid():
+		_cash_count_tween.kill()
+	_cash_animation_start = _displayed_cash
+	_cash_animation_target = GameState.cash
+	if _cash_animation_target <= _cash_animation_start:
+		_cash_counting = false
+		_set_displayed_cash(GameState.cash)
+		return
+	_cash_counting = true
+	_cash_count_tween = create_tween()
+	_cash_count_tween.tween_method(_cash_animation_step, 0.0, 1.0, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_cash_count_tween.finished.connect(func():
+		_cash_counting = false
+		_set_displayed_cash(GameState.cash))
+
+func _refresh_values() -> void:
+	# An unrelated balance change (ad or purchase) supersedes the presentation
+	# rather than being overwritten later by a stale animation target.
+	if _cash_counting and GameState.cash != _cash_animation_target:
+		if _cash_count_tween != null and _cash_count_tween.is_valid(): _cash_count_tween.kill()
+		_cash_counting = false
+	if not _cash_counting:
+		_set_displayed_cash(GameState.cash)
 	if gems_label:
 		gems_label.text = str(GameState.gems)
 		_fit_amount(gems_label)
@@ -810,6 +857,8 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	sheet.add_child(head)
 	var character_screen := title == "Choose Character"
 	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_character_style.png", "GlossySelectionTitle")
+	var simple_menu := title in ["SHOP", "Settings"]
+	if simple_menu: title_art.texture = MENU9_HEADER
 	title_art.tooltip_text = title
 	# Keep the title art against the left edge, not centred in its bounds.
 	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
@@ -817,6 +866,16 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	title_art.offset_right = -76
 	title_art.offset_top = 0; title_art.offset_bottom = 70
 	head.add_child(title_art)
+	if simple_menu:
+		# This is the exact Choose Character header art with a live menu title.
+		var caption := _reference_label(43, 5)
+		caption.name = "MenuHeaderText"
+		caption.text = title
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		caption.position = Vector2(6, 0)
+		caption.size = Vector2(350, 70)
+		head.add_child(caption)
 	var close := Button.new()
 	close.name = "CloseSelection"
 	close.tooltip_text = "Close selection"
@@ -1122,9 +1181,9 @@ func _purchase_notice(node_name: String, title: String, message: String) -> void
 	info.canceled.connect(info.queue_free)
 	info.popup_centered(Vector2i(460, 220))
 
-# All purchases share the same live, item-specific version of the chosen
-# confirmation concept. The transaction is performed only by each caller's
-# once-only confirmed handler, never by constructing or showing this dialog.
+# Permanent character and weapon purchases share the live, item-specific
+# confirmation. Peak Skills refills intentionally bypass this dialog. A
+# confirmed transaction happens only in its once-only confirmed handler.
 func _create_purchase_confirmation(node_name: String, item_name: String, item_id: String, kind: String, amount: int, currency: String, detail: String) -> ConfirmationDialog:
 	var dialog := PurchaseConfirmation.create(self, node_name, item_name, item_id, kind, amount, currency, detail)
 	if dialog == null: return null
@@ -1235,13 +1294,8 @@ func _open_knives() -> void:
 	var chosen: String = FiveLooks.read_selection().weapon
 	for id in FiveLooks.WEAPONS:
 		grid.add_child(_new_weapon_card(id, chosen == id))
-	var stats := Button.new()
-	stats.name = "StatUpgradesButton"
-	stats.text = "Stat Upgrades"
-	stats.custom_minimum_size = Vector2(0, 60)
-	_selection_action(stats, false)
-	stats.pressed.connect(_open_upgrades)
-	box.add_child(stats)
+	# Stat upgrades are no longer offered. Purchased upgrade data and its
+	# effects stay in GameState for existing players.
 
 func _add_peak_skills(box: VBoxContainer) -> void:
 	box.add_child(_reference_heading_line("PEAK SKILLS", Color("ffe037"), Color("ffda38"), "PeakSkillsHeading"))
@@ -1284,7 +1338,9 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		panel.add_child(buy)
 
 func _buy_peak_skill(kind: String) -> void:
-	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until or _peak_purchase_busy:
+		return
+	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion():
 		return
 	if not GameState.PEAK_SKILL_PRICES.has(kind): return
 	var amount := int(GameState.PEAK_SKILL_PRICES[kind])
@@ -1295,31 +1351,22 @@ func _buy_peak_skill(kind: String) -> void:
 	if GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT:
 		_purchase_notice("SkillStockFull", "Stock full", "You cannot carry any more of this skill.")
 		return
-	var dialog := _create_purchase_confirmation("SkillPurchaseConfirmation", item_name, kind, "skill", amount, "cash", "THROWABLE • CONSUMABLE • +1")
-	if dialog == null: return
-	var handled := [false]
-	dialog.confirmed.connect(func():
-		if handled[0]: return
-		handled[0] = true
-		dialog.hide()
-		dialog.queue_free()
-		if GameState.cash < amount:
-			_purchase_notice("SkillInsufficientFunds", "Not enough cash", "Need %d cash to buy %s." % [amount, item_name])
-		elif GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT:
-			_purchase_notice("SkillStockFull", "Stock full", "You cannot carry any more of this skill.")
-		elif GameState.buy_peak_skill(kind):
-			var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
-			Sfx.play("upgrade")
-			_refresh_values()
-			_open_knives()
-			_restore_collection_position(collection_scroll, before)
-		else:
-			_purchase_notice("SkillPurchaseSaveError", "Could not buy skill", "The purchase was not saved. Your cash and skill stock are unchanged."))
-	dialog.canceled.connect(func():
-		if handled[0]: return
-		handled[0] = true
-		dialog.queue_free())
-	_show_purchase_confirmation(dialog)
+	# One deliberate button press buys one refill immediately; the original
+	# GameState method rechecks funds, stock and saves atomically. A second
+	# signal from the old button during the rebuild cannot buy again.
+	_peak_purchase_busy = true
+	if GameState.buy_peak_skill(kind):
+		var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
+		Sfx.play("upgrade")
+		_refresh_values()
+		_open_knives()
+		_restore_collection_position(collection_scroll, before)
+	else:
+		_purchase_notice("SkillPurchaseSaveError", "Could not buy skill", "The purchase was not saved. Your cash and skill stock are unchanged.")
+	call_deferred("_release_peak_purchase_lock")
+
+func _release_peak_purchase_lock() -> void:
+	_peak_purchase_busy = false
 
 func _new_weapon_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
@@ -1431,38 +1478,92 @@ func _equip_weapon(id: String) -> void:
 		# fails; never falsely say that a successful purchase was not charged.
 		_purchase_notice("WeaponEquipSaveError", "Could not equip weapon", "Your owned weapons are unchanged. Please try equipping it again.")
 
+func _setting_action_allowed() -> bool:
+	return not _collection_moved and Time.get_ticks_msec() >= _collection_suppress_until
+
+func _settings_frame(content: VBoxContainer) -> VBoxContainer:
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var panel := PanelContainer.new()
+	panel.name = "SettingsReferenceFrame"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _raised_box(Color("003982"), Color("13c9ff"), 25, 5))
+	content.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 12)
+	panel.add_child(margin)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	margin.add_child(rows)
+	return rows
+
+func _settings_row(rows: VBoxContainer, label_text: String, texture: Texture2D, node_name: String, green: bool) -> Button:
+	var row := PanelContainer.new()
+	row.name = node_name + "Row"
+	row.custom_minimum_size = Vector2(0, 92)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_stylebox_override("panel", _raised_box(Color("004397"), Color("062455"), 18, 3))
+	rows.add_child(row)
+	var layout := HBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	row.add_child(layout)
+	var icon := TextureRect.new()
+	icon.name = node_name + "Icon"
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2(90, 72)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(icon)
+	var label := _reference_label(31, 4)
+	label.name = node_name + "Label"
+	label.text = label_text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	layout.add_child(label)
+	var button := Button.new()
+	button.name = node_name
+	button.tooltip_text = label_text
+	button.custom_minimum_size = Vector2(152, 72)
+	button.add_theme_font_override("font", REFERENCE_FONT)
+	button.add_theme_font_size_override("font_size", 31)
+	button.add_theme_constant_override("outline_size", 4)
+	button.add_theme_color_override("font_outline_color", Color("06234b"))
+	for property in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		button.add_theme_color_override(property, Color.WHITE)
+	_reference_button_style(button, "button_green.png" if green else "button_blue9.png")
+	button.set_meta("settings_row", row)
+	layout.add_child(button)
+	return button
+
 func _open_settings() -> void:
-	var box := _popup_base("Settings")
-	var sound := Button.new()
-	sound.text = "Sound: %s" % ("ON" if GameState.sound_enabled else "OFF")
-	sound.custom_minimum_size = Vector2(300, 60)
+	var content := _reference_screen_base("Settings")
+	var rows := _settings_frame(content)
+	var sound := _settings_row(rows, "Sound", SETTINGS9_SOUND, "SoundToggleButton", true)
+	sound.text = "ON" if GameState.sound_enabled else "OFF"
 	sound.pressed.connect(func():
+		if not _setting_action_allowed(): return
 		GameState.sound_enabled = not GameState.sound_enabled
 		GameState.save_game()
-		sound.text = "Sound: %s" % ("ON" if GameState.sound_enabled else "OFF"))
-	box.add_child(sound)
-	var haptics := Button.new()
-	haptics.text = "Haptics: %s" % ("ON" if GameState.haptics_enabled else "OFF")
-	haptics.custom_minimum_size = Vector2(300, 60)
+		sound.text = "ON" if GameState.sound_enabled else "OFF")
+	var haptics := _settings_row(rows, "Haptics", SETTINGS9_HAPTICS, "HapticsToggleButton", true)
+	haptics.text = "ON" if GameState.haptics_enabled else "OFF"
 	haptics.pressed.connect(func():
+		if not _setting_action_allowed(): return
 		GameState.haptics_enabled = not GameState.haptics_enabled
 		GameState.save_game()
-		haptics.text = "Haptics: %s" % ("ON" if GameState.haptics_enabled else "OFF"))
-	box.add_child(haptics)
-	var privacy := Button.new()
-	privacy.name = "PrivacyPolicyButton"
-	privacy.text = "Privacy Policy"
-	privacy.custom_minimum_size = Vector2(300, 60)
-	privacy.pressed.connect(_open_privacy_policy)
-	box.add_child(privacy)
-	privacy_options_button = Button.new()
-	privacy_options_button.name = "AdPrivacyOptionsButton"
-	privacy_options_button.text = "Ad Privacy Choices"
-	privacy_options_button.custom_minimum_size = Vector2(300, 60)
-	privacy_options_button.pressed.connect(Ads.show_privacy_options)
-	box.add_child(privacy_options_button)
+		haptics.text = "ON" if GameState.haptics_enabled else "OFF")
+	var privacy := _settings_row(rows, "Privacy Policy", SETTINGS9_PRIVACY, "PrivacyPolicyButton", false)
+	privacy.text = "View"
+	privacy.pressed.connect(func():
+		if _setting_action_allowed(): _open_privacy_policy())
+	privacy_options_button = _settings_row(rows, "Ad Privacy Choices", SETTINGS9_PRIVACY, "AdPrivacyOptionsButton", false)
+	privacy_options_button.text = "View"
+	privacy_options_row = privacy_options_button.get_meta("settings_row") as Control
+	privacy_options_button.pressed.connect(func():
+		if _setting_action_allowed(): Ads.show_privacy_options())
 	_refresh_ad_ui()
-	_add_close(box)
 
 func _open_privacy_policy() -> void:
 	# The platform browser opens the public privacy policy.
@@ -1471,32 +1572,39 @@ func _open_privacy_policy() -> void:
 		_popup("Privacy Policy", "Could not open your browser. Visit: " + PRIVACY_POLICY_URL)
 
 func _open_shop() -> void:
-	var box := _screen_base("SHOP")
-	# These are live controls, not a screenshot: three blue rows and glossy
-	# gold buttons follow the supplied reference while remaining accessible.
-	var shop_panel := box.get_parent().get_parent().get_parent().get_parent() as PanelContainer
-	if shop_panel != null:
-		shop_panel.add_theme_stylebox_override("panel", _box(Color("081e52"), Color("215ccc"), 22, 4))
-	var intro := _font(21, 2)
-	intro.text = "OPTIONAL REWARDS  •  Choose an ad to watch."
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.add_theme_color_override("font_color", Color("d7eaff"))
-	box.add_child(intro)
-	shop_key_balance = _font(20, 2)
+	var content := _reference_screen_base("SHOP")
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var panel := PanelContainer.new()
+	panel.name = "ShopReferenceFrame"
+	panel.custom_minimum_size = Vector2(0, 820)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	panel.add_theme_stylebox_override("panel", _raised_box(Color("002c7d"), Color("10caff"), 27, 5))
+	content.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	margin.add_child(box)
+	shop_key_balance = _reference_label(19, 2, Color("d7eaff"))
 	shop_key_balance.name = "ShopKeyBalance"
 	shop_key_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(shop_key_balance)
-	shop_key_button = _shop_ad_card(box, "KEYS", "Earn 1 key on reward.\nUp to 3 ad views per device day.", SHOP_KEY_ART, "key")
+	shop_key_button = _shop_ad_card(box, "KEYS", "Earn 1 key on reward.\nUp to 3 ad views per device day.", SHOP9_KEY, "key")
 	shop_key_status = _shop_ad_status(box, "KeyAdStatus")
-	shop_cash_button = _shop_ad_card(box, "CASH", "Earn 500 cash on reward.\nNo daily ad limit.", SHOP_CASH_ART, "cash")
+	shop_cash_button = _shop_ad_card(box, "CASH", "Earn 500 cash on reward.\nNo daily ad limit.", SHOP9_CASH, "cash")
 	shop_cash_status = _shop_ad_status(box, "CashAdStatus")
-	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward.\nNo daily ad limit.", SHOP_DIAMOND_ART, "diamonds")
+	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward.\nNo daily ad limit.", SHOP9_DIAMOND, "diamonds")
 	shop_diamond_status = _shop_ad_status(box, "DiamondAdStatus")
 	Ads.prepare_reward_ads()
 	_refresh_ad_ui()
 
 func _shop_ad_status(box: VBoxContainer, node_name: String) -> Label:
-	var status := _font(16, 1)
+	var status := _reference_label(18, 2)
 	status.name = node_name
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_color_override("font_color", Color("c9deff"))
@@ -1506,9 +1614,9 @@ func _shop_ad_status(box: VBoxContainer, node_name: String) -> Label:
 func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: Texture2D, kind: String) -> Button:
 	var card := PanelContainer.new()
 	card.name = "Shop" + title.capitalize() + "Info"
-	card.custom_minimum_size = Vector2(0, 184)
+	card.custom_minimum_size = Vector2(0, 160)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _raised_box(Color("102d69"), Color("276ee1"), 23, 3))
+	card.add_theme_stylebox_override("panel", _raised_box(Color("00419e"), Color("12ceff"), 22, 4))
 	box.add_child(card)
 	var row := HBoxContainer.new()
 	row.name = "RewardRow"
@@ -1516,23 +1624,36 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	card.add_child(row)
 	var art_stage := Control.new()
 	art_stage.name = "RewardArtStage"
-	art_stage.custom_minimum_size = Vector2(128, 145)
+	art_stage.custom_minimum_size = Vector2(138, 134)
 	art_stage.clip_contents = true
 	art_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(art_stage)
+	var background := TextureRect.new()
+	background.name = "RewardTileBackground"
+	background.texture = texture
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_stage.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var lights := ColorRect.new()
 	lights.name = "RotatingRewardLights"
 	lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var light_material := ShaderMaterial.new()
 	light_material.shader = SHOP_LIGHTS
-	light_material.set_shader_parameter("light_color", Color("38ff72") if kind == "cash" else (Color("ffe040") if kind == "key" else Color("27dfff")))
+	var light_color := Color("38ff72") if kind == "cash" else (Color("12dfff") if kind == "key" else Color("27dfff"))
+	# The shader writes COLOR itself, so opacity must be in the uniform rather
+	# than only Control.modulate; keep the reference artwork easy to read.
+	light_color.a = 0.13
+	light_material.set_shader_parameter("light_color", light_color)
 	light_material.set_shader_parameter("rotation_speed", -0.25 if kind == "diamonds" else 0.28)
 	lights.material = light_material
 	art_stage.add_child(lights)
 	lights.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var icon := TextureRect.new()
 	icon.name = "RewardArtwork"
-	icon.texture = texture
+	var foreground_kind := "diamond" if kind == "diamonds" else kind
+	icon.texture = load("res://assets/ui/shop_settings9/%s_foreground.png" % foreground_kind)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1545,12 +1666,12 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	text_col.add_theme_constant_override("separation", 0)
 	row.add_child(text_col)
-	var heading := _font(33, 4)
+	var heading := _reference_label(32, 4)
 	heading.name = "RewardHeading"
 	heading.text = title.capitalize()
 	heading.add_theme_color_override("font_color", Color.WHITE)
 	text_col.add_child(heading)
-	var description := _font(18, 2)
+	var description := _reference_label(18, 2)
 	description.name = "RewardCopy"
 	description.text = message
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1562,7 +1683,7 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	action.alignment = BoxContainer.ALIGNMENT_CENTER
 	action.add_theme_constant_override("separation", 3)
 	row.add_child(action)
-	var reward := _font(25, 4)
+	var reward := _reference_label(24, 4)
 	reward.name = "RewardAmount"
 	reward.text = "+1 KEY" if kind == "key" else ("+500 CASH" if kind == "cash" else "+10 DIAMONDS")
 	reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1573,16 +1694,13 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	button.custom_minimum_size = Vector2(0, 70)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
-	button.icon = SHOP_PLAY if kind != "diamonds" else preload("res://assets/ui/gem.png")
+	button.icon = SHOP_PLAY
 	button.expand_icon = true
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.add_theme_constant_override("icon_max_width", 38)
 	button.add_theme_constant_override("h_separation", 4)
-	var font := FontVariation.new()
-	font.base_font = FONT
-	font.variation_embolden = 1.2
-	button.add_theme_font_override("font", font)
-	button.add_theme_font_size_override("font_size", 25)
+	button.add_theme_font_override("font", REFERENCE_FONT)
+	button.add_theme_font_size_override("font_size", 23)
 	button.add_theme_constant_override("outline_size", 3)
 	button.add_theme_color_override("font_outline_color", Color("241313"))
 	button.add_theme_color_override("font_color", Color.WHITE)
@@ -1622,7 +1740,9 @@ func _request_shop_ad(kind: String) -> void:
 		"diamonds": Ads.request_diamond_ad()
 
 func _refresh_ad_ui() -> void:
-	if is_instance_valid(privacy_options_button):
+	if is_instance_valid(privacy_options_row):
+		privacy_options_row.visible = Ads.privacy_options_required()
+	elif is_instance_valid(privacy_options_button):
 		privacy_options_button.visible = Ads.privacy_options_required()
 	if is_instance_valid(shop_key_button):
 		if is_instance_valid(shop_key_balance):
@@ -1647,63 +1767,8 @@ func _refresh_ad_ui() -> void:
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
-func _open_upgrades() -> void:
-	var box := _popup_base("Stat Upgrades")
-	var kinds := [["health", "Health (+100)"], ["damage", "Damage (+1)"], ["speed", "Speed (+14)"]]
-	for k in kinds:
-		var kind := String(k[0])
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		var l := _font(24, 0)
-		l.text = "%s  Lv %d" % [k[1], int(GameState.upgrades[kind])]
-		l.custom_minimum_size = Vector2(260, 50)
-		row.add_child(l)
-		var b := Button.new()
-		b.name = "UpgradeButton_" + kind
-		var maxed: bool = int(GameState.upgrades[kind]) >= 5
-		b.text = "MAX" if maxed else "%d cash" % GameState.upgrade_cost(kind)
-		b.disabled = maxed or GameState.cash < GameState.upgrade_cost(kind)
-		b.custom_minimum_size = Vector2(140, 50)
-		b.pressed.connect(_confirm_upgrade.bind(kind))
-		row.add_child(b)
-		box.add_child(row)
-	_add_close(box)
-
-func _confirm_upgrade(kind: String) -> void:
-	if not GameState.upgrades.has(kind) or kind not in ["health", "damage", "speed"]: return
-	var level := int(GameState.upgrades[kind])
-	var price: int = GameState.upgrade_cost(kind)
-	var names := {"health": "Health (+100)", "damage": "Damage (+1)", "speed": "Speed (+14)"}
-	if level >= 5:
-		_purchase_notice("UpgradeMaxed", "Upgrade maxed", "This stat is already at its maximum level.")
-		return
-	if GameState.cash < price:
-		_purchase_notice("UpgradeInsufficientFunds", "Not enough cash", "Need %d cash for this upgrade." % price)
-		return
-	var detail := "STAT UPGRADE • LEVEL %d TO %d" % [level, level + 1]
-	var dialog := _create_purchase_confirmation("UpgradePurchaseConfirmation", String(names[kind]), kind, "upgrade", price, "cash", detail)
-	if dialog == null: return
-	var handled := [false]
-	dialog.confirmed.connect(func():
-		if handled[0]: return
-		handled[0] = true
-		dialog.hide()
-		dialog.queue_free()
-		# Never charge a higher price than the one the player reviewed.
-		if int(GameState.upgrades[kind]) != level or GameState.upgrade_cost(kind) != price:
-			_purchase_notice("UpgradePriceChanged", "Upgrade changed", "The level or price changed. Please review it again; no cash was spent.")
-		elif GameState.cash < price:
-			_purchase_notice("UpgradeInsufficientFunds", "Not enough cash", "Need %d cash for this upgrade." % price)
-		elif GameState.buy_upgrade(kind):
-			_open_upgrades()
-			_refresh_values()
-		else:
-			_purchase_notice("UpgradePurchaseSaveError", "Could not buy upgrade", "The purchase was not saved. Your cash and upgrade level are unchanged."))
-	dialog.canceled.connect(func():
-		if handled[0]: return
-		handled[0] = true
-		dialog.queue_free())
-	_show_purchase_confirmation(dialog)
+# The Stat Upgrades screen has been removed from navigation. Existing saved
+# upgrades remain in GameState and continue contributing their purchased stats.
 
 func _open_level_select() -> void:
 	var box := _popup_base("Select Level")
@@ -1892,6 +1957,7 @@ func _close_overlay() -> void:
 	shop_diamond_button = null
 	shop_diamond_status = null
 	privacy_options_button = null
+	privacy_options_row = null
 	overlay_safe = null
 	overlay_inset = Vector2.ZERO
 	overlay_extra_top = 0.0

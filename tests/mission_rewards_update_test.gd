@@ -254,9 +254,9 @@ func _run() -> void:
 			var shine := button.get_node_or_null("WatchAdShine") as Control
 			check(shine != null and shine.mouse_filter == Control.MOUSE_FILTER_IGNORE, name + " glow cannot intercept input")
 	check(home.find_child("ShopCashInfo", true, false) != null and home.find_child("ShopDiamondsInfo", true, false) != null, "cash and diamond rewards have separate visible cards")
-	var shop_panel := home.overlay_safe.get_child(0) as PanelContainer
+	var shop_panel := home.find_child("ShopReferenceFrame", true, false) as PanelContainer
 	var shop_style := shop_panel.get_theme_stylebox("panel") as StyleBoxFlat if shop_panel != null else null
-	check(shop_style != null and shop_style.bg_color.is_equal_approx(Color("081e52")), "Shop uses the requested dark-blue panel palette")
+	check(shop_style != null and shop_style.bg_color.is_equal_approx(Color("002c7d")), "Shop uses the new reference blue panel")
 	check(home.find_child("TwentyWeaponGrid", true, false) == null, "reward shop does not replace independent Knives")
 	home._close_overlay(); await process_frame
 	gs.cash += 1; ads.changed.emit(); await process_frame

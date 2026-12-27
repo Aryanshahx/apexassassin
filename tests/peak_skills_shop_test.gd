@@ -240,15 +240,14 @@ func _run() -> void:
 	var stock_before: int = gs.peak_skill_count("grenade")
 	home.find_child("BuyGrenade",true,false).pressed.emit(); await process_frame
 	var skill_confirmation = home.find_child("SkillPurchaseConfirmation", true, false)
-	check(skill_confirmation != null and gs.peak_skill_count("grenade") == stock_before and gs.cash == 1000, "Knives button asks before spending on a grenade")
-	if skill_confirmation != null: skill_confirmation.emit_signal("confirmed")
+	check(skill_confirmation == null and gs.peak_skill_count("grenade") == stock_before + 1 and gs.cash == 900, "Knives button buys one grenade without a confirmation")
 	await process_frame
-	check(gs.peak_skill_count("grenade") == stock_before + 1 and gs.cash == 900, "confirming the grenade purchases exactly one")
+	check(gs.peak_skill_count("grenade") == stock_before + 1 and gs.cash == 900, "the immediate grenade purchase remains exactly one")
 	home._open_settings(); await process_frame
 	check(home.find_child("BuildIdentity",true,false) == null, "Settings has no build text")
 	var settings_buttons := []
 	for button in home.overlay.find_children("*","Button",true,false): settings_buttons.append((button as Button).text)
-	check(not settings_buttons.has("Select Level") and settings_buttons.has("Privacy Policy"), "level select removed; privacy policy remains")
+	check(not settings_buttons.has("Select Level") and home.find_child("PrivacyPolicyButton",true,false) != null, "level select removed; privacy policy remains")
 	home.queue_free(); await process_frame
 
 	# Exercise an actual level and real input routing in a half-size viewport.

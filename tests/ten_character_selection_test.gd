@@ -115,7 +115,7 @@ func run_checks() -> void:
 	await process_frame
 	var weapon_grid := home.find_child("TwentyWeaponGrid",true,false)
 	check(weapon_grid != null and weapon_grid.get_child_count() == 20, "home displays the twenty pictured melee weapon cards")
-	check(home.find_child("StatUpgradesButton",true,false) != null, "existing stat upgrades remain available")
+	check(home.find_child("StatUpgradesButton",true,false) == null, "stat upgrade navigation is removed")
 	home._on_new_weapon_pressed("thor")
 	await process_frame
 	await process_frame

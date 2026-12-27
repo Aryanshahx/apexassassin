@@ -4,8 +4,12 @@ extends Control
 ## button labels/actions are live controls. GameState commits all progress and
 ## currency before this display is constructed; this screen never pays rewards.
 const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
-const WIN_SHELL := preload("res://assets/ui/result_reference8/win_shell.png")
-const LOSS_SHELL := preload("res://assets/ui/result_reference8/loss_shell.png")
+const WIN_SHELL := preload("res://assets/ui/shop_settings9/win_shell_no_banner.png")
+const LOSS_SHELL := preload("res://assets/ui/shop_settings9/loss_shell_no_banner.png")
+const RESULT_HALO := preload("res://scripts/ui/result_halo9.gdshader")
+const PORTRAIT_MASK := preload("res://scripts/ui/result_portrait_mask9.gdshader")
+const PERFORMANCE_CAPTION := preload("res://assets/ui/shop_settings9/performance_caption.png")
+const ENEMIES_CAPTION := preload("res://assets/ui/shop_settings9/enemies_caption.png")
 const STAR_ON := preload("res://assets/ui/result_reference8/star_on.png")
 const STAR_OFF := preload("res://assets/ui/result_reference8/star_off.png")
 const HOME_ICON := preload("res://assets/ui/result_reference8/home_icon.png")
@@ -13,10 +17,13 @@ const BONUS_TITLE_PATCH := preload("res://assets/ui/result_reference8/bonus_titl
 const BONUS_PERFORMANCE_PATCH := preload("res://assets/ui/result_reference8/bonus_performance_patch.png")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
-# Artwork is the supplied 1024x1536 image cropped by 64px on the left and
-# right and by 71px at the transparent bottom. No checkerboard is shipped.
-const CARD_SIZE := Vector2(896, 1465)
+# Coordinates remain in the original reference space. The removed banners
+# are trimmed away, and the remaining blue panels get a clean reconstructed
+# top rim so they can use the available safe area without a huge empty gap.
+const ORIGINAL_CARD_HEIGHT := 1465.0
+const CARD_WIDTH := 896.0
 const REFERENCE_LEFT := 64.0
+var _card_top := 348.0
 
 class Stars extends Control:
 	var earned := 3
@@ -65,7 +72,7 @@ func _style(bg: Color, border: Color, radius: int, width: int = 2) -> StyleBoxFl
 # Positions below use the original reference pixels. The transparent margin at
 # the left was cropped, so this keeps the dimensions easy to review.
 func _at(x: float, y: float) -> Vector2:
-	return Vector2(x - REFERENCE_LEFT, y)
+	return Vector2(x - REFERENCE_LEFT, y - _card_top)
 
 func _font() -> FontVariation:
 	var font := FontVariation.new()
@@ -169,6 +176,8 @@ func setup(data: Dictionary, actions: Array) -> void:
 	result_data = data.duplicate(true)
 	var won := bool(data.get("won", false))
 	var bonus := bool(data.get("bonus", false))
+	_card_top = 348.0 if won else 381.0
+	var card_size := Vector2(CARD_WIDTH, ORIGINAL_CARD_HEIGHT - _card_top)
 	name = "VictoryScreen" if won else "DefeatScreen"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -184,11 +193,11 @@ func setup(data: Dictionary, actions: Array) -> void:
 	add_child(safe_center)
 	var card := Control.new()
 	card.name = "ResultCard"
-	card.custom_minimum_size = CARD_SIZE
-	card.size = CARD_SIZE
+	card.custom_minimum_size = card_size
+	card.size = card_size
 	card.clip_contents = true
 	safe_center.add_child(card)
-	var shell := _icon(card, "ReferenceResultArtwork", WIN_SHELL if won else LOSS_SHELL, Vector2.ZERO, CARD_SIZE)
+	var shell := _icon(card, "ReferenceResultArtwork", WIN_SHELL if won else LOSS_SHELL, Vector2.ZERO, card_size)
 	shell.tooltip_text = "Victory" if won else "Mission failed"
 
 	var level := int(data.get("level", 1))
@@ -204,9 +213,30 @@ func setup(data: Dictionary, actions: Array) -> void:
 	# the variable bonus title is a live label on a clean reference background.
 	title_label.visible = won and bonus
 
-	var portrait_at := _at(389, 573 if won else 609)
-	var portrait := _icon(card, "SelectedCharacter", Choice.portrait(str(data.get("look", "standard"))), portrait_at, Vector2(246, 277 if won else 280))
+	# A new antialiased circular medallion covers the old imperfect raster
+	# cutout. The shader rotates rays and glints continuously without changing
+	# any reward or gameplay state. The actual selected portrait is masked to
+	# the circular interior, with the original aspect ratio preserved.
+	var portrait_center := _at(512, 703 if won else 752)
+	var halo := ColorRect.new()
+	halo.name = "PortraitRotatingLights"
+	halo.position = portrait_center - Vector2(244, 244)
+	halo.size = Vector2(488, 488)
+	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var light_material := ShaderMaterial.new()
+	light_material.shader = RESULT_HALO
+	light_material.set_shader_parameter("light_color", Color("12e8ff") if won else Color("ff5f63"))
+	light_material.set_shader_parameter("disk_color", Color("00274e") if won else Color("002d42"))
+	light_material.set_shader_parameter("spin_speed", 0.65 if won else -0.65)
+	halo.material = light_material
+	card.add_child(halo)
+	var portrait := _icon(card, "SelectedCharacter", Choice.portrait(str(data.get("look", "standard"))), portrait_center - Vector2(142, 142), Vector2(284, 284))
+	portrait.stretch_mode = TextureRect.STRETCH_SCALE
+	var portrait_material := ShaderMaterial.new()
+	portrait_material.shader = PORTRAIT_MASK
+	portrait.material = portrait_material
 	if won and not bonus:
+		_icon(card, "PerformanceCaption", PERFORMANCE_CAPTION, _at(409, 853), Vector2(210, 31))
 		var stars := Stars.new()
 		stars.name = "EarnedStars"
 		stars.earned = clampi(int(data.get("stars", 0)), 0, 3)
@@ -219,6 +249,7 @@ func setup(data: Dictionary, actions: Array) -> void:
 	elif won:
 		_label(card, "BonusStatus", "BONUS MISSION CLEARED", _at(350, 877), Vector2(330, 72), 34, Color("ffe889"), HORIZONTAL_ALIGNMENT_CENTER, 5)
 	else:
+		_icon(card, "EnemiesCaption", ENEMIES_CAPTION, _at(378, 909), Vector2(274, 34))
 		_label(card, "EliminationsValue", "%d / %d" % [int(data.get("kills", 0)), int(data.get("total", 0))], _at(400, 939), Vector2(230, 65), 67, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 7, Color("08142e"))
 
 	if won:

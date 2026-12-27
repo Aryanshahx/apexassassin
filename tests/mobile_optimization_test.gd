@@ -97,7 +97,9 @@ func _run() -> void:
  for safe: Rect2 in layouts:
   home._layout_overlay(safe)
   await process_frame
-  check(is_instance_valid(home.overlay_safe) and Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale).is_equal_approx(safe), "settings safe container reflows without closing: expected %s got %s" % [safe,Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale)])
+  var settings_top := minf(44.0, maxf(0.0, safe.size.y * 0.08))
+  var settings_safe := Rect2(safe.position + Vector2(0,settings_top), safe.size - Vector2(0,settings_top))
+  check(is_instance_valid(home.overlay_safe) and Rect2(home.overlay_safe.position,home.overlay_safe.size*home.overlay_safe.scale).is_equal_approx(settings_safe), "settings selection-style safe container reflows without closing")
   var identity := home.find_child("BuildIdentity",true,false) as Label
   check(identity == null, "settings no longer displays build text")
  home._close_overlay()

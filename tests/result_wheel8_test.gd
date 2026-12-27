@@ -48,7 +48,7 @@ func _run() -> void:
 	var art := win.find_child("ReferenceResultArtwork", true, false) as TextureRect
 	check(art != null and art.texture == Result.WIN_SHELL, "victory uses the supplied reference shell")
 	var img := Result.WIN_SHELL.get_image()
-	check(img != null and img.get_size() == Vector2i(896,1465) and img.get_pixel(0,0).a < 0.01, "victory artwork's baked checkerboard is transparent")
+	check(img != null and img.get_size() == Vector2i(896,1117) and img.get_pixel(0,0).a < 0.01, "trimmed banner-free victory shell retains transparent corners")
 	var stars = win.find_child("EarnedStars", true, false)
 	check(stars != null and stars.earned == 2 and stars.star_on == Result.STAR_ON and stars.star_off == Result.STAR_OFF, "two earned stars use the reference on/off artwork")
 	check(label(win,"CashAmount").text == "+0" and label(win,"CashBalance").text == "TOTAL 379" and label(win,"GemAmount").text == "+0" and label(win,"GemBalance").text == "TOTAL 10", "reward and total labels start at the actual pre-award totals")

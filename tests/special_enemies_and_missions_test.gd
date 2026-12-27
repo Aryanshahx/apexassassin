@@ -136,7 +136,8 @@ func _run() -> void:
 	var after_new: int = gs.cash
 	home._claim_mission(4)
 	check(gs.cash == after_new, "new milestone cannot pay twice")
-	check(home.cash_label.text == str(after_new), "claim updates the displayed balance")
+	await create_timer(1.3).timeout
+	check(home.cash_label.text == str(after_new), "claim count-up finishes at the actual balance")
 	gs.mission_claims["future_unknown"] = true
 	gs.save_game()
 	gs.cash = 0; gs.mission_claims = {}; gs.mission1_claimed = false

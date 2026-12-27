@@ -110,14 +110,14 @@ func _run() -> void:
 	# Screen-size fitting, including a resize while the confirmation stays open.
 	for screen in [Vector2i(320,568), Vector2i(360,640), Vector2i(720,1280), Vector2i(720,1600), Vector2i(900,500)]:
 		root.size = screen; await wait_frames()
-		home._buy_peak_skill("smoke"); await wait_frames()
-		var d = home.find_child("SkillPurchaseConfirmation", true, false) as ConfirmationDialog
-		check(d != null, str(screen) + " opens smoke confirmation")
+		home._confirm_weapon("knife"); await wait_frames()
+		var d = home.find_child("WeaponPurchaseConfirmation", true, false) as ConfirmationDialog
+		check(d != null, str(screen) + " opens weapon confirmation")
 		if d != null:
 			var safe := ScreenUtil.safe_rect(root)
 			check(safe.grow(2).encloses(Rect2(Vector2(d.position), Vector2(d.size))), str(screen) + " confirmation fits visible safe rectangle")
-			var icon := d.find_child("PurchaseItemArtwork", true, false) as TextureRect
-			check(icon != null and icon.texture == SMOKE, str(screen) + " displays actual smoke art")
+			var icon := d.find_child("PurchaseWeaponArtwork", true, false) as TextureRect
+			check(icon != null and icon.texture == Choice.weapon_icon("knife"), str(screen) + " displays actual weapon art")
 			var confirm := d.find_child("ConfirmPurchase", true, false) as Control
 			var cancel := d.find_child("CancelPurchase", true, false) as Control
 			var inside := Rect2(Vector2.ZERO, Vector2(d.size) / d.content_scale_factor).grow(2)
@@ -125,8 +125,8 @@ func _run() -> void:
 			d.emit_signal("canceled")
 		await wait_frames()
 	root.size = Vector2i(720,1280); await wait_frames()
-	home._buy_peak_skill("smoke"); await wait_frames()
-	var d = home.find_child("SkillPurchaseConfirmation", true, false) as ConfirmationDialog
+	home._confirm_weapon("knife"); await wait_frames()
+	var d = home.find_child("WeaponPurchaseConfirmation", true, false) as ConfirmationDialog
 	root.size = Vector2i(320,568); await wait_frames()
 	if d != null:
 		var safe := ScreenUtil.safe_rect(root)
@@ -170,55 +170,27 @@ func _run() -> void:
 	check(gs.gems == 850 and gs.is_weapon_unlocked("trident"), "diamond weapon double confirmation charges once")
 	var before_cash: int = gs.cash
 	var before_grenades: int = gs.peak_skill_count("grenade")
-	home.find_child("BuyGrenade", true, false).pressed.emit(); await wait_frames()
-	d = home.find_child("SkillPurchaseConfirmation", true, false)
-	check_dialog(d, "Hand Grenade", 100, "cash", "grenade refill")
-	if d != null:
-		var art := d.find_child("PurchaseItemArtwork", true, false) as TextureRect
-		check(art != null and art.texture == GRENADE and gs.cash == before_cash and gs.peak_skill_count("grenade") == before_grenades, "grenade button opens exact art/price without spending")
-		d.emit_signal("confirmed"); d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash - 100 and gs.peak_skill_count("grenade") == before_grenades + 1, "grenade double confirm buys one refill")
+	var grenade_button := home.find_child("BuyGrenade", true, false) as Button
+	grenade_button.pressed.emit(); grenade_button.pressed.emit(); await wait_frames()
+	check(home.find_child("SkillPurchaseConfirmation", true, false) == null, "grenade refill has no confirmation")
+	check(gs.cash == before_cash - 100 and gs.peak_skill_count("grenade") == before_grenades + 1, "duplicate signal from old grenade button buys only one refill")
 	before_cash = gs.cash
 	var before_smoke: int = gs.peak_skill_count("smoke")
-	home.find_child("BuySmoke", true, false).pressed.emit(); await wait_frames()
-	d = home.find_child("SkillPurchaseConfirmation", true, false)
-	check_dialog(d, "Smoke", 75, "cash", "smoke refill")
-	if d != null: d.emit_signal("canceled"); d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash and gs.peak_skill_count("smoke") == before_smoke, "smoke cancel and late confirm do not spend")
-	home._buy_peak_skill("smoke"); await wait_frames()
-	d = home.find_child("SkillPurchaseConfirmation", true, false)
-	if d != null: d.emit_signal("confirmed"); d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash - 75 and gs.peak_skill_count("smoke") == before_smoke + 1, "smoke double confirm buys one refill")
-
-	home._open_upgrades(); await wait_frames()
-	before_cash = gs.cash
-	home.find_child("UpgradeButton_health", true, false).pressed.emit(); await wait_frames()
-	d = home.find_child("UpgradePurchaseConfirmation", true, false)
-	check_dialog(d, "Health (+100)", 100, "cash", "health upgrade")
-	check(gs.cash == before_cash and int(gs.upgrades.health) == 0, "upgrade button does not spend before approval")
-	if d != null: d.emit_signal("confirmed"); d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash - 100 and int(gs.upgrades.health) == 1, "upgrade double confirmation charges once")
+	(home.find_child("BuySmoke", true, false) as Button).pressed.emit(); await wait_frames()
+	check(home.find_child("SkillPurchaseConfirmation", true, false) == null and gs.cash == before_cash - 75 and gs.peak_skill_count("smoke") == before_smoke + 1, "smoke refill buys immediately without confirmation")
 	gs.load_game()
-	check(gs.cash == before_cash - 100 and int(gs.upgrades.health) == 1, "upgrade and cash persist together")
-	home._confirm_upgrade("damage"); await wait_frames()
-	d = home.find_child("UpgradePurchaseConfirmation", true, false)
-	check_dialog(d, "Damage (+1)", 100, "cash", "damage upgrade")
-	before_cash = gs.cash; gs.upgrades.damage = 1
-	if d != null: d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash and int(gs.upgrades.damage) == 1 and home.find_child("UpgradePriceChanged", true, false) != null, "changed upgrade quote is rejected without charging a higher price")
-	await close_notice(home, "UpgradePriceChanged")
-	home._confirm_upgrade("speed"); await wait_frames()
-	d = home.find_child("UpgradePurchaseConfirmation", true, false)
-	check_dialog(d, "Speed (+14)", 100, "cash", "speed upgrade")
-	if d != null:
-		d.hide(); d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == before_cash and int(gs.upgrades.speed) == 0, "platform hide cancels and disarms late confirmation")
+	check(gs.cash == before_cash - 75 and gs.peak_skill_count("smoke") == before_smoke + 1, "direct smoke purchase is saved once")
+	home._open_knives(); await wait_frames()
+	check(home.find_child("StatUpgradesButton", true, false) == null and not home.has_method("_open_upgrades"), "Stat Upgrades navigation and screen are removed")
+	gs.upgrades = {"health":0, "damage":0, "speed":0}
+	var base_health: float = gs.max_health()
+	var base_damage: int = gs.player_damage()
+	var base_speed: float = gs.player_speed()
+	gs.upgrades = {"health":2, "damage":1, "speed":3}
+	check(is_equal_approx(gs.max_health(), base_health + 200.0) and gs.player_damage() == base_damage + 1 and gs.player_speed() > base_speed, "previously purchased upgrade effects still apply")
+	gs.save_game(); gs.upgrades = {"health":0, "damage":0, "speed":0}; gs.load_game()
+	check(gs.upgrades == {"health":2, "damage":1, "speed":3} and is_equal_approx(gs.max_health(), base_health + 200.0), "purchased upgrade levels and effects survive reload")
+	before_cash = gs.cash
 	home._open_assassins("standard"); await wait_frames()
 	home._confirm_standard("speed_10"); await wait_frames()
 	d = home.find_child("StandardPurchaseConfirmation", true, false)
@@ -228,12 +200,9 @@ func _run() -> void:
 	await wait_frames()
 	check(not gs.is_standard_unlocked("speed_10") and gs.cash == before_cash and home.overlay != null, "Android Back cancels purchase without closing the collection or charging")
 	home._open_knives(); await wait_frames()
-	home._buy_peak_skill("smoke"); await wait_frames()
-	d = home.find_child("SkillPurchaseConfirmation", true, false)
 	gs.cash = 0
-	if d != null: d.emit_signal("confirmed")
-	await wait_frames()
-	check(gs.cash == 0 and gs.peak_skill_count("smoke") == before_smoke + 1 and home.find_child("SkillInsufficientFunds", true, false) != null, "wallet is rechecked at confirmation and insufficient funds are explained")
+	home._buy_peak_skill("smoke"); await wait_frames()
+	check(gs.cash == 0 and gs.peak_skill_count("smoke") == before_smoke + 1 and home.find_child("SkillInsufficientFunds", true, false) != null, "direct purchase checks funds and explains insufficiency")
 	await close_notice(home, "SkillInsufficientFunds")
 	gs.cash = 1000
 	gs.peak_stock.smoke = gs.PEAK_SKILL_STOCK_LIMIT
