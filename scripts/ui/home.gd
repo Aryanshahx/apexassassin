@@ -94,6 +94,8 @@ var shop_diamond_status: Label
 var privacy_options_button: Button
 var privacy_options_row: Control
 var _peak_purchase_busy := false
+var peak_upgrade_modal: Control
+var peak_upgrade_stage: Control
 var active_locker: Control
 var active_purchase_confirmation: ConfirmationDialog
 # Collection swipes begin over cards as well as empty space. A completed drag
@@ -226,6 +228,7 @@ func _fit() -> void:
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	_layout_in_safe_rect(safe)
 	_layout_overlay(safe)
+	_layout_peak_upgrade(safe)
 
 func _layout_overlay(safe: Rect2) -> void:
 	overlay_last_safe = safe
@@ -1519,7 +1522,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 	box.add_child(_reference_heading_line("PEAK SKILLS", Color("ffe037"), Color("ffda38"), "PeakSkillsHeading"))
 	var tip := _reference_label(18, 2, Color("ddf5ff"))
 	tip.name = "PeakSkillUpgradeHint"
-	tip.text = "Carry refills each attempt  •  Area radius: 100% / 125% / 150%"
+	tip.text = "Upgrade carry and area  •  + buys one refill"
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tip)
@@ -1531,7 +1534,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var kind := String(item[0])
 		var panel := Panel.new()
 		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
-		panel.custom_minimum_size = Vector2(0, 350)
+		panel.custom_minimum_size = Vector2(0, 270)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.add_theme_stylebox_override("panel", _reference_style("peak_card_grenade.png" if kind == "grenade" else "peak_card_smoke.png"))
 		row.add_child(panel)
@@ -1558,37 +1561,151 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		stock.offset_left = 2; stock.offset_right = -2; stock.offset_top = 118; stock.offset_bottom = 145
 		stock.clip_text = true
 		panel.add_child(stock)
+		# One large upgrade action plus a separately priced, right-hand refill.
+		var upgrade := Button.new()
+		upgrade.name = "OpenGrenadeUpgrade" if kind == "grenade" else "OpenSmokeUpgrade"
+		upgrade.text = "UPGRADE"
+		upgrade.anchor_right = 1.0
+		upgrade.offset_left = 10; upgrade.offset_right = -126; upgrade.offset_top = 148; upgrade.offset_bottom = 244
+		_selection_action(upgrade, false)
+		upgrade.add_theme_font_size_override("font_size", 21)
+		upgrade.tooltip_text = "Open %s carry and area upgrades" % kind
+		upgrade.pressed.connect(_open_peak_upgrade.bind(kind))
+		panel.add_child(upgrade)
 		var refill := Button.new()
 		refill.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
 		var amount := int(GameState.PEAK_SKILL_PRICES[kind])
-		refill.text = "REFILL +1  %d" % amount
-		refill.anchor_right = 1.0
-		refill.offset_left = 10; refill.offset_right = -10; refill.offset_top = 148; refill.offset_bottom = 207
+		refill.text = "+ %d" % amount
+		refill.anchor_left = 1.0; refill.anchor_right = 1.0
+		refill.offset_left = -118; refill.offset_right = -10; refill.offset_top = 148; refill.offset_bottom = 244
 		_selection_action(refill, false)
 		refill.add_theme_font_size_override("font_size", 18)
-		_selection_price_icon(refill, "cash", "Buy 1 %s for %d cash" % [kind, amount])
+		_selection_price_icon(refill, "cash", "Refill +1 %s for %d cash" % [kind, amount])
 		refill.disabled = GameState.cash < amount or count >= GameState.PEAK_SKILL_STOCK_LIMIT
 		if refill.disabled: refill.modulate = Color(0.7, 0.7, 0.7)
 		refill.pressed.connect(_buy_peak_skill.bind(kind))
 		panel.add_child(refill)
-		for entry in [["capacity", "CARRY", 211], ["coverage", "AREA", 277]]:
-			var upgrade := String(entry[0]); var title := String(entry[1]); var top := float(entry[2])
-			var level := GameState.peak_upgrade_level(kind, upgrade)
-			var price := GameState.peak_upgrade_price(kind, upgrade)
-			var action := Button.new()
-			action.name = ("Grenade" if kind == "grenade" else "Smoke") + ("CarryUpgrade" if upgrade == "capacity" else "AreaUpgrade")
-			action.text = "%s %d/3  %d" % [title, level, price] if price > 0 else "%s %d/3  MAX" % [title, level]
-			action.anchor_right = 1.0
-			action.offset_left = 10; action.offset_right = -10; action.offset_top = top; action.offset_bottom = top + 60
-			_selection_action(action, false)
-			action.add_theme_font_size_override("font_size", 18)
-			if price > 0:
-				var description := "Upgrade %s %s from %d to %d for %d cash" % [kind, title.to_lower(), level, level + 1, price]
-				_selection_price_icon(action, "cash", description)
-			action.disabled = price <= 0 or GameState.cash < price
-			if action.disabled: action.modulate = Color(0.72, 0.72, 0.72)
-			action.pressed.connect(_buy_peak_upgrade.bind(kind, upgrade))
-			panel.add_child(action)
+		var refill_hint := _reference_label(15, 2, Color("d9f3ff"))
+		refill_hint.name = "RefillHint"
+		refill_hint.text = "REFILL +1"
+		refill_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		refill_hint.anchor_left = 1.0; refill_hint.anchor_right = 1.0
+		refill_hint.offset_left = -118; refill_hint.offset_right = -10; refill_hint.offset_top = 244; refill_hint.offset_bottom = 268
+		panel.add_child(refill_hint)
+
+func _layout_peak_upgrade(safe: Rect2) -> void:
+	if not is_instance_valid(peak_upgrade_stage): return
+	var wanted := Vector2(620, 538)
+	var available := (safe.size - Vector2(28, 28)).max(Vector2.ONE)
+	var s := minf(1.0, minf(available.x / wanted.x, available.y / wanted.y))
+	peak_upgrade_stage.scale = Vector2.ONE * s
+	peak_upgrade_stage.position = safe.position + (safe.size - wanted * s) * 0.5
+
+func _close_peak_upgrade() -> void:
+	if is_instance_valid(peak_upgrade_modal):
+		peak_upgrade_modal.hide()
+		peak_upgrade_modal.queue_free()
+	peak_upgrade_modal = null
+	peak_upgrade_stage = null
+
+func _peak_upgrade_backdrop_input(event: InputEvent) -> void:
+	if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION):
+		_close_peak_upgrade()
+		get_viewport().set_input_as_handled()
+
+func _open_peak_upgrade(kind: String, reopening: bool = false) -> void:
+	if kind not in ["grenade", "smoke"] or not is_instance_valid(overlay): return
+	if not reopening and (_collection_moved or Time.get_ticks_msec() < _collection_suppress_until or _peak_purchase_busy): return
+	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion(): return
+	_close_peak_upgrade()
+	peak_upgrade_modal = Control.new()
+	peak_upgrade_modal.name = "PeakUpgradeModal"
+	peak_upgrade_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(peak_upgrade_modal)
+	peak_upgrade_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.name = "PeakUpgradeBackdrop"
+	dim.color = Color(0.01, 0.025, 0.10, 0.78)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	peak_upgrade_modal.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_peak_upgrade_backdrop_input)
+	peak_upgrade_stage = Panel.new()
+	peak_upgrade_stage.name = "PeakUpgradePanel"
+	peak_upgrade_stage.size = Vector2(620, 538)
+	peak_upgrade_stage.mouse_filter = Control.MOUSE_FILTER_STOP
+	(peak_upgrade_stage as Panel).add_theme_stylebox_override("panel", _raised_box(Color("063a8a"), Color("20d7ff"), 27, 5))
+	peak_upgrade_modal.add_child(peak_upgrade_stage)
+	_layout_peak_upgrade(ScreenUtil.safe_rect(get_viewport()))
+	var title := _reference_label(34, 4)
+	title.name = "PeakUpgradeTitle"
+	title.text = "GRENADE UPGRADES" if kind == "grenade" else "SMOKE UPGRADES"
+	title.position = Vector2(24, 23); title.size = Vector2(458, 54)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.clip_text = true
+	peak_upgrade_stage.add_child(title)
+	var close := Button.new()
+	close.name = "ClosePeakUpgrade"
+	close.text = "X"
+	close.position = Vector2(506, 13); close.size = Vector2(96, 96)
+	_reference_button_style(close, "close_red.png")
+	# The referenced red art already contains the X.
+	close.text = ""
+	close.tooltip_text = "Close upgrades"
+	close.pressed.connect(_close_peak_upgrade)
+	peak_upgrade_stage.add_child(close)
+	var wallet := _reference_label(23, 3, Color("ffe276"))
+	wallet.name = "PeakUpgradeWallet"
+	wallet.text = "YOUR CASH: %d" % GameState.cash
+	wallet.position = Vector2(28, 93); wallet.size = Vector2(480, 38)
+	wallet.clip_text = true
+	peak_upgrade_stage.add_child(wallet)
+	var intro := _reference_label(20, 2, Color("d9f4ff"))
+	intro.text = "Permanent upgrades  •  each use still throws one"
+	intro.position = Vector2(28, 140); intro.size = Vector2(560, 32)
+	intro.clip_text = true
+	peak_upgrade_stage.add_child(intro)
+	for entry in [["capacity", "CARRY", 178.0], ["coverage", "AREA", 322.0]]:
+		var upgrade := String(entry[0]); var heading := String(entry[1]); var top := float(entry[2])
+		var level := GameState.peak_upgrade_level(kind, upgrade)
+		var price := GameState.peak_upgrade_price(kind, upgrade)
+		var row := Panel.new()
+		row.name = "CarryUpgradeRow" if upgrade == "capacity" else "AreaUpgradeRow"
+		row.position = Vector2(20, top); row.size = Vector2(580, 132)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_stylebox_override("panel", _box(Color("062a69"), Color("328ddd"), 18, 3))
+		peak_upgrade_stage.add_child(row)
+		var row_title := _reference_label(29, 3)
+		row_title.text = "%s %d/3" % [heading, level]
+		row_title.position = Vector2(17, 15); row_title.size = Vector2(320, 38)
+		row.add_child(row_title)
+		var detail := _reference_label(19, 2, Color("d7f1ff"))
+		if upgrade == "capacity":
+			detail.text = "%d to %d per attempt" % [level, level + 1] if price > 0 else "3 per attempt"
+		else:
+			var percentages := [100, 125, 150]
+			detail.text = "Radius %d%% to %d%%" % [percentages[level - 1], percentages[level]] if price > 0 else "Radius 150%"
+		detail.position = Vector2(17, 68); detail.size = Vector2(320, 34)
+		detail.clip_text = true
+		row.add_child(detail)
+		var action := Button.new()
+		action.name = ("Grenade" if kind == "grenade" else "Smoke") + ("CarryUpgrade" if upgrade == "capacity" else "AreaUpgrade")
+		action.position = Vector2(354, 18); action.size = Vector2(208, 96)
+		action.text = str(price) if price > 0 else "MAX"
+		_selection_action(action, false)
+		action.add_theme_font_size_override("font_size", 24)
+		if price > 0:
+			_selection_price_icon(action, "cash", "Upgrade %s %s from %d to %d for %d cash" % [kind, heading.to_lower(), level, level + 1, price])
+		action.disabled = price <= 0 or GameState.cash < price
+		if action.disabled: action.modulate = Color(0.72, 0.72, 0.72)
+		action.pressed.connect(_buy_peak_upgrade.bind(kind, upgrade))
+		row.add_child(action)
+	var footer := _reference_label(19, 2, Color("d9f4ff"))
+	footer.text = "Your unused skill stock remains in reserve."
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.position = Vector2(24, 486); footer.size = Vector2(572, 32)
+	footer.clip_text = true
+	peak_upgrade_stage.add_child(footer)
 
 func _buy_peak_upgrade(kind: String, upgrade: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until or _peak_purchase_busy: return
@@ -1605,6 +1722,7 @@ func _buy_peak_upgrade(kind: String, upgrade: String) -> void:
 		_refresh_values()
 		_open_knives()
 		_restore_collection_position(collection_scroll, before)
+		_open_peak_upgrade(kind, true)
 	else:
 		_purchase_notice("SkillUpgradeSaveError", "Could not upgrade", "The upgrade was not saved. Your cash and stock are unchanged.")
 	call_deferred("_release_peak_purchase_lock")
@@ -2030,12 +2148,19 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, _texture:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art_stage.add_child(icon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon.offset_top = 4.0; icon.offset_bottom = -4.0
+	# The canonical portrait-shaped key has much less transparent padding than
+	# the cash/diamond art. Inset only the key so their visible sizes match.
+	if kind == "key":
+		icon.offset_left = 18.0; icon.offset_right = -18.0
+		icon.offset_top = 34.0; icon.offset_bottom = -34.0
+	else:
+		icon.offset_top = 4.0; icon.offset_bottom = -4.0
 	var float_time := 1.15 if kind == "key" else (1.35 if kind == "cash" else 1.5)
+	var float_center := 34.0 if kind == "key" else 0.0
 	# Bind to the icon so closing Shop also destroys its repeating tween.
 	var bob := icon.create_tween().set_loops()
-	bob.tween_property(icon, "position:y", -3.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	bob.tween_property(icon, "position:y", 4.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	bob.tween_property(icon, "position:y", float_center - 3.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	bob.tween_property(icon, "position:y", float_center + 4.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var text_col := VBoxContainer.new()
 	text_col.name = "RewardDescription"
 	text_col.custom_minimum_size = Vector2(180, 0)
@@ -2233,6 +2358,8 @@ func _restore_collection_position(target: ScrollContainer, value: int) -> void:
 		target.scroll_vertical = value
 
 func _input(event: InputEvent) -> void:
+	# Never scroll the weapon collection through an active upgrade modal.
+	if is_instance_valid(peak_upgrade_modal) and not peak_upgrade_modal.is_queued_for_deletion(): return
 	# Do not start an underlying collection swipe through a modal purchase.
 	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion(): return
 	if overlay == null and is_instance_valid(mission_scroll) and mission_scroll.is_visible_in_tree():
@@ -2327,6 +2454,7 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
+	_close_peak_upgrade()
 	var was_streak := is_instance_valid(overlay) and overlay.name == "WinStreakOverlay"
 	streak_status = null
 	streak_cards.clear()
@@ -2368,6 +2496,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if is_instance_valid(active_purchase_confirmation):
 			if not active_purchase_confirmation.is_queued_for_deletion(): active_purchase_confirmation.canceled.emit()
+			return
+		if is_instance_valid(peak_upgrade_modal):
+			_close_peak_upgrade()
 			return
 		if overlay:
 			_close_overlay()

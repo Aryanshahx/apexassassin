@@ -96,8 +96,8 @@ func setup(kind: String, _role: String = "player") -> void:
 	else:
 		_setup_new_look()
 	if Choice.SUPERIOR_LOOKS.has(current_look):
-		target_a = Vector2(1250.0, 235.0)
-		target_b = Vector2(1250.0, 545.0)
+		target_a = Vector2(1100.0, 235.0)
+		target_b = Vector2(1100.0, 545.0)
 		_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, 0.0)
 		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, 0.0)
 	else:
@@ -470,14 +470,12 @@ func _process(delta: float) -> void:
 	ankle_flex_a = 10.0 * wave
 	ankle_flex_b = -8.0 * wave
 	if Choice.SUPERIOR_LOOKS.has(current_look):
-		# Feet originate under the supplied torso. A shorter opposing stride
-		# keeps boots behind the body rather than floating into the weapon.
-		var stride := 100.0 * gait if moving and not dead else 0.0
-		var next_a := Vector2(1250.0 + stride - 12.0 * wave, 235.0)
-		var next_b := Vector2(1250.0 - stride + 12.0 * wave, 545.0)
-		var blend := 1.0 - exp(-maxf(delta, 0.0) * 13.0)
-		target_a = target_a.lerp(next_a, blend)
-		target_b = target_b.lerp(next_b, blend)
+		# Follow Standard's same opposing gait phase without its extra smoothing.
+		# Superior's differently shaped torso needs a shorter stride so the
+		# complete costume legs do not stretch far outside the character.
+		var stride := 170.0 * gait if moving and not dead else 0.0
+		target_a = Vector2(1100.0 - stride - 18.0 * wave, 235.0)
+		target_b = Vector2(1100.0 + stride + 12.0 * wave, 545.0)
 	else:
 		target_a = Vector2(1000.0 - 270.0 * gait - 18.0 * wave, 355.0)
 		target_b = Vector2(1000.0 + 270.0 * gait + 12.0 * wave, 425.0)

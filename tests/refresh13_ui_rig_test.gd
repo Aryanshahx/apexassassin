@@ -136,21 +136,26 @@ func run() -> void:
 	gs.locker_board={};gs.key_reserve=0;gs.keys_collected=0
 	home._close_overlay();await frames()
 
-	# Both new upgrades work from the real weapon screen and keep stock.
+	# Both upgrades remain real, saved transactions, now inside each skill popup.
 	gs.locker_board={};gs.key_reserve=0;gs.keys_collected=0;gs.cash=5000;gs.peak_capacity_level.grenade=1;gs.peak_coverage_level.grenade=1;gs.save_game()
 	home._open_knives();await frames()
 	check(home.overlay.find_child("LiveWalletHeader",true,false)==null, "weapon gallery has no cash/diamond header")
-	for name in ["GrenadeCarryUpgrade","GrenadeAreaUpgrade","SmokeCarryUpgrade","SmokeAreaUpgrade"]:
+	for name in ["OpenGrenadeUpgrade","OpenSmokeUpgrade","BuyGrenade","BuySmoke"]:
 		check(button(home,name)!=null, name+" is present")
+	check(button(home,"GrenadeCarryUpgrade")==null and button(home,"GrenadeAreaUpgrade")==null, "carry and area buttons are not cluttering the skill cards")
+	await touch(button(home,"OpenGrenadeUpgrade"))
+	check(button(home,"GrenadeCarryUpgrade")!=null and button(home,"GrenadeAreaUpgrade")!=null, "grenade popup contains its two upgrades")
 	var carry: Button=button(home,"GrenadeCarryUpgrade");cash_before=gs.cash;var stock_before: int=gs.peak_skill_count("grenade")
 	await touch(carry)
-	check(gs.peak_upgrade_level("grenade","capacity")==2 and gs.cash==cash_before-200 and gs.peak_skill_count("grenade")==stock_before, "real carry-upgrade tap spends only its listed price")
+	check(gs.peak_upgrade_level("grenade","capacity")==2 and gs.cash==cash_before-600 and gs.peak_skill_count("grenade")==stock_before, "real carry-upgrade tap spends only its tripled price")
 	var area: Button=button(home,"GrenadeAreaUpgrade");cash_before=gs.cash;await touch(area)
-	check(gs.peak_upgrade_level("grenade","coverage")==2 and gs.cash==cash_before-300 and gs.peak_skill_count("grenade")==stock_before, "real grenade area-upgrade tap spends only its listed price")
+	check(gs.peak_upgrade_level("grenade","coverage")==2 and gs.cash==cash_before-900 and gs.peak_skill_count("grenade")==stock_before, "real grenade area-upgrade tap spends only its tripled price")
+	await touch(button(home,"ClosePeakUpgrade"));await touch(button(home,"OpenSmokeUpgrade"))
+	check(button(home,"SmokeCarryUpgrade")!=null and button(home,"SmokeAreaUpgrade")!=null, "smoke popup contains its two upgrades")
 	var smoke_carry: Button=button(home,"SmokeCarryUpgrade");cash_before=gs.cash;stock_before=gs.peak_skill_count("smoke");await touch(smoke_carry)
-	check(gs.peak_upgrade_level("smoke","capacity")==2 and gs.cash==cash_before-150 and gs.peak_skill_count("smoke")==stock_before, "real smoke carry-upgrade tap spends only its listed price")
+	check(gs.peak_upgrade_level("smoke","capacity")==2 and gs.cash==cash_before-450 and gs.peak_skill_count("smoke")==stock_before, "real smoke carry-upgrade tap spends only its tripled price")
 	var smoke_area: Button=button(home,"SmokeAreaUpgrade");cash_before=gs.cash;await touch(smoke_area)
-	check(gs.peak_upgrade_level("smoke","coverage")==2 and gs.cash==cash_before-225 and gs.peak_skill_count("smoke")==stock_before, "real smoke area-upgrade tap spends only its listed price")
+	check(gs.peak_upgrade_level("smoke","coverage")==2 and gs.cash==cash_before-675 and gs.peak_skill_count("smoke")==stock_before, "real smoke area-upgrade tap spends only its tripled price")
 	gs.load_game();check(gs.peak_upgrade_level("grenade","capacity")==2 and gs.peak_upgrade_level("grenade","coverage")==2 and gs.peak_upgrade_level("smoke","capacity")==2 and gs.peak_upgrade_level("smoke","coverage")==2, "all four UI upgrades survive restart")
 	home._close_overlay();await frames();home._open_assassins("superior");await frames()
 	check(home.overlay.find_child("LiveWalletHeader",true,false)==null, "character gallery has no cash/diamond header")

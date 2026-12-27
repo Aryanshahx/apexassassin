@@ -49,7 +49,7 @@ func run() -> void:
 	gs.cash = 20000; gs.peak_stock = {"grenade":12,"smoke":7}
 	gs.peak_capacity_level = {"grenade":1,"smoke":1}; gs.peak_coverage_level = {"grenade":1,"smoke":1}
 	check(gs.save_game(), "fresh upgrade fixture saved")
-	var prices := {"grenade":{"capacity":[200,400],"coverage":[300,600]},"smoke":{"capacity":[150,300],"coverage":[225,450]}}
+	var prices := {"grenade":{"capacity":[600,1200],"coverage":[900,1800]},"smoke":{"capacity":[450,900],"coverage":[675,1350]}}
 	for kind in ["grenade","smoke"]:
 		for upgrade in ["capacity","coverage"]:
 			for step in range(2):
