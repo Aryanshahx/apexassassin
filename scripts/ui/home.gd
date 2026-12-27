@@ -71,13 +71,12 @@ var design_h := 1280.0
 var wheel_button: BaseButton
 var wheel_badge_pos := Vector2.ZERO
 var wheel_badge: Control
-var daily_button: Button
-var daily_badge: Control
-var daily_claim_button: Button
-var daily_status: Label
-var daily_cards: Array[Control] = []
-var _daily_clock_check := 0.0
-var _daily_observed_day := ""
+var streak_button: Button
+var streak_badge: Control
+var streak_status: Label
+var streak_cards: Array[Control] = []
+var overlay_cash_label: Label
+var overlay_gems_label: Label
 var shop_key_button: Button
 var shop_key_status: Label
 var shop_key_balance: Label
@@ -123,13 +122,12 @@ func _ready() -> void:
 	Ads.ad_key_locker_ready.connect(_on_ad_key_locker_ready)
 	_build_resources()
 	_build_character_stage()
-	_build_daily_button()
+	_build_streak_button()
 	_build_action_cards()
 	_build_missions()
 	_build_start()
 	_fit()
-	_daily_observed_day = Time.get_date_string_from_system()
-	_sync_daily_badge()
+	_sync_streak_badge()
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
@@ -140,8 +138,8 @@ func _on_ad_key_locker_ready() -> void:
 func _show_pending_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
-	# A newly earned daily key must not cover its own confirmation screen.
-	if is_instance_valid(overlay) and overlay.name == "DailyRewardsOverlay": return
+	# A newly earned key must not cover the streak screen while claiming.
+	if is_instance_valid(overlay) and overlay.name == "WinStreakOverlay": return
 	active_locker = LockerRewards.new()
 	add_child(active_locker)
 	active_locker.completed.connect(_locker_completed)
@@ -188,9 +186,9 @@ func _layout_in_safe_rect(safe: Rect2) -> void:
 	var actions_y := missions_y - 154.0
 	for n in action_nodes:
 		n.position.y = actions_y
-	if daily_button:
-		daily_button.position = Vector2(582, 142)
-		if daily_badge: daily_badge.position = daily_button.position + Vector2(104, -3)
+	if streak_button:
+		streak_button.position = Vector2(582, 142)
+		if streak_badge: streak_badge.position = streak_button.position + Vector2(104, -3)
 	if wheel_button:
 		wheel_badge_pos = wheel_button.position + Vector2(118, -9)
 		if wheel_badge:
@@ -205,15 +203,20 @@ func _layout_in_safe_rect(safe: Rect2) -> void:
 	var stage_size := minf(440.0, maxf(190.0, stage_bottom - stage_top))
 	var stage_y := stage_top + (stage_bottom - stage_top - stage_size) * 0.5
 	if hero_stage:
-		hero_stage.position = Vector2((W - stage_size) * 0.5, stage_y)
-		hero_stage.size = Vector2(stage_size, stage_size)
+		# Enlarge the artwork only, not the character rig or touch target.
+		var platform_size := stage_size * 1.06
+		# At very tall aspect ratios the streak gift sits beside the stage;
+		# nudge the enlarged plate slightly left rather than cover that button.
+		var platform_x := minf((W - platform_size) * 0.5, 580.0 - platform_size)
+		hero_stage.position = Vector2(platform_x, stage_y - (platform_size - stage_size) * 0.5)
+		hero_stage.size = Vector2(platform_size, platform_size)
 	if card_art:
 		# A generous transparent frame preserves the larger hero while keeping
 		# long equipped weapons inside the animated preview as the arms move.
 		card_art.position = Vector2((W - stage_size * 1.12) * 0.5, stage_y - stage_size * 0.02)
 		card_art.size = Vector2(stage_size * 1.12, stage_size * 0.98)
 	if change_button:
-		# Cover the entire preview frame as well as the stage. The Daily button
+		# Cover the entire preview frame as well as the stage. The Streak button
 		# is a later sibling and remains above this transparent touch surface.
 		change_button.position = Vector2((W - stage_size * 1.12) * 0.5, stage_y - stage_size * 0.02)
 		change_button.size = Vector2(stage_size * 1.12, stage_size * 1.02)
@@ -397,32 +400,32 @@ func _build_character_stage() -> void:
 	change_button.pressed.connect(_open_assassins)
 	canvas.add_child(change_button)
 
-func _build_daily_button() -> void:
-	daily_button = Button.new()
-	daily_button.name = "DailyRewardsButton"
-	daily_button.tooltip_text = "Daily Rewards"
-	daily_button.flat = true
-	daily_button.size = Vector2(128, 145)
+func _build_streak_button() -> void:
+	streak_button = Button.new()
+	streak_button.name = "WinStreakButton"
+	streak_button.tooltip_text = "Win Streak"
+	streak_button.flat = true
+	streak_button.size = Vector2(128, 145)
 	for state in ["normal", "hover", "pressed", "focus"]:
-		daily_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	daily_button.pressed.connect(_open_daily_rewards)
-	canvas.add_child(daily_button)
+		streak_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	streak_button.pressed.connect(_open_win_streak)
+	canvas.add_child(streak_button)
 	var gift := TextureRect.new()
-	gift.name = "DailyGiftArtwork"
+	gift.name = "WinStreakGiftArtwork"
 	gift.texture = HOME_GIFT
 	gift.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	gift.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	gift.position = Vector2(14, 0); gift.size = Vector2(100, 90)
 	gift.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	daily_button.add_child(gift)
-	for item in [["DAILY", Color.WHITE, 87.0], ["REWARDS", Color("ffe02d"), 111.0]]:
+	streak_button.add_child(gift)
+	for item in [["WIN", Color.WHITE, 87.0], ["STREAK", Color("ffe02d"), 111.0]]:
 		var label := _reference_label(24, 4, item[1])
 		label.text = item[0]; label.position = Vector2(0, item[2]); label.size = Vector2(128, 30)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		daily_button.add_child(label)
-	daily_badge = _badge(Vector2.ZERO)
-	daily_badge.name = "DailyRewardBadge"
+		streak_button.add_child(label)
+	streak_badge = _badge(Vector2.ZERO)
+	streak_badge.name = "WinStreakBadge"
 
 func _build_action_cards() -> void:
 	var knives := _action_card("KnivesButton", "KNIVES", HOME_KNIFE, HOME_CYAN, 108.0, _open_knives)
@@ -756,6 +759,17 @@ func _refresh_values() -> void:
 	if keys_label:
 		keys_label.text = str(GameState.displayed_key_count())
 		_fit_amount(keys_label)
+	_update_overlay_wallet()
+	_sync_streak_badge()
+
+func _update_overlay_wallet() -> void:
+	# Overlay amounts are the actual saved economy, not a presentation tween.
+	if is_instance_valid(overlay_cash_label):
+		overlay_cash_label.text = str(GameState.cash)
+		_fit_amount(overlay_cash_label)
+	if is_instance_valid(overlay_gems_label):
+		overlay_gems_label.text = str(GameState.gems)
+		_fit_amount(overlay_gems_label)
 
 func _character_portrait(_id: String) -> Texture2D:
 	return FiveLooks.portrait(FiveLooks.read_selection().look)
@@ -907,7 +921,7 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	sheet.add_child(head)
 	var character_screen := title == "Choose Character"
 	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_character_style.png", "GlossySelectionTitle")
-	var simple_menu := title in ["SHOP", "Settings", "Daily Rewards"]
+	var simple_menu := title in ["SHOP", "Settings", "Win Streak"]
 	if simple_menu: title_art.texture = MENU9_HEADER
 	title_art.tooltip_text = title
 	# Keep the title art against the left edge, not centred in its bounds.
@@ -935,6 +949,8 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	_reference_button_style(close, "close_red.png")
 	close.pressed.connect(_close_overlay)
 	head.add_child(close)
+	if title in ["SHOP", "Choose Character", "Choose Melee Weapon"]:
+		_add_overlay_wallet_header(sheet)
 	var scroll := ScrollContainer.new()
 	scroll.name = "CollectionScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -949,6 +965,41 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	content.add_theme_constant_override("separation", 10)
 	scroll.add_child(content)
 	return content
+
+func _add_overlay_wallet_header(sheet: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.name = "LiveWalletHeader"
+	row.custom_minimum_size = Vector2(0, 64)
+	row.add_theme_constant_override("separation", 10)
+	sheet.add_child(row)
+	for item in [["Cash", preload("res://assets/ui/cash.png")], ["Diamonds", preload("res://assets/ui/gem.png")]]:
+		var panel := PanelContainer.new()
+		panel.name = String(item[0]) + "HeaderPill"
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_theme_stylebox_override("panel", _box(Color("003987"), Color("27cfff"), 13, 3))
+		row.add_child(panel)
+		var contents := HBoxContainer.new()
+		contents.add_theme_constant_override("separation", 6)
+		panel.add_child(contents)
+		var icon := TextureRect.new()
+		icon.name = String(item[0]) + "HeaderIcon"
+		icon.texture = item[1]
+		icon.custom_minimum_size = Vector2(42, 42)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		contents.add_child(icon)
+		var value := _reference_label(26, 3)
+		value.name = String(item[0]) + "HeaderValue"
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		value.clip_text = true
+		contents.add_child(value)
+		value.resized.connect(_fit_amount.bind(value))
+		if String(item[0]) == "Cash": overlay_cash_label = value
+		else: overlay_gems_label = value
+	_update_overlay_wallet()
 
 func _screen_base(title: String, reference_palette := false, _hide_scrollbar := false) -> VBoxContainer:
 	if reference_palette:
@@ -1514,147 +1565,142 @@ func _equip_weapon(id: String) -> void:
 		# fails; never falsely say that a successful purchase was not charged.
 		_purchase_notice("WeaponEquipSaveError", "Could not equip weapon", "Your owned weapons are unchanged. Please try equipping it again.")
 
-# The daily calendar is independent of the daily spin and of ad callbacks.
-func _open_daily_rewards() -> void:
-	var content := _reference_screen_base("Daily Rewards")
-	overlay.name = "DailyRewardsOverlay"
+# The wheel and ad rewards remain independent from these earned milestones.
+func _open_win_streak() -> void:
+	var content := _reference_screen_base("Win Streak")
+	overlay.name = "WinStreakOverlay"
 	var intro := _reference_label(23, 3, Color("d4f5ff"))
-	intro.name = "DailyRewardsIntro"
-	intro.text = "ONE PRIZE PER DAY  •  MISSED DAYS DO NOT RESET PROGRESS"
+	intro.name = "WinStreakIntro"
+	intro.text = "WIN CONSECUTIVE LEVELS  •  EARNED PRIZES STAY AFTER A LOSS"
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(intro)
+	streak_status = _reference_label(29, 4, Color("ffe255"))
+	streak_status.name = "WinStreakStatus"
+	streak_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	streak_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	streak_status.custom_minimum_size = Vector2(0, 72)
+	content.add_child(streak_status)
 	var grid := GridContainer.new()
-	grid.name = "DailyRewardsGrid"
-	grid.columns = 4
+	grid.name = "WinStreakMilestones"
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(grid)
-	daily_cards.clear()
-	for i in range(GameState.DAILY_REWARDS.size()):
-		var data: Dictionary = GameState.DAILY_REWARDS[i]
-		var card := Panel.new()
-		card.name = "DailyRewardDay%d" % (i + 1)
-		card.custom_minimum_size = Vector2(0, 205)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		grid.add_child(card)
-		daily_cards.append(card)
-		var day_label := _reference_label(24, 3)
-		day_label.name = "DayLabel"; day_label.text = "DAY %d" % (i + 1)
-		day_label.anchor_right = 1.0; day_label.offset_top = 8; day_label.offset_bottom = 37
-		day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		day_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		card.add_child(day_label)
-		var icon := TextureRect.new()
-		icon.name = "DailyPrizeArtwork"
+	streak_cards.clear()
+	for data in GameState.WIN_STREAK_MILESTONES:
 		var kind := String(data.kind)
+		var card := Panel.new()
+		card.name = "Streak" + kind.capitalize() + "Card"
+		# Leave enough room for a large claim target even after narrow-screen
+		# scaling, without overlapping the milestone status label.
+		card.custom_minimum_size = Vector2(0, 332)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+		streak_cards.append(card)
+		var threshold := _reference_label(25, 4)
+		threshold.name = "StreakThreshold"
+		threshold.text = "%d WINS" % int(data.wins)
+		threshold.anchor_right = 1.0; threshold.offset_top = 7; threshold.offset_bottom = 43
+		threshold.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		threshold.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		card.add_child(threshold)
+		var icon := TextureRect.new()
+		icon.name = "StreakPrizeArtwork"
 		icon.texture = SHOP_CASH_ART if kind == "cash" else (SHOP_DIAMOND_ART if kind == "diamonds" else SHOP_KEY_ART)
 		icon.anchor_right = 1.0; icon.offset_left = 12; icon.offset_right = -12
-		icon.offset_top = 40; icon.offset_bottom = 118
+		icon.offset_top = 42; icon.offset_bottom = 139
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(icon)
 		var prize := _reference_label(21, 3, Color("ffed56"))
-		prize.name = "DailyPrizeLabel"
+		prize.name = "StreakPrizeLabel"
 		prize.text = "%d %s" % [int(data.amount), "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")]
-		prize.anchor_right = 1.0; prize.offset_left = 4; prize.offset_right = -4
-		prize.offset_top = 119; prize.offset_bottom = 153
+		prize.anchor_right = 1.0; prize.offset_left = 2; prize.offset_right = -2
+		prize.offset_top = 138; prize.offset_bottom = 171
 		prize.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		prize.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		prize.clip_text = true
 		card.add_child(prize)
 		var state := _reference_label(19, 3, Color("b6d9ff"))
-		state.name = "DailyDayState"
+		state.name = "StreakPrizeState"
 		state.anchor_right = 1.0; state.offset_left = 2; state.offset_right = -2
-		state.offset_top = 161; state.offset_bottom = 192
+		state.offset_top = 176; state.offset_bottom = 209
 		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		state.clip_text = true
 		card.add_child(state)
-	daily_status = _reference_label(23, 3, Color("d9f4ff"))
-	daily_status.name = "DailyRewardsStatus"
-	daily_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	daily_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	daily_status.custom_minimum_size = Vector2(0, 62)
-	content.add_child(daily_status)
-	daily_claim_button = Button.new()
-	daily_claim_button.name = "DailyClaimButton"
-	daily_claim_button.custom_minimum_size = Vector2(0, 100)
-	daily_claim_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	daily_claim_button.add_theme_font_override("font", REFERENCE_FONT)
-	daily_claim_button.add_theme_font_size_override("font_size", 34)
-	daily_claim_button.add_theme_constant_override("outline_size", 4)
-	daily_claim_button.add_theme_color_override("font_outline_color", Color("12315c"))
-	for property in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
-		daily_claim_button.add_theme_color_override(property, Color.WHITE)
-	_reference_button_style(daily_claim_button, "button_green.png")
-	daily_claim_button.pressed.connect(_claim_daily_reward)
-	content.add_child(daily_claim_button)
-	_refresh_daily_screen()
+		var claim := Button.new()
+		claim.name = "ClaimStreak" + kind.capitalize()
+		claim.anchor_right = 1.0; claim.anchor_top = 1.0; claim.anchor_bottom = 1.0
+		claim.offset_left = 8; claim.offset_right = -8; claim.offset_top = -106; claim.offset_bottom = -10
+		claim.add_theme_font_override("font", REFERENCE_FONT)
+		claim.add_theme_font_size_override("font_size", 21)
+		claim.add_theme_constant_override("outline_size", 3)
+		claim.add_theme_color_override("font_outline_color", Color("12315c"))
+		for property in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+			claim.add_theme_color_override(property, Color.WHITE)
+		_reference_button_style(claim, "button_green.png")
+		claim.pressed.connect(_claim_streak_reward.bind(kind))
+		card.add_child(claim)
+	var explanation := _reference_label(21, 3, Color("d9f4ff"))
+	explanation.name = "WinStreakExplanation"
+	explanation.text = "Rewards repeat every 7 wins. A loss resets the streak, not unclaimed prizes."
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(explanation)
+	_refresh_streak_screen()
 
-func _daily_key_full() -> bool:
-	return String(GameState.current_daily_reward().kind) == "key" and not GameState.can_accept_reward_key()
+func _sync_streak_badge() -> void:
+	if is_instance_valid(streak_badge):
+		streak_badge.visible = GameState.has_pending_streak_rewards()
 
-func _sync_daily_badge() -> void:
-	if is_instance_valid(daily_badge):
-		daily_badge.visible = GameState.can_claim_daily_reward() and not _daily_key_full()
-
-func _refresh_daily_screen(message: String = "") -> void:
-	if not is_instance_valid(daily_claim_button) or not is_instance_valid(daily_status): return
-	var available: bool = GameState.can_claim_daily_reward()
-	var full := _daily_key_full()
-	var today := Time.get_date_string_from_system()
-	var clock_back: bool = not GameState.last_daily_reward_day.is_empty() and today < GameState.last_daily_reward_day
-	var next: int = GameState.daily_reward_index
-	for i in range(daily_cards.size()):
-		var card := daily_cards[i]
+func _refresh_streak_screen(message: String = "") -> void:
+	if not is_instance_valid(streak_status): return
+	var phase: int = GameState.streak_cycle_win()
+	streak_status.text = message if not message.is_empty() else ("CURRENT STREAK: %d WINS\nCYCLE: %d / 7" % [GameState.win_streak, phase])
+	for i in range(streak_cards.size()):
+		var card := streak_cards[i]
 		if not is_instance_valid(card): continue
-		var complete := i < next or (next == 0 and not available and not GameState.last_daily_reward_day.is_empty())
-		var current := i == next and not complete
-		var edge := Color("43e8ff") if current else Color("1956a7")
-		var fill := Color("0861c8") if current else Color("00377f")
-		if complete: fill = Color("225c69"); edge = Color("58daae")
+		var data: Dictionary = GameState.WIN_STREAK_MILESTONES[i]
+		var kind := String(data.kind)
+		var count := int(GameState.streak_pending.get(kind, 0))
+		var available: bool = GameState.can_claim_streak_reward(kind)
+		var reached := phase >= int(data.wins)
+		var edge := Color("43e8ff") if count > 0 else Color("1956a7")
+		var fill := Color("0861c8") if count > 0 else Color("00377f")
 		card.add_theme_stylebox_override("panel", _raised_box(fill, edge, 16, 3))
-		var status := card.get_node("DailyDayState") as Label
-		status.text = "CLAIMED" if complete else ("READY" if current and available else ("NEXT" if current else "LOCKED"))
-		status.add_theme_color_override("font_color", Color("8cffb5") if complete else (Color("ffed56") if current else Color("b6d9ff")))
-	daily_claim_button.disabled = not available or full
-	daily_claim_button.modulate = Color(0.62, 0.67, 0.75) if daily_claim_button.disabled else Color.WHITE
-	daily_claim_button.text = "CLAIM DAY %d" % (next + 1) if available and not full else ("KEY STORAGE FULL" if available and full else ("CHECK DEVICE DATE" if clock_back else "COME BACK TOMORROW"))
-	if not message.is_empty(): daily_status.text = message
-	elif clock_back: daily_status.text = "The device date is earlier than your last claim. Please check it."
-	elif not available: daily_status.text = "Today's reward is claimed. Come back tomorrow."
-	elif full: daily_status.text = "Key reserve is full. Complete the pending locker before claiming this key."
-	else: daily_status.text = "Your next reward is ready to claim!"
-	_sync_daily_badge()
+		var state := card.get_node("StreakPrizeState") as Label
+		state.text = ("READY x%d" % count) if count > 0 else ("CLAIMED" if reached else "LOCKED")
+		state.add_theme_color_override("font_color", Color("ffed56") if count > 0 else Color("b6d9ff"))
+		var claim := card.get_node("ClaimStreak" + kind.capitalize()) as Button
+		claim.disabled = not available
+		claim.modulate = Color.WHITE if available else Color(0.62, 0.67, 0.75)
+		claim.text = "CLAIM" if available else ("KEYS FULL" if count > 0 and kind == "key" else ("WALLET FULL" if count > 0 else ("CLAIMED" if reached else "LOCKED")))
+	_sync_streak_badge()
 
-func _claim_daily_reward() -> void:
+func _claim_streak_reward(kind: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
-	if not GameState.can_claim_daily_reward() or _daily_key_full():
-		_refresh_daily_screen(); return
-	var reward: Dictionary = GameState.claim_daily_reward()
+	if not GameState.can_claim_streak_reward(kind):
+		_refresh_streak_screen(); return
+	var reward: Dictionary = GameState.claim_streak_reward(kind)
 	if reward.is_empty():
-		_refresh_daily_screen("Could not save the reward. Please try again.")
+		_refresh_streak_screen("COULD NOT SAVE. PLEASE TRY AGAIN.")
 		return
 	_refresh_values()
-	var kind := String(reward.kind)
 	var label := "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
-	_refresh_daily_screen("DAY %d: +%d %s COLLECTED!" % [int(reward.day), int(reward.amount), label])
+	_refresh_streak_screen("+%d %s COLLECTED!" % [int(reward.amount), label])
 	Sfx.play("upgrade")
 
-func _process(delta: float) -> void:
-	# A menu left open across midnight becomes available without a restart.
-	_daily_clock_check += delta
-	if _daily_clock_check < 10.0: return
-	_daily_clock_check = 0.0
-	var today := Time.get_date_string_from_system()
-	if today != _daily_observed_day:
-		_daily_observed_day = today
-		_sync_daily_badge()
-		_refresh_daily_screen()
+func _process(_delta: float) -> void:
+	# This also covers a balance change made by another system while a menu is
+	# open; ad callbacks and purchases normally call _refresh_values directly.
+	if is_instance_valid(overlay_cash_label) and overlay_cash_label.text != str(GameState.cash):
+		_update_overlay_wallet()
+	elif is_instance_valid(overlay_gems_label) and overlay_gems_label.text != str(GameState.gems):
+		_update_overlay_wallet()
 
 func _setting_action_allowed() -> bool:
 	return not _collection_moved and Time.get_ticks_msec() >= _collection_suppress_until
@@ -1789,7 +1835,7 @@ func _shop_ad_status(box: VBoxContainer, node_name: String) -> Label:
 	box.add_child(status)
 	return status
 
-func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: Texture2D, kind: String) -> Button:
+func _shop_ad_card(box: VBoxContainer, title: String, message: String, _texture: Texture2D, kind: String) -> Button:
 	var card := PanelContainer.new()
 	card.name = "Shop" + title.capitalize() + "Info"
 	card.custom_minimum_size = Vector2(0, 160)
@@ -1806,20 +1852,14 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	art_stage.clip_contents = true
 	art_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(art_stage)
-	var background := TextureRect.new()
-	background.name = "RewardTileBackground"
-	background.texture = texture
-	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art_stage.add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# No opaque square tile: the bright rotating rays remain a separate layer
+	# behind the transparent, gently floating foreground artwork.
 	var lights := ColorRect.new()
 	lights.name = "RotatingRewardLights"
 	lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var light_material := ShaderMaterial.new()
 	light_material.shader = SHOP_LIGHTS
-	var light_color := Color("38ff72") if kind == "cash" else (Color("12dfff") if kind == "key" else Color("27dfff"))
+	var light_color := Color("38ff72") if kind == "cash" else (Color("ffc62b") if kind == "key" else Color("27dfff"))
 	# The shader writes COLOR itself, so opacity belongs in its uniform. Bright
 	# rotating spokes stay below the separate, legible foreground icon.
 	light_color.a = 0.85
@@ -1831,12 +1871,18 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	var icon := TextureRect.new()
 	icon.name = "RewardArtwork"
 	var foreground_kind := "diamond" if kind == "diamonds" else kind
-	icon.texture = load("res://assets/ui/shop_settings9/%s_foreground.png" % foreground_kind)
+	icon.texture = load("res://assets/ui/streak11/key_foreground_gold.png") if kind == "key" else load("res://assets/ui/shop_settings9/%s_foreground.png" % foreground_kind)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art_stage.add_child(icon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.offset_top = 4.0; icon.offset_bottom = -4.0
+	var float_time := 1.15 if kind == "key" else (1.35 if kind == "cash" else 1.5)
+	# Bind to the icon so closing Shop also destroys its repeating tween.
+	var bob := icon.create_tween().set_loops()
+	bob.tween_property(icon, "position:y", -3.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	bob.tween_property(icon, "position:y", 4.0, float_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var text_col := VBoxContainer.new()
 	text_col.name = "RewardDescription"
 	text_col.custom_minimum_size = Vector2(180, 0)
@@ -2127,10 +2173,11 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
-	var was_daily := is_instance_valid(overlay) and overlay.name == "DailyRewardsOverlay"
-	daily_claim_button = null
-	daily_status = null
-	daily_cards.clear()
+	var was_streak := is_instance_valid(overlay) and overlay.name == "WinStreakOverlay"
+	streak_status = null
+	streak_cards.clear()
+	overlay_cash_label = null
+	overlay_gems_label = null
 	shop_key_button = null
 	shop_key_status = null
 	shop_key_balance = null
@@ -2152,8 +2199,8 @@ func _close_overlay() -> void:
 		overlay = null
 		_refresh_values()
 		_sync_wheel_badge()
-		_sync_daily_badge()
-	if was_daily and GameState.locker_ready() and Ads.can_present_ad_key_locker():
+		_sync_streak_badge()
+	if was_streak and GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
 func _toast(_msg: String) -> void:

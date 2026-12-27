@@ -72,7 +72,7 @@ static func portrait_path(look: String) -> String:
 	if SUPERIOR_LOOKS.has(look):
 		return "res://assets/characters/superior-roster-v2/%s.webp" % look
 	if look == "standard":
-		return "res://assets/characters/five-look-draft/red_scarf/portrait.png"
+		return "res://assets/characters/standard11/portrait.png"
 	return "res://assets/characters/ten-character-update/%s/portrait.png" % look
 
 static func _read_json(path: String) -> Dictionary:

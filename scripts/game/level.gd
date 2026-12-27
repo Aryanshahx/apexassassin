@@ -12,6 +12,11 @@ const OBSTACLE_GROW := 3.0
 const OBSTACLE_SCALE := 1.20
 const ORIGIN := Vector2(24, 140)
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
+const PAUSE_FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
+const PAUSE_PANEL_ART := preload("res://assets/ui/streak11/pause_panel.png")
+const PAUSE_RESUME_ART := preload("res://assets/ui/streak11/pause_resume.png")
+const PAUSE_RETRY_ART := preload("res://assets/ui/reference_selection4/button_gold.png")
+const PAUSE_HOME_ART := preload("res://assets/ui/reference_selection4/button_green.png")
 const FLOOR := preload("res://assets/environment/depot/floor_real.png")
 ## Real pixels cut from the approved depot concept (tools/extract_depot_art.py).
 const DEPOT := "res://assets/environment/depot/"
@@ -198,6 +203,8 @@ var was_alerted := false
 var finished := false
 # Only a failed completion may be retried; a second tap cannot pay twice.
 var completion_retry_pending := false
+var loss_retry_pending := false
+var _pause_action_busy := false
 var elapsed := 0.0
 var counter: Label
 var gem_label: Label
@@ -3403,11 +3410,35 @@ func _lose() -> void:
 	_clear_peak_gesture()
 	finished = true
 	Sfx.play("lose")
+	# Reset the streak before showing defeat or allowing retry/home. An earned
+	# but unclaimed reward is separate and survives the loss.
+	if not GameState.reset_win_streak_after_loss():
+		_loss_save_failed()
+		return
+	_schedule_loss_result()
+
+func _schedule_loss_result() -> void:
 	# A bound method disconnects safely if the level is left during the delay.
 	get_tree().create_timer(0.7).timeout.connect(_show_loss_result, CONNECT_ONE_SHOT)
 
+func _loss_save_failed() -> void:
+	loss_retry_pending = true
+	_end_panel("SAVE FAILED", Color("e89b39"), "Defeat was not saved. Please retry.", [
+		["Retry Save", _retry_loss_save],
+	])
+
+func _retry_loss_save() -> void:
+	if not loss_retry_pending: return
+	if not GameState.reset_win_streak_after_loss(): return
+	loss_retry_pending = false
+	if is_instance_valid(overlay):
+		overlay.queue_free()
+		overlay = null
+		end_center = null
+	_schedule_loss_result()
+
 func _show_loss_result() -> void:
-	if not is_inside_tree() or not finished or overlay != null: return
+	if not is_inside_tree() or not finished or overlay != null or loss_retry_pending: return
 	_end_panel("YOU WERE SPOTTED", Color("e63946"), "Use cover and shadows. Strike from behind.", [
 		["Retry", func(): get_tree().reload_current_scene()],
 		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
@@ -3419,11 +3450,96 @@ func _pause() -> void:
 		return
 	_set_footsteps_active(false)
 	_clear_peak_gesture()
-	_end_panel("PAUSED", Color("ffc93c"), "", [
-		["Resume", func(): overlay.queue_free(); overlay = null; end_center = null],
-		["Retry", func(): get_tree().reload_current_scene()],
-		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-	])
+	_show_pause_panel()
+
+func _pause_style(texture: Texture2D, shade: Color = Color.WHITE) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = texture
+	style.modulate_color = shade
+	style.content_margin_left = 0; style.content_margin_right = 0
+	style.content_margin_top = 0; style.content_margin_bottom = 0
+	return style
+
+func _show_pause_panel() -> void:
+	_pause_action_busy = false
+	overlay = Control.new()
+	overlay.name = "PauseScreen"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.add_child(overlay)
+	var dim := ColorRect.new()
+	dim.name = "PauseDim"
+	dim.color = Color(0, 0, 0, 0.70)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.name = "PauseSafeCenter"
+	end_center = center
+	center.minimum_size_changed.connect(func(): call_deferred("_layout_hud"))
+	ScreenUtil.fit_container(center, ScreenUtil.safe_rect(get_viewport()))
+	overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.name = "PauseBluePanel"
+	panel.custom_minimum_size = Vector2(550, 520)
+	var panel_style := _pause_style(PAUSE_PANEL_ART)
+	panel_style.texture_margin_left = 45; panel_style.texture_margin_right = 45
+	panel_style.texture_margin_top = 45; panel_style.texture_margin_bottom = 45
+	panel_style.content_margin_left = 38; panel_style.content_margin_right = 38
+	panel_style.content_margin_top = 24; panel_style.content_margin_bottom = 32
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := Label.new()
+	title.name = "PauseTitle"
+	title.text = "PAUSED"
+	title.custom_minimum_size = Vector2(0, 120)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", PAUSE_FONT)
+	title.add_theme_font_size_override("font_size", 74)
+	title.add_theme_constant_override("outline_size", 7)
+	title.add_theme_color_override("font_color", Color("f1feff"))
+	title.add_theme_color_override("font_outline_color", Color("03346f"))
+	title.add_theme_color_override("font_shadow_color", Color("002a64"))
+	title.add_theme_constant_override("shadow_offset_y", 6)
+	box.add_child(title)
+	var actions := [
+		["RESUME", "PauseResumeButton", PAUSE_RESUME_ART],
+		["RETRY", "PauseRetryButton", PAUSE_RETRY_ART],
+		["HOME", "PauseHomeButton", PAUSE_HOME_ART],
+	]
+	for item in actions:
+		var button := Button.new()
+		button.name = String(item[1])
+		button.text = String(item[0])
+		button.custom_minimum_size = Vector2(460, 96)
+		button.focus_mode = Control.FOCUS_ALL
+		button.add_theme_font_override("font", PAUSE_FONT)
+		button.add_theme_font_size_override("font_size", 39)
+		button.add_theme_constant_override("outline_size", 5 if button.name != "PauseRetryButton" else 2)
+		button.add_theme_color_override("font_outline_color", Color("092848") if button.name != "PauseRetryButton" else Color("ffdb67"))
+		var ink := Color("35200d") if button.name == "PauseRetryButton" else Color.WHITE
+		for property in ["font_color", "font_hover_color", "font_pressed_color"]:
+			button.add_theme_color_override(property, ink)
+		var texture: Texture2D = item[2]
+		button.add_theme_stylebox_override("normal", _pause_style(texture))
+		button.add_theme_stylebox_override("hover", _pause_style(texture, Color(1.08, 1.08, 1.08)))
+		button.add_theme_stylebox_override("pressed", _pause_style(texture, Color(0.82, 0.82, 0.82)))
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		button.pressed.connect(_pause_action.bind(button.name))
+		box.add_child(button)
+
+func _pause_action(action: String) -> void:
+	if _pause_action_busy or not is_instance_valid(overlay) or overlay.name != "PauseScreen": return
+	_pause_action_busy = true
+	match action:
+		"PauseResumeButton":
+			overlay.queue_free(); overlay = null; end_center = null
+		"PauseRetryButton": get_tree().reload_current_scene()
+		"PauseHomeButton": get_tree().change_scene_to_file("res://scenes/home/home.tscn")
+		_: _pause_action_busy = false
 
 func _end_panel(title: String, color: Color, sub: String, buttons: Array, cash_reward: int = 0, result_data: Dictionary = {}) -> void:
 	if not result_data.is_empty():
