@@ -11,7 +11,9 @@ void fragment() {
 	float radius = length(p);
 	float angle = atan(p.y, p.x) - TIME * rotation_speed;
 	float spokes = pow(max(0.0, 0.5 + 0.5 * cos(12.0 * angle)), 1.6);
-	float falloff = 1.0 - smoothstep(0.14, 0.72, radius);
-	float brightness = 0.36 + spokes * 0.64;
+	// Carry the rotating contrast all the way out from behind the item. A
+	// tiny central glow was hidden by the opaque foreground artwork.
+	float falloff = 1.0 - smoothstep(0.48, 0.76, radius);
+	float brightness = 0.24 + spokes * 0.76;
 	COLOR = vec4(light_color.rgb * (0.70 + 0.30 * spokes), light_color.a * brightness * falloff);
 }

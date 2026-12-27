@@ -6,8 +6,14 @@ const REFERENCE_ART := "res://assets/ui/reference_selection4/"
 const PRIVACY_POLICY_URL := "https://github.com/Aryanshahx/apexassassin/blob/main/privacypolicy.md"
 const W := 720.0
 const MIN_H := 1180.0
-const HOME_BG := preload("res://assets/home/home_bg_v59.jpg")
-const STAGE := preload("res://assets/home/character_stage.svg")
+const HOME_BG := preload("res://assets/ui/reference_selection4/blue_skull_background.png")
+const STAGE := preload("res://assets/ui/home_reference10/character_platform.png")
+const HOME_CYAN := preload("res://assets/ui/home_reference10/button_cyan.png")
+const HOME_PURPLE := preload("res://assets/ui/home_reference10/button_purple.png")
+const HOME_KNIFE := preload("res://assets/ui/home_reference10/knife.png")
+const HOME_WHEEL := preload("res://assets/ui/home_reference10/wheel.png")
+const HOME_SHOP := preload("res://assets/ui/home_reference10/shop.png")
+const HOME_GIFT := preload("res://assets/ui/home_reference10/gift.png")
 # Characters and their independently selected melee weapons are shown live.
 const LuckyWheelScript := preload("res://scripts/ui/lucky_wheel.gd")
 const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
@@ -65,6 +71,13 @@ var design_h := 1280.0
 var wheel_button: BaseButton
 var wheel_badge_pos := Vector2.ZERO
 var wheel_badge: Control
+var daily_button: Button
+var daily_badge: Control
+var daily_claim_button: Button
+var daily_status: Label
+var daily_cards: Array[Control] = []
+var _daily_clock_check := 0.0
+var _daily_observed_day := ""
 var shop_key_button: Button
 var shop_key_status: Label
 var shop_key_balance: Label
@@ -89,8 +102,8 @@ var _collection_moved := false
 var _collection_suppress_until := 0
 
 func _ready() -> void:
-	# The warehouse remains the approved game artwork. The selected character,
-	# stage, missions, resources and buttons are separate live controls.
+	# The supplied home concept supplies the visual direction only. Balances,
+	# character, missions, rewards and all navigation remain live controls.
 	var bg := TextureRect.new()
 	bg.name = "SelectedHomeConcept"
 	bg.texture = HOME_BG
@@ -99,11 +112,6 @@ func _ready() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	var shade := ColorRect.new()
-	shade.color = Color(0.07, 0.05, 0.07, 0.23)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
 	canvas = Control.new()
 	canvas.name = "HomeCanvas"
 	canvas.size = Vector2(W, 1280)
@@ -115,10 +123,13 @@ func _ready() -> void:
 	Ads.ad_key_locker_ready.connect(_on_ad_key_locker_ready)
 	_build_resources()
 	_build_character_stage()
+	_build_daily_button()
 	_build_action_cards()
 	_build_missions()
 	_build_start()
 	_fit()
+	_daily_observed_day = Time.get_date_string_from_system()
+	_sync_daily_badge()
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
@@ -129,6 +140,8 @@ func _on_ad_key_locker_ready() -> void:
 func _show_pending_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
+	# A newly earned daily key must not cover its own confirmation screen.
+	if is_instance_valid(overlay) and overlay.name == "DailyRewardsOverlay": return
 	active_locker = LockerRewards.new()
 	add_child(active_locker)
 	active_locker.completed.connect(_locker_completed)
@@ -175,6 +188,9 @@ func _layout_in_safe_rect(safe: Rect2) -> void:
 	var actions_y := missions_y - 154.0
 	for n in action_nodes:
 		n.position.y = actions_y
+	if daily_button:
+		daily_button.position = Vector2(582, 142)
+		if daily_badge: daily_badge.position = daily_button.position + Vector2(104, -3)
 	if wheel_button:
 		wheel_badge_pos = wheel_button.position + Vector2(118, -9)
 		if wheel_badge:
@@ -192,11 +208,15 @@ func _layout_in_safe_rect(safe: Rect2) -> void:
 		hero_stage.position = Vector2((W - stage_size) * 0.5, stage_y)
 		hero_stage.size = Vector2(stage_size, stage_size)
 	if card_art:
-		card_art.position = Vector2((W - stage_size * 0.90) * 0.5, stage_y + stage_size * 0.07)
-		card_art.size = Vector2(stage_size * 0.90, stage_size * 0.79)
+		# A generous transparent frame preserves the larger hero while keeping
+		# long equipped weapons inside the animated preview as the arms move.
+		card_art.position = Vector2((W - stage_size * 1.12) * 0.5, stage_y - stage_size * 0.02)
+		card_art.size = Vector2(stage_size * 1.12, stage_size * 0.98)
 	if change_button:
-		change_button.position = Vector2((W - stage_size) * 0.5, stage_y)
-		change_button.size = Vector2(stage_size, stage_size)
+		# Cover the entire preview frame as well as the stage. The Daily button
+		# is a later sibling and remains above this transparent touch surface.
+		change_button.position = Vector2((W - stage_size * 1.12) * 0.5, stage_y - stage_size * 0.02)
+		change_button.size = Vector2(stage_size * 1.12, stage_size * 1.02)
 
 func _font(size: int, outline: int = 0) -> Label:
 	var l := Label.new()
@@ -275,13 +295,13 @@ func _build_resources() -> void:
 	setting.tooltip_text = "Settings"
 	setting.position = Vector2(553, 20)
 	setting.size = Vector2(143, 98)
-	setting.add_theme_stylebox_override("normal", _raised_box(Color("34434c"), Color("15242c"), 20, 5))
-	setting.add_theme_stylebox_override("hover", _raised_box(Color("4a5c64"), Color("15242c"), 20, 5))
-	setting.add_theme_stylebox_override("pressed", _raised_box(Color("27353e"), Color("15242c"), 20, 5))
+	setting.add_theme_stylebox_override("normal", _raised_box(Color("0051bf"), Color("08cfff"), 20, 5))
+	setting.add_theme_stylebox_override("hover", _raised_box(Color("1977e3"), Color("8cecff"), 20, 5))
+	setting.add_theme_stylebox_override("pressed", _raised_box(Color("00388e"), Color("068ac7"), 20, 5))
 	setting.pressed.connect(_open_settings)
 	canvas.add_child(setting)
 	var gear := TextureRect.new()
-	gear.texture = preload("res://assets/ui/gear.png")
+	gear.texture = preload("res://assets/ui/home_reference10/gear.png")
 	gear.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	gear.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	gear.position = Vector2(34, 10)
@@ -294,7 +314,7 @@ func _resource_pill(kind: String, pos: Vector2, icon: Texture2D) -> Panel:
 	p.name = kind + "Pill"
 	p.position = pos
 	p.size = Vector2(168, 98)
-	p.add_theme_stylebox_override("panel", _raised_box(Color("34434c"), Color("15242c"), 20, 5))
+	p.add_theme_stylebox_override("panel", _raised_box(Color("0047a9"), Color("08cfff"), 20, 5))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(p)
 	var ic := TextureRect.new()
@@ -358,7 +378,7 @@ func _build_character_stage() -> void:
 	card_art.configure(equipped.look, equipped.weapon)
 	card_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(card_art)
-	selected_name_label = _font(29, 4)
+	selected_name_label = _reference_label(29, 4)
 	selected_name_label.name = "SelectedAssassinName"
 	selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.read_selection().look]).to_upper()
 	selected_name_label.size = Vector2(440, 38)
@@ -377,40 +397,72 @@ func _build_character_stage() -> void:
 	change_button.pressed.connect(_open_assassins)
 	canvas.add_child(change_button)
 
+func _build_daily_button() -> void:
+	daily_button = Button.new()
+	daily_button.name = "DailyRewardsButton"
+	daily_button.tooltip_text = "Daily Rewards"
+	daily_button.flat = true
+	daily_button.size = Vector2(128, 145)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		daily_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	daily_button.pressed.connect(_open_daily_rewards)
+	canvas.add_child(daily_button)
+	var gift := TextureRect.new()
+	gift.name = "DailyGiftArtwork"
+	gift.texture = HOME_GIFT
+	gift.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	gift.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gift.position = Vector2(14, 0); gift.size = Vector2(100, 90)
+	gift.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	daily_button.add_child(gift)
+	for item in [["DAILY", Color.WHITE, 87.0], ["REWARDS", Color("ffe02d"), 111.0]]:
+		var label := _reference_label(24, 4, item[1])
+		label.text = item[0]; label.position = Vector2(0, item[2]); label.size = Vector2(128, 30)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		daily_button.add_child(label)
+	daily_badge = _badge(Vector2.ZERO)
+	daily_badge.name = "DailyRewardBadge"
+
 func _build_action_cards() -> void:
-	var knives := _action_card("KnivesButton", "KNIVES", preload("res://assets/home/card_upgrade.png"), Color("17b7a7"), 108.0, _open_knives)
+	var knives := _action_card("KnivesButton", "KNIVES", HOME_KNIFE, HOME_CYAN, 108.0, _open_knives)
 	action_nodes.append(knives)
-	wheel_button = _action_card("WheelButton", "WHEEL", preload("res://assets/ui/wheel_polished.svg"), Color("8d48b7"), 286.0, _spin_wheel)
+	wheel_button = _action_card("WheelButton", "WHEEL", HOME_WHEEL, HOME_PURPLE, 286.0, _spin_wheel)
 	action_nodes.append(wheel_button)
-	var shop := _action_card("ShopButton", "SHOP", preload("res://assets/ui/shop.png"), Color("17b7a7"), 464.0, _open_shop)
+	var shop := _action_card("ShopButton", "SHOP", HOME_SHOP, HOME_CYAN, 464.0, _open_shop)
 	action_nodes.append(shop)
 	if GameState.can_spin_wheel():
 		wheel_badge = _badge(Vector2.ZERO)
 
-func _action_card(node_name: String, title: String, icon: Texture2D, color: Color, x: float, cb: Callable) -> Button:
+func _action_card(node_name: String, title: String, icon: Texture2D, frame: Texture2D, x: float, cb: Callable) -> Button:
 	var b := Button.new()
 	b.name = node_name
 	b.position = Vector2(x, 0)
 	b.size = Vector2(148, 132)
-	b.add_theme_stylebox_override("normal", _raised_box(color, Color("11252c"), 20, 5))
-	b.add_theme_stylebox_override("hover", _raised_box(color.lightened(0.15), Color("11252c"), 20, 5))
-	b.add_theme_stylebox_override("pressed", _raised_box(color.darkened(0.15), Color("11252c"), 20, 5))
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := StyleBoxTexture.new()
+		style.texture = frame
+		if state == "pressed": style.modulate_color = Color(0.8, 0.8, 0.8)
+		if state == "hover": style.modulate_color = Color(1.1, 1.1, 1.1)
+		b.add_theme_stylebox_override(state, style)
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color.TRANSPARENT; focus.border_color = Color.WHITE
+	focus.set_border_width_all(2); focus.set_corner_radius_all(15)
+	b.add_theme_stylebox_override("focus", focus)
 	b.pressed.connect(cb)
 	canvas.add_child(b)
 	var art := TextureRect.new()
+	art.name = "ActionArtwork"
 	art.texture = icon
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	art.position = Vector2(31, 4)
-	art.size = Vector2(86, 82)
+	art.position = Vector2(16, 4); art.size = Vector2(116, 82)
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(art)
-	var label := _font(29, 4)
-	label.text = title
-	label.position = Vector2(0, 88)
-	label.size = Vector2(148, 38)
+	var label := _reference_label(29, 4)
+	label.text = title; label.position = Vector2(0, 88); label.size = Vector2(148, 38)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(label)
 	return b
 
@@ -438,17 +490,16 @@ func _build_missions() -> void:
 	mission_panel = Panel.new()
 	mission_panel.name = "MissionsPanel"
 	mission_panel.size = Vector2(652, 360)
-	mission_panel.add_theme_stylebox_override("panel", _raised_box(Color("374b55"), Color("14232b"), 24, 5))
+	mission_panel.add_theme_stylebox_override("panel", _raised_box(Color("0058c8"), Color("09ddff"), 24, 5))
 	mission_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(mission_panel)
-	var title := _font(34, 4)
+	var title := _reference_label(37, 5, Color("30e8ff"))
 	title.text = "MISSIONS"
-	title.add_theme_color_override("font_color", Color("6be2bd"))
 	title.position = Vector2(24, 8)
 	title.size = Vector2(300, 48)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mission_panel.add_child(title)
-	var hint := _font(20, 2)
+	var hint := _reference_label(20, 3)
 	hint.text = "SWIPE FOR MORE"
 	hint.position = Vector2(350, 17)
 	hint.size = Vector2(270, 32)
@@ -493,7 +544,7 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 	p.name = "Mission%d" % index
 	p.custom_minimum_size = Vector2(612, 88)
 	p.size = Vector2(612, 88)
-	p.add_theme_stylebox_override("panel", _box(Color("253a44"), Color("1a2b34"), 16, 3))
+	p.add_theme_stylebox_override("panel", _box(Color("003482"), Color("001c55"), 16, 3))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mission_list.add_child(p)
 	var ic := TextureRect.new()
@@ -504,7 +555,7 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 	ic.size = Vector2(63, 63)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(ic)
-	var t := _font(25, 3)
+	var t := _reference_label(24, 3)
 	t.text = title
 	t.position = Vector2(80, 9)
 	t.size = Vector2(325, 38)
@@ -512,9 +563,8 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 	t.clip_text = true
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(t)
-	var pr := _font(20, 2)
+	var pr := _reference_label(19, 2, Color("b7eaff"))
 	pr.text = progress
-	pr.add_theme_color_override("font_color", Color("c7d2d9"))
 	pr.position = Vector2(80, 48)
 	pr.size = Vector2(310, 30)
 	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -524,8 +574,8 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 	btn.position = Vector2(408, 15)
 	btn.size = Vector2(190, 58)
 	var claimable := complete and not claimed
-	var bg := Color("5ce662") if claimable else (Color("40535c") if claimed else Color("596874"))
-	var edge := Color("1c6937") if claimable else Color("20343c")
+	var bg := Color("48d968") if claimable else (Color("718aaa") if claimed else Color("718aaa"))
+	var edge := Color("126b3d") if claimable else Color("193e7a")
 	var style := _raised_box(bg, edge, 13, 3)
 	btn.add_theme_stylebox_override("normal", style)
 	btn.add_theme_stylebox_override("disabled", style)
@@ -546,7 +596,7 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 		sweep.material = material
 		btn.add_child(sweep)
 		sweep.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var label := _font(25, 3)
+	var label := _reference_label(24, 3)
 	label.name = "MissionClaimLabel"
 	label.text = "CLAIMED" if claimed else ("CLAIM %d" % prize if claimable else "PRIZE %d" % prize)
 	label.position = Vector2(0, 3)
@@ -595,7 +645,7 @@ func _claim_mission(index: int) -> void:
 		var card: Control = mission_nodes[index - 1]
 		var button := card.find_child("Mission%dButton" % index, true, false) as Button
 		if button != null:
-			var claimed_style := _raised_box(Color("40535c"), Color("20343c"), 13, 3)
+			var claimed_style := _raised_box(Color("718aaa"), Color("193e7a"), 13, 3)
 			for style_name in ["normal", "disabled", "hover"]:
 				button.add_theme_stylebox_override(style_name, claimed_style)
 			button.disabled = true
@@ -857,7 +907,7 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	sheet.add_child(head)
 	var character_screen := title == "Choose Character"
 	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_character_style.png", "GlossySelectionTitle")
-	var simple_menu := title in ["SHOP", "Settings"]
+	var simple_menu := title in ["SHOP", "Settings", "Daily Rewards"]
 	if simple_menu: title_art.texture = MENU9_HEADER
 	title_art.tooltip_text = title
 	# Keep the title art against the left edge, not centred in its bounds.
@@ -1206,15 +1256,8 @@ func _show_purchase_confirmation(dialog: ConfirmationDialog) -> void:
 
 func _confirm_standard(id: String) -> void:
 	var price := int(FiveLooks.STANDARD_COSTS[id])
-	if GameState.cash < price:
-		var info := AcceptDialog.new()
-		info.title = "Not enough cash"
-		info.dialog_text = "Need %d cash to unlock %s. Earn cash from guards, levels and missions." % [price, FiveLooks.LOOK_NAMES[id]]
-		add_child(info)
-		info.confirmed.connect(info.queue_free)
-		info.canceled.connect(info.queue_free)
-		info.popup_centered(Vector2i(500, 240))
-		return
+	# Even when funds are short, use the same blue item-specific confirmation
+	# rather than a plain system dialog. Its Buy action is disabled.
 	var dialog := _make_purchase_confirmation("StandardPurchaseConfirmation", "Unlock character?", FiveLooks.LOOK_NAMES[id], id, false, price, "cash")
 	if dialog == null: return
 	var handled := [false]
@@ -1239,9 +1282,6 @@ func _confirm_standard(id: String) -> void:
 
 func _confirm_superior(id: String) -> void:
 	var price := int(FiveLooks.SUPERIOR_COSTS[id])
-	if GameState.gems < price:
-		_purchase_notice("SuperiorInsufficientFunds", "Not enough diamonds", "Need %d diamonds to unlock %s." % [price, FiveLooks.LOOK_NAMES[id]])
-		return
 	var dialog := _make_purchase_confirmation("SuperiorPurchaseConfirmation", "Unlock character?", FiveLooks.LOOK_NAMES[id], id, false, price, "diamonds")
 	if dialog == null: return
 	var handled := [false]
@@ -1437,10 +1477,6 @@ func _confirm_weapon(id: String) -> void:
 	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
 	var currency := String(price.currency)
 	var amount := int(price.amount)
-	var available: int = GameState.cash if currency == "cash" else GameState.gems
-	if available < amount:
-		_purchase_notice("WeaponInsufficientFunds", "Not enough " + currency, "Need %d %s to unlock %s." % [amount, currency, FiveLooks.WEAPON_NAMES[id]])
-		return
 	var dialog := _make_purchase_confirmation("WeaponPurchaseConfirmation", "Unlock weapon?", FiveLooks.WEAPON_NAMES[id], id, true, amount, currency)
 	if dialog == null: return
 	var handled := [false]
@@ -1477,6 +1513,148 @@ func _equip_weapon(id: String) -> void:
 		# A completed purchase stays owned even if the separate selection write
 		# fails; never falsely say that a successful purchase was not charged.
 		_purchase_notice("WeaponEquipSaveError", "Could not equip weapon", "Your owned weapons are unchanged. Please try equipping it again.")
+
+# The daily calendar is independent of the daily spin and of ad callbacks.
+func _open_daily_rewards() -> void:
+	var content := _reference_screen_base("Daily Rewards")
+	overlay.name = "DailyRewardsOverlay"
+	var intro := _reference_label(23, 3, Color("d4f5ff"))
+	intro.name = "DailyRewardsIntro"
+	intro.text = "ONE PRIZE PER DAY  •  MISSED DAYS DO NOT RESET PROGRESS"
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(intro)
+	var grid := GridContainer.new()
+	grid.name = "DailyRewardsGrid"
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(grid)
+	daily_cards.clear()
+	for i in range(GameState.DAILY_REWARDS.size()):
+		var data: Dictionary = GameState.DAILY_REWARDS[i]
+		var card := Panel.new()
+		card.name = "DailyRewardDay%d" % (i + 1)
+		card.custom_minimum_size = Vector2(0, 205)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_child(card)
+		daily_cards.append(card)
+		var day_label := _reference_label(24, 3)
+		day_label.name = "DayLabel"; day_label.text = "DAY %d" % (i + 1)
+		day_label.anchor_right = 1.0; day_label.offset_top = 8; day_label.offset_bottom = 37
+		day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		day_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		card.add_child(day_label)
+		var icon := TextureRect.new()
+		icon.name = "DailyPrizeArtwork"
+		var kind := String(data.kind)
+		icon.texture = SHOP_CASH_ART if kind == "cash" else (SHOP_DIAMOND_ART if kind == "diamonds" else SHOP_KEY_ART)
+		icon.anchor_right = 1.0; icon.offset_left = 12; icon.offset_right = -12
+		icon.offset_top = 40; icon.offset_bottom = 118
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(icon)
+		var prize := _reference_label(21, 3, Color("ffed56"))
+		prize.name = "DailyPrizeLabel"
+		prize.text = "%d %s" % [int(data.amount), "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")]
+		prize.anchor_right = 1.0; prize.offset_left = 4; prize.offset_right = -4
+		prize.offset_top = 119; prize.offset_bottom = 153
+		prize.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		prize.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		prize.clip_text = true
+		card.add_child(prize)
+		var state := _reference_label(19, 3, Color("b6d9ff"))
+		state.name = "DailyDayState"
+		state.anchor_right = 1.0; state.offset_left = 2; state.offset_right = -2
+		state.offset_top = 161; state.offset_bottom = 192
+		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		state.clip_text = true
+		card.add_child(state)
+	daily_status = _reference_label(23, 3, Color("d9f4ff"))
+	daily_status.name = "DailyRewardsStatus"
+	daily_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	daily_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	daily_status.custom_minimum_size = Vector2(0, 62)
+	content.add_child(daily_status)
+	daily_claim_button = Button.new()
+	daily_claim_button.name = "DailyClaimButton"
+	daily_claim_button.custom_minimum_size = Vector2(0, 100)
+	daily_claim_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	daily_claim_button.add_theme_font_override("font", REFERENCE_FONT)
+	daily_claim_button.add_theme_font_size_override("font_size", 34)
+	daily_claim_button.add_theme_constant_override("outline_size", 4)
+	daily_claim_button.add_theme_color_override("font_outline_color", Color("12315c"))
+	for property in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		daily_claim_button.add_theme_color_override(property, Color.WHITE)
+	_reference_button_style(daily_claim_button, "button_green.png")
+	daily_claim_button.pressed.connect(_claim_daily_reward)
+	content.add_child(daily_claim_button)
+	_refresh_daily_screen()
+
+func _daily_key_full() -> bool:
+	return String(GameState.current_daily_reward().kind) == "key" and not GameState.can_accept_reward_key()
+
+func _sync_daily_badge() -> void:
+	if is_instance_valid(daily_badge):
+		daily_badge.visible = GameState.can_claim_daily_reward() and not _daily_key_full()
+
+func _refresh_daily_screen(message: String = "") -> void:
+	if not is_instance_valid(daily_claim_button) or not is_instance_valid(daily_status): return
+	var available: bool = GameState.can_claim_daily_reward()
+	var full := _daily_key_full()
+	var today := Time.get_date_string_from_system()
+	var clock_back: bool = not GameState.last_daily_reward_day.is_empty() and today < GameState.last_daily_reward_day
+	var next: int = GameState.daily_reward_index
+	for i in range(daily_cards.size()):
+		var card := daily_cards[i]
+		if not is_instance_valid(card): continue
+		var complete := i < next or (next == 0 and not available and not GameState.last_daily_reward_day.is_empty())
+		var current := i == next and not complete
+		var edge := Color("43e8ff") if current else Color("1956a7")
+		var fill := Color("0861c8") if current else Color("00377f")
+		if complete: fill = Color("225c69"); edge = Color("58daae")
+		card.add_theme_stylebox_override("panel", _raised_box(fill, edge, 16, 3))
+		var status := card.get_node("DailyDayState") as Label
+		status.text = "CLAIMED" if complete else ("READY" if current and available else ("NEXT" if current else "LOCKED"))
+		status.add_theme_color_override("font_color", Color("8cffb5") if complete else (Color("ffed56") if current else Color("b6d9ff")))
+	daily_claim_button.disabled = not available or full
+	daily_claim_button.modulate = Color(0.62, 0.67, 0.75) if daily_claim_button.disabled else Color.WHITE
+	daily_claim_button.text = "CLAIM DAY %d" % (next + 1) if available and not full else ("KEY STORAGE FULL" if available and full else ("CHECK DEVICE DATE" if clock_back else "COME BACK TOMORROW"))
+	if not message.is_empty(): daily_status.text = message
+	elif clock_back: daily_status.text = "The device date is earlier than your last claim. Please check it."
+	elif not available: daily_status.text = "Today's reward is claimed. Come back tomorrow."
+	elif full: daily_status.text = "Key reserve is full. Complete the pending locker before claiming this key."
+	else: daily_status.text = "Your next reward is ready to claim!"
+	_sync_daily_badge()
+
+func _claim_daily_reward() -> void:
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
+	if not GameState.can_claim_daily_reward() or _daily_key_full():
+		_refresh_daily_screen(); return
+	var reward: Dictionary = GameState.claim_daily_reward()
+	if reward.is_empty():
+		_refresh_daily_screen("Could not save the reward. Please try again.")
+		return
+	_refresh_values()
+	var kind := String(reward.kind)
+	var label := "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
+	_refresh_daily_screen("DAY %d: +%d %s COLLECTED!" % [int(reward.day), int(reward.amount), label])
+	Sfx.play("upgrade")
+
+func _process(delta: float) -> void:
+	# A menu left open across midnight becomes available without a restart.
+	_daily_clock_check += delta
+	if _daily_clock_check < 10.0: return
+	_daily_clock_check = 0.0
+	var today := Time.get_date_string_from_system()
+	if today != _daily_observed_day:
+		_daily_observed_day = today
+		_sync_daily_badge()
+		_refresh_daily_screen()
 
 func _setting_action_allowed() -> bool:
 	return not _collection_moved and Time.get_ticks_msec() >= _collection_suppress_until
@@ -1642,9 +1820,9 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, texture: 
 	var light_material := ShaderMaterial.new()
 	light_material.shader = SHOP_LIGHTS
 	var light_color := Color("38ff72") if kind == "cash" else (Color("12dfff") if kind == "key" else Color("27dfff"))
-	# The shader writes COLOR itself, so opacity must be in the uniform rather
-	# than only Control.modulate; keep the reference artwork easy to read.
-	light_color.a = 0.13
+	# The shader writes COLOR itself, so opacity belongs in its uniform. Bright
+	# rotating spokes stay below the separate, legible foreground icon.
+	light_color.a = 0.85
 	light_material.set_shader_parameter("light_color", light_color)
 	light_material.set_shader_parameter("rotation_speed", -0.25 if kind == "diamonds" else 0.28)
 	lights.material = light_material
@@ -1949,6 +2127,10 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
+	var was_daily := is_instance_valid(overlay) and overlay.name == "DailyRewardsOverlay"
+	daily_claim_button = null
+	daily_status = null
+	daily_cards.clear()
 	shop_key_button = null
 	shop_key_status = null
 	shop_key_balance = null
@@ -1970,6 +2152,9 @@ func _close_overlay() -> void:
 		overlay = null
 		_refresh_values()
 		_sync_wheel_badge()
+		_sync_daily_badge()
+	if was_daily and GameState.locker_ready() and Ads.can_present_ad_key_locker():
+		call_deferred("_show_pending_locker")
 
 func _toast(_msg: String) -> void:
 	# User preference: no transient notices over the home or collection menu.

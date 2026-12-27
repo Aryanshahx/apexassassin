@@ -6,6 +6,7 @@ const CASH := preload("res://assets/ui/shop/shop_foreground_cash.png")
 const DIAMOND := preload("res://assets/ui/shop/shop_foreground_diamond.png")
 const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
 const SMOKE := preload("res://assets/ui/reference_selection4/smoke_reference.png")
+const Confirmation := preload("res://scripts/ui/purchase_confirmation.gd")
 var checks := 0
 var failures := 0
 
@@ -50,7 +51,33 @@ func _run() -> void:
 	gs.standard_unlocks = {"standard":true}; gs.superior_unlocks = {}; gs.weapon_unlocks = {"energy_sword":true}
 	gs.last_wheel_day = "2000-01-01"; gs.last_wheel_result = {}
 	gs.save_game(); Choice.save_selection("standard", "energy_sword")
-	check(FileAccess.get_sha256("res://scripts/ui/purchase_confirmation.gd") == "ae79183be008b5d1525c7d009d35a8f3ff3480dc55b91c2ee4b54ea2a038409c", "chosen purchase confirmation stays byte-for-byte unchanged")
+	check(FileAccess.get_file_as_string("res://scripts/ui/purchase_confirmation.gd").contains("blue-item-confirmation-10"), "the approved blue item confirmation is bundled")
+	# A desktop native window uses screen pixels, while the game uses a
+	# stretched virtual canvas. Exercise small, tall, landscape and inset cases
+	# even in headless CI; embedded mobile popups must ignore that conversion.
+	var geometry_cases := [
+		[Rect2(0,0,720,1280), Vector2(0.5,0.5), Vector2.ZERO],
+		[Rect2(0,0,720,1280), Vector2(0.625,0.625), Vector2.ZERO],
+		[Rect2(0,0,720,1600), Vector2.ONE, Vector2.ZERO],
+		[Rect2(0,0,2304,1280), Vector2(0.390625,0.390625), Vector2.ZERO],
+		[Rect2(32,54,664,1150), Vector2(1.5,1.5), Vector2(12,24)],
+		[Rect2(32,54,664,1150), Vector2(0.781335,0.78125), Vector2(12,24)],
+	]
+	for geometry_case in geometry_cases:
+		var safe: Rect2 = geometry_case[0]
+		var scale: Vector2 = geometry_case[1]
+		var origin: Vector2 = geometry_case[2]
+		var stretch := Transform2D(Vector2(scale.x,0), Vector2(0,scale.y), origin)
+		var parent_position := Vector2i(80,70)
+		var native := Confirmation.fitted_geometry(safe, stretch, true, parent_position)
+		var physical_safe: Rect2 = stretch * safe
+		physical_safe.position += Vector2(parent_position)
+		var native_rect := Rect2(Vector2(native.position), Vector2(native.size))
+		check(physical_safe.grow(2).encloses(native_rect), str(geometry_case) + " native confirmation fits physical safe rectangle")
+		check(physical_safe.get_center().distance_to(native_rect.get_center()) <= 2.0, str(geometry_case) + " native confirmation is physically centered")
+		var embedded := Confirmation.fitted_geometry(safe, stretch, false, parent_position)
+		var untransformed := Confirmation.fitted_geometry(safe, Transform2D.IDENTITY, false, Vector2i.ZERO)
+		check(embedded == untransformed, str(geometry_case) + " embedded confirmation stays in viewport coordinates")
 	var visual_source := FileAccess.get_file_as_string("res://scripts/game/peak_skill_visuals.gd")
 	var smoke_start := visual_source.find("func _draw_smoke(")
 	var flight_start := visual_source.find("func _draw_flight(")

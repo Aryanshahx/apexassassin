@@ -172,9 +172,12 @@ func _run() -> void:
 	gs.gems = 10
 	home._collection_suppress_until = 0
 	home._on_look_pressed("crimson_blade"); await process_frame
-	var notice = home.find_child("SuperiorInsufficientFunds",true,false)
-	check(notice != null and gs.gems == 10 and not gs.is_superior_unlocked("crimson_blade"), "insufficient Superior diamonds are clearly reported without spending")
-	dismiss(notice); await process_frame
+	var notice = home.find_child("SuperiorPurchaseConfirmation",true,false)
+	var short_buy = notice.find_child("ConfirmPurchase", true, false) if notice != null else null
+	var short_explain = notice.find_child("PurchaseExplanation", true, false) if notice != null else null
+	check(notice != null and short_buy != null and short_buy.disabled and short_explain.text.contains("Not enough") and gs.gems == 10 and not gs.is_superior_unlocked("crimson_blade"), "insufficient Superior diamonds are reported on the blue confirmation without spending")
+	if notice != null: notice.emit_signal("canceled")
+	await process_frame
 	gs.gems = 1000
 	home._open_knives(); await process_frame; await process_frame; await process_frame
 	check(home.find_child("CollectionScrollUp",true,false) == null and home.find_child("CollectionScrollDown",true,false) == null and home.collection_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, "weapon screen has no scroll arrows")
@@ -208,9 +211,12 @@ func _run() -> void:
 	await process_frame; await process_frame; await process_frame
 	check(gs.gems == 970 and gs.cash == 9500 and gs.is_weapon_unlocked("trident") and Choice.read_selection().weapon == "trident", "premium purchase spends exactly 30 diamonds and equips")
 	gs.cash = 10; home._on_new_weapon_pressed("hammer"); await process_frame
-	notice = home.find_child("WeaponInsufficientFunds",true,false)
-	check(notice != null and gs.cash == 10 and not gs.is_weapon_unlocked("hammer"), "insufficient cash explains the weapon price without spending")
-	dismiss(notice); await process_frame
+	notice = home.find_child("WeaponPurchaseConfirmation",true,false)
+	short_buy = notice.find_child("ConfirmPurchase", true, false) if notice != null else null
+	short_explain = notice.find_child("PurchaseExplanation", true, false) if notice != null else null
+	check(notice != null and short_buy != null and short_buy.disabled and short_explain.text.contains("Not enough") and gs.cash == 10 and not gs.is_weapon_unlocked("hammer"), "insufficient cash is explained on the blue weapon confirmation without spending")
+	if notice != null: notice.emit_signal("canceled")
+	await process_frame
 	gs.cash = 9500; gs.save_game()
 	var before_error := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	obstruction = ProjectSettings.globalize_path(gs.SAVE_PATH + ".tmp")

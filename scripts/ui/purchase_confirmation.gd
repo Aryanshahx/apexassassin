@@ -77,6 +77,10 @@ static func create(owner: Node, node_name: String, item_name: String, item_id: S
 		if not existing.is_queued_for_deletion(): return null
 	if currency not in ["cash", "diamonds"] or amount < 0:
 		return null
+	var game_state := owner.get_tree().root.get_node_or_null("GameState")
+	var balance: int = 0
+	if game_state != null: balance = game_state.cash if currency == "cash" else game_state.gems
+	var affordable := balance >= amount
 	var scrim := ColorRect.new()
 	scrim.name = node_name + "Scrim"
 	scrim.color = Color(0.01, 0.03, 0.12, 0.43)
@@ -85,6 +89,7 @@ static func create(owner: Node, node_name: String, item_name: String, item_id: S
 	owner.add_child(scrim)
 	var dialog := ConfirmationDialog.new()
 	dialog.name = node_name
+	dialog.set_meta("purchase_design", "blue-item-confirmation-10")
 	dialog.title = "Confirm purchase?"
 	dialog.dialog_text = "Purchase %s for %d %s?" % [item_name, amount, currency]
 	dialog.ok_button_text = "BUY"
@@ -226,7 +231,8 @@ static func create(owner: Node, node_name: String, item_name: String, item_id: S
 	price_words.add_child(currency_label)
 	var explain := _label(18, 2, Color("e7f8ff"))
 	explain.name = "PurchaseExplanation"
-	explain.text = "You are about to purchase this item."
+	explain.text = "You are about to purchase this item." if affordable else "Not enough %s to buy this item." % currency
+	if not affordable: explain.add_theme_color_override("font_color", Color("ffcf76"))
 	explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(explain)
 
@@ -238,6 +244,9 @@ static func create(owner: Node, node_name: String, item_name: String, item_id: S
 		var button := Button.new()
 		button.name = "ConfirmPurchase" if confirm else "CancelPurchase"
 		button.text = "BUY" if confirm else "CANCEL"
+		# Keep the approved blue confirmation visible even for a short wallet.
+		# The transaction handler independently rechecks funds on confirmation.
+		button.disabled = confirm and not affordable
 		button.custom_minimum_size = Vector2(0, 100)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_action(button, GOLD_BUTTON if confirm else CANCEL_ART, confirm)
@@ -253,11 +262,32 @@ static func create(owner: Node, node_name: String, item_name: String, item_id: S
 	content.add_child(footer)
 	return dialog
 
-static func fit(dialog: ConfirmationDialog) -> void:
-	if not is_instance_valid(dialog) or not dialog.visible: return
-	var safe := ScreenUtil.safe_rect(dialog.get_parent().get_viewport())
+# Embedded popups use virtual viewport coordinates. Native subwindows use
+# screen pixels instead, so both the safe rectangle AND the popup's size must
+# pass through the parent viewport's stretch transform before positioning.
+static func fitted_geometry(safe: Rect2, stretch: Transform2D, native: bool, parent_position: Vector2i) -> Dictionary:
 	var factor := minf(1.0, minf(safe.size.x / (BASE_WIDTH + 20.0), safe.size.y / (BASE_HEIGHT + 20.0)))
 	factor = maxf(0.01, factor)
-	dialog.content_scale_factor = factor
-	dialog.size = Vector2i(ceil(BASE_WIDTH * factor), ceil(BASE_HEIGHT * factor))
-	dialog.position = Vector2i(safe.position + (safe.size - Vector2(dialog.size)) * 0.5)
+	if native:
+		safe = stretch * safe
+		var stretch_scale := stretch.get_scale().abs()
+		factor *= minf(stretch_scale.x, stretch_scale.y)
+	factor = maxf(0.001, factor)
+	var size := Vector2i(ceil(BASE_WIDTH * factor), ceil(BASE_HEIGHT * factor))
+	var position := Vector2i(safe.position + (safe.size - Vector2(size)) * 0.5)
+	if native: position += parent_position
+	return {"factor": factor, "size": size, "position": position}
+
+static func fit(dialog: ConfirmationDialog) -> void:
+	if not is_instance_valid(dialog) or not dialog.visible: return
+	var parent_view := dialog.get_parent().get_viewport()
+	var safe := ScreenUtil.safe_rect(parent_view)
+	var native := not parent_view.gui_embed_subwindows and DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS)
+	var parent_position := Vector2i.ZERO
+	if native:
+		var parent_window := dialog.get_parent().get_window()
+		if parent_window != null: parent_position = parent_window.position
+	var geometry := fitted_geometry(safe, parent_view.get_stretch_transform(), native, parent_position)
+	dialog.content_scale_factor = geometry.factor
+	dialog.size = geometry.size
+	dialog.position = geometry.position

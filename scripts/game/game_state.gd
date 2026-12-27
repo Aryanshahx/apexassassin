@@ -128,6 +128,19 @@ const KEY_AD_DAILY_LIMIT := 3
 # The ad unit never determines the value: these disclosed amounts are fixed.
 const REWARDED_CURRENCY_AMOUNTS := {"cash": 500, "diamonds": 10}
 const KEY_RESERVE_LIMIT := 9999
+# Separate from the wheel: this is the next unclaimed step in a repeating
+# seven-claim cycle. Missing calendar days never move or reset the step.
+const DAILY_REWARDS := [
+	{"kind": "cash", "amount": 100},
+	{"kind": "diamonds", "amount": 5},
+	{"kind": "cash", "amount": 200},
+	{"kind": "key", "amount": 1},
+	{"kind": "cash", "amount": 300},
+	{"kind": "diamonds", "amount": 10},
+	{"kind": "cash", "amount": 500},
+]
+var daily_reward_index := 0
+var last_daily_reward_day := ""
 var peak_stock := {"grenade": 3, "smoke": 3}
 # If a locker board is already pending, extra rewarded keys are held for the
 # next board rather than being silently lost. This is separate from the 3/3 UI.
@@ -213,6 +226,8 @@ func load_game() -> void:
 	key_ad_day = ""
 	key_ad_views = 0
 	last_wheel_result = {}
+	daily_reward_index = 0
+	last_daily_reward_day = ""
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
@@ -297,6 +312,9 @@ func load_game() -> void:
 		best_stars = stars
 	last_wheel_day = String(p.get("last_wheel_day", ""))
 	last_wheel_result = _validated_wheel_result(p.get("last_wheel_result", {}))
+	daily_reward_index = clampi(int(p.get("daily_reward_index", 0)), 0, DAILY_REWARDS.size() - 1)
+	var saved_daily_day := String(p.get("last_daily_reward_day", ""))
+	last_daily_reward_day = saved_daily_day if _valid_daily_day(saved_daily_day) else ""
 	keys_collected = clampi(int(p.get("keys_collected", 0)), 0, 2)
 	key_levels_claimed = {}
 	var saved_keys: Variant = p.get("key_levels_claimed", {})
@@ -325,6 +343,7 @@ func save_game() -> bool:
 		"selected_assassin": selected_assassin, "unlocked_assassins": unlocked_assassins,
 		"selected_knife": selected_knife, "unlocked_knives": unlocked_knives,
 		"best_stars": best_stars, "last_wheel_day": last_wheel_day, "last_wheel_result": last_wheel_result,
+		"daily_reward_index": daily_reward_index, "last_daily_reward_day": last_daily_reward_day,
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"weapon_unlocks": weapon_unlocks,
@@ -752,14 +771,10 @@ func refund_key_ad_view(ticket: Dictionary) -> bool:
 		return false
 	return true
 
-# Called by the ads service only after the earned-reward callback. A board
-# already using three keys never blocks or discards another earned key.
-func credit_rewarded_key() -> bool:
-	if not can_accept_reward_key():
-		return false
-	var before_count := keys_collected
-	var before_reserve := key_reserve
-	var before_board := locker_board.duplicate(true)
+# The caller owns the save transaction. Both ad and daily keys use exactly the
+# same locker/reserve routing; this helper must never save independently.
+func _add_reward_key_without_save() -> bool:
+	if not can_accept_reward_key(): return false
 	if locker_pending():
 		key_reserve += 1
 	else:
@@ -767,15 +782,72 @@ func credit_rewarded_key() -> bool:
 		if keys_collected >= 3:
 			keys_collected -= 3
 			_make_locker_board()
-			# An earned ad key is already a completed opt-in reward. The board
-			# is saved now, but the UI waits until the fullscreen ad closes.
 			locker_board["eligible"] = true
+	return true
+
+# Called by the ads service only after the earned-reward callback. A board
+# already using three keys never blocks or discards another earned key.
+func credit_rewarded_key() -> bool:
+	if not can_accept_reward_key(): return false
+	var before_count := keys_collected
+	var before_reserve := key_reserve
+	var before_board := locker_board.duplicate(true)
+	if not _add_reward_key_without_save(): return false
 	if not save_game():
 		keys_collected = before_count
 		key_reserve = before_reserve
 		locker_board = before_board
 		return false
 	return true
+
+# ISO dates sort chronologically, so a backwards device-clock jump cannot
+# immediately claim an earlier day a second time. This remains a local-device
+# check, not an online anti-tamper service.
+func _valid_daily_day(day: String) -> bool:
+	if day.length() != 10 or day.substr(4, 1) != "-" or day.substr(7, 1) != "-": return false
+	var ys := day.substr(0, 4); var ms := day.substr(5, 2); var ds := day.substr(8, 2)
+	if not ys.is_valid_int() or not ms.is_valid_int() or not ds.is_valid_int(): return false
+	var year := int(ys); var month := int(ms); var date := int(ds)
+	if year < 1 or month < 1 or month > 12: return false
+	var days := [31, 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	return date >= 1 and date <= int(days[month - 1]) and day == "%04d-%02d-%02d" % [year, month, date]
+
+func can_claim_daily_reward(day: String = "") -> bool:
+	var today := Time.get_date_string_from_system() if day.is_empty() else day
+	return _valid_daily_day(today) and (last_daily_reward_day.is_empty() or today > last_daily_reward_day)
+
+func current_daily_reward() -> Dictionary:
+	return DAILY_REWARDS[clampi(daily_reward_index, 0, DAILY_REWARDS.size() - 1)].duplicate(true)
+
+func claim_daily_reward(day: String = "") -> Dictionary:
+	var today := Time.get_date_string_from_system() if day.is_empty() else day
+	if not can_claim_daily_reward(today): return {}
+	var step := clampi(daily_reward_index, 0, DAILY_REWARDS.size() - 1)
+	var reward: Dictionary = DAILY_REWARDS[step]
+	var kind := String(reward.kind); var amount := int(reward.amount)
+	if kind == "cash" and cash > 9223372036854775807 - amount: return {}
+	if kind == "diamonds" and gems > 9223372036854775807 - amount: return {}
+	if kind == "key" and not can_accept_reward_key(): return {}
+	var previous_cash := cash; var previous_gems := gems
+	var previous_count := keys_collected; var previous_reserve := key_reserve
+	var previous_board := locker_board.duplicate(true)
+	var previous_index := daily_reward_index; var previous_day := last_daily_reward_day
+	match kind:
+		"cash": cash += amount
+		"diamonds": gems += amount
+		"key":
+			if not _add_reward_key_without_save(): return {}
+		_: return {}
+	# The payout, locker state, next step and day gate are one atomic save.
+	last_daily_reward_day = today
+	daily_reward_index = (step + 1) % DAILY_REWARDS.size()
+	if not save_game():
+		cash = previous_cash; gems = previous_gems
+		keys_collected = previous_count; key_reserve = previous_reserve
+		locker_board = previous_board
+		daily_reward_index = previous_index; last_daily_reward_day = previous_day
+		return {}
+	return {"day": step + 1, "kind": kind, "amount": amount}
 
 func level_has_key(number: int) -> bool:
 	if number < 1 or number > TOTAL_LEVELS:
