@@ -1,56 +1,32 @@
 extends Control
-## Mission result overlay. Pure presentation: rewards and progress have already
-## been committed by GameState before this node is constructed.
-const FONT := preload("res://assets/fonts/Baloo2.ttf")
-const CASH := preload("res://assets/ui/cash.png")
-const GEM := preload("res://assets/ui/gem.png")
+## Mission-result artwork follows the player's supplied references. The shell
+## is decorative only: selected portraits, player statistics, balances and
+## button labels/actions are live controls. GameState commits all progress and
+## currency before this display is constructed; this screen never pays rewards.
+const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
+const WIN_SHELL := preload("res://assets/ui/result_reference8/win_shell.png")
+const LOSS_SHELL := preload("res://assets/ui/result_reference8/loss_shell.png")
+const STAR_ON := preload("res://assets/ui/result_reference8/star_on.png")
+const STAR_OFF := preload("res://assets/ui/result_reference8/star_off.png")
+const HOME_ICON := preload("res://assets/ui/result_reference8/home_icon.png")
+const BONUS_TITLE_PATCH := preload("res://assets/ui/result_reference8/bonus_title_patch.png")
+const BONUS_PERFORMANCE_PATCH := preload("res://assets/ui/result_reference8/bonus_performance_patch.png")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
-const CARD_SIZE := Vector2(560, 770)
-
-# A restrained, vector-drawn tactical frame uses the same warehouse palette
-# as the live HUD and home, without baking any reward text into an image.
-class TacticalFrame extends Control:
-	var accent := Color.WHITE
-	func _draw() -> void:
-		var ink := Color(accent.r, accent.g, accent.b, 0.10)
-		for i in range(7):
-			var x := 24.0 + float(i) * 73.0
-			draw_line(Vector2(x, 14), Vector2(x + 26, 14), ink, 3.0)
-			draw_line(Vector2(x, 749), Vector2(x + 26, 749), ink, 3.0)
-		draw_line(Vector2(18, 145), Vector2(18, 314), ink, 2.0)
-		draw_line(Vector2(542, 145), Vector2(542, 314), ink, 2.0)
-		for pt in [Vector2(17, 17), Vector2(543, 17), Vector2(17, 752), Vector2(543, 752)]:
-			draw_circle(pt, 4.0, Color("10211f"))
-			draw_circle(pt, 2.0, Color(accent.r, accent.g, accent.b, 0.65))
-
-class Halo extends Control:
-	var accent := Color.WHITE
-	func _draw() -> void:
-		var c := size * 0.5
-		draw_circle(c, 105, Color(accent.r, accent.g, accent.b, 0.07))
-		draw_circle(c, 91, Color("162927"))
-		draw_arc(c, 94, 0.0, TAU, 96, Color(accent.r, accent.g, accent.b, 0.95), 4.0, true)
-		draw_arc(c, 105, 0.35, PI - 0.35, 48, Color(accent.r, accent.g, accent.b, 0.28), 2.0, true)
-		draw_arc(c, 105, PI + 0.35, TAU - 0.35, 48, Color(accent.r, accent.g, accent.b, 0.28), 2.0, true)
-		draw_line(Vector2(0, c.y), Vector2(21, c.y), Color(accent.r, accent.g, accent.b, 0.55), 2.0, true)
-		draw_line(Vector2(size.x - 21, c.y), Vector2(size.x, c.y), Color(accent.r, accent.g, accent.b, 0.55), 2.0, true)
+# Artwork is the supplied 1024x1536 image cropped by 64px on the left and
+# right and by 71px at the transparent bottom. No checkerboard is shipped.
+const CARD_SIZE := Vector2(896, 1465)
+const REFERENCE_LEFT := 64.0
 
 class Stars extends Control:
 	var earned := 3
+	var star_on: Texture2D
+	var star_off: Texture2D
 	func _draw() -> void:
 		for i in range(3):
-			var points := PackedVector2Array()
-			var center := Vector2(32 + i * 64, 28)
-			for tip in range(10):
-				var r := 23.0 if tip % 2 == 0 else 10.0
-				var a := -PI * 0.5 + float(tip) * PI / 5.0
-				points.append(center + Vector2(cos(a), sin(a)) * r)
-			var fill := Color("ffd65b") if i < earned else Color("36424b")
-			var stroke := Color("fff0a2") if i < earned else Color("72808b")
-			draw_colored_polygon(points, fill)
-			var border := points.duplicate(); border.append(points[0])
-			draw_polyline(border, stroke, 2.5, true)
+			var texture := star_on if i < earned else star_off
+			if texture != null:
+				draw_texture_rect(texture, Rect2(float(i) * 110.0, 0, 106, 90), false)
 
 var safe_center: CenterContainer
 var reward_source: Control
@@ -78,19 +54,34 @@ func _activate(callback: Callable) -> void:
 	if is_instance_valid(secondary_action): secondary_action.disabled = true
 	if callback.is_valid(): callback.call()
 
-func _style(bg: Color, border: Color, radius: int, width: int = 2, shadow: int = 0) -> StyleBoxFlat:
+func _style(bg: Color, border: Color, radius: int, width: int = 2) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
 	s.set_border_width_all(width)
 	s.set_corner_radius_all(radius)
-	if shadow > 0:
-		s.shadow_color = Color(0, 0, 0, 0.48)
-		s.shadow_size = shadow
-		s.shadow_offset = Vector2(0, 7)
 	return s
 
-func _label(parent: Control, node_name: String, text: String, at: Vector2, extent: Vector2, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+# Positions below use the original reference pixels. The transparent margin at
+# the left was cropped, so this keeps the dimensions easy to review.
+func _at(x: float, y: float) -> Vector2:
+	return Vector2(x - REFERENCE_LEFT, y)
+
+func _font() -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = FONT
+	font.variation_embolden = 0.15
+	return font
+
+func _fit_label(label: Label, max_size: int, min_size: int = 12) -> void:
+	var size := max_size
+	var font := label.get_theme_font("font")
+	var outline := label.get_theme_constant("outline_size")
+	while size > min_size and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + float(outline * 2) > label.size.x:
+		size -= 1
+	label.add_theme_font_size_override("font_size", size)
+
+func _label(parent: Control, node_name: String, text: String, at: Vector2, extent: Vector2, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER, outline: int = 4, outline_color: Color = Color("061d36")) -> Label:
 	var l := Label.new()
 	l.name = node_name
 	l.text = text
@@ -100,20 +91,18 @@ func _label(parent: Control, node_name: String, text: String, at: Vector2, exten
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.clip_text = true
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var font := FontVariation.new()
-	font.base_font = FONT
-	font.variation_embolden = 1.0
-	l.add_theme_font_override("font", font)
+	l.add_theme_font_override("font", _font())
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", outline_color)
+	l.add_theme_constant_override("outline_size", outline)
 	parent.add_child(l)
+	_fit_label(l, font_size)
 	return l
 
 func _icon(parent: Control, node_name: String, texture: Texture2D, at: Vector2, extent: Vector2) -> TextureRect:
 	var icon := TextureRect.new()
 	icon.name = node_name
-	# Set the expand mode before assigning a large portrait; otherwise its
-	# native minimum size prevents it shrinking into the result medallion.
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = texture
@@ -123,28 +112,55 @@ func _icon(parent: Control, node_name: String, texture: Texture2D, at: Vector2, 
 	parent.add_child(icon)
 	return icon
 
-func _button(parent: Control, node_name: String, text: String, callback: Callable, at: Vector2, accent: Color, primary: bool) -> Button:
+func _anchor(parent: Control, node_name: String, at: Vector2, extent: Vector2) -> Control:
+	# The currency picture is already part of the fixed reference art. This
+	# transparent control is the destination for the existing reward flights.
+	var control := Control.new()
+	control.name = node_name
+	control.position = at
+	control.size = extent
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(control)
+	return control
+
+func _button(parent: Control, node_name: String, text: String, callback: Callable, at: Vector2, extent: Vector2, won: bool, primary: bool) -> Button:
 	var button := Button.new()
 	button.name = node_name
 	button.text = text
 	button.position = at
-	button.size = Vector2(468, 74)
-	button.custom_minimum_size = Vector2(468, 74)
+	button.size = extent
+	button.custom_minimum_size = extent
 	button.focus_mode = Control.FOCUS_ALL
-	var font := FontVariation.new()
-	font.base_font = FONT
-	font.variation_embolden = 1.1
-	button.add_theme_font_override("font", font)
-	button.add_theme_font_size_override("font_size", 29)
-	var bg := accent if primary else Color("202e38")
-	var border := accent.lightened(0.20) if primary else Color("6b7e86")
-	button.add_theme_stylebox_override("normal", _style(bg, border, 15, 3, 3))
-	button.add_theme_stylebox_override("hover", _style(bg.lightened(0.12), border.lightened(0.10), 15, 3, 3))
-	button.add_theme_stylebox_override("pressed", _style(bg.darkened(0.16), border, 15, 3, 0))
-	button.add_theme_stylebox_override("focus", _style(Color(0,0,0,0), Color("ffffff"), 15, 3))
-	button.add_theme_color_override("font_color", Color("10221c") if primary and accent.g > accent.r else Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color("10221c") if primary and accent.g > accent.r else Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.clip_text = true
+	button.add_theme_font_override("font", _font())
+	var font_size := 77
+	var is_home := text.to_lower() == "home"
+	var icon_width := 139.0 if is_home else 0.0
+	var font: Font = button.get_theme_font("font")
+	while font_size > 27 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + icon_width + 40.0 > extent.x:
+		font_size -= 1
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_constant_override("outline_size", 8)
+	button.add_theme_color_override("font_outline_color", Color(0,0,0,0) if is_home else (Color("102610") if won and primary else (Color("2b060a") if primary else Color("061633"))))
+	for property in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		button.add_theme_color_override(property, Color(1,1,1,0) if is_home else Color.WHITE)
+	if is_home:
+		# Godot's native icon_alignment positions an icon at the far left of
+		# a wide button. Group the real Home icon with its live label instead,
+		# while retaining button.text for the action and accessibility.
+		var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 20.0
+		var group_width := 115.0 + 22.0 + text_width
+		var left := (extent.x - group_width) * 0.5
+		_icon(button, "HomeActionIcon", HOME_ICON, Vector2(left, (extent.y - 100.0) * 0.5), Vector2(115, 100))
+		_label(button, "HomeActionLabel", text, Vector2(left + 137.0, 0), Vector2(text_width, extent.y), font_size, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 8, Color("061633"))
+	# The glossy button artwork remains visible under the actual live Button.
+	# Hover/pressed/focus receive a translucent feedback overlay, not a second
+	# fake button or a baked-in action label.
+	button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	button.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
+	button.add_theme_stylebox_override("hover", _style(Color(1,1,1,0.09), Color(1,1,1,0), 42, 0))
+	button.add_theme_stylebox_override("pressed", _style(Color(0,0,0,0.20), Color(0,0,0,0), 42, 0))
+	button.add_theme_stylebox_override("focus", _style(Color(0,0,0,0), Color(1,1,1,0.85), 42, 4))
 	button.pressed.connect(func(): _activate(callback))
 	parent.add_child(button)
 	return button
@@ -153,108 +169,96 @@ func setup(data: Dictionary, actions: Array) -> void:
 	result_data = data.duplicate(true)
 	var won := bool(data.get("won", false))
 	var bonus := bool(data.get("bonus", false))
-	var accent := Color("6ddf88") if won else Color("f27570")
-	var accent_bright := Color("a8f3a5") if won else Color("ffb0a6")
 	name = "VictoryScreen" if won else "DefeatScreen"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var dim := ColorRect.new()
 	dim.name = "ResultBackdrop"
-	dim.color = Color(0.015, 0.035, 0.035, 0.88)
+	dim.color = Color(0.01, 0.02, 0.035, 0.88)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 	safe_center = CenterContainer.new()
 	safe_center.name = "ResultSafeArea"
 	add_child(safe_center)
-	var card := Panel.new()
+	var card := Control.new()
 	card.name = "ResultCard"
 	card.custom_minimum_size = CARD_SIZE
 	card.size = CARD_SIZE
 	card.clip_contents = true
-	card.add_theme_stylebox_override("panel", _style(Color("203433"), Color("557765") if won else Color("7b4e4a"), 26, 4, 12))
 	safe_center.add_child(card)
-	var tactical_frame := TacticalFrame.new()
-	tactical_frame.name = "TacticalFrame"
-	tactical_frame.accent = accent
-	tactical_frame.size = CARD_SIZE
-	tactical_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(tactical_frame)
-	var top_line := ColorRect.new()
-	top_line.name = "AccentLine"
-	top_line.position = Vector2(30, 19); top_line.size = Vector2(500, 5)
-	top_line.color = accent
-	top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(top_line)
+	var shell := _icon(card, "ReferenceResultArtwork", WIN_SHELL if won else LOSS_SHELL, Vector2.ZERO, CARD_SIZE)
+	shell.tooltip_text = "Victory" if won else "Mission failed"
 
-	var stage := "BONUS LEVEL %d" % int(data.get("level", 1)) if bonus else "LEVEL %02d" % int(data.get("level", 1))
-	_label(card, "ResultLevel", stage, Vector2(30, 29), Vector2(500, 31), 20, Color("a4bac4"))
+	var level := int(data.get("level", 1))
+	var stage := "BONUS LEVEL %d" % level if bonus else "LEVEL %02d" % level
+	var level_y := 376.0 if won else 409.0
+	_label(card, "ResultLevel", stage, _at(409, level_y), Vector2(205, 44), 43, Color("b9efff") if won else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 6, Color("071b3a"))
 	var title := "BONUS COMPLETE" if won and bonus else ("MISSION COMPLETE" if won else "MISSION FAILED")
-	title_label = _label(card, "ResultTitle", title, Vector2(25, 57), Vector2(510, 63), 42, accent_bright)
-	_label(card, "ResultSubtitle", "OBJECTIVE SECURED" if won else "YOU WERE DEFEATED", Vector2(30, 116), Vector2(500, 29), 18, Color("c5d3d7"))
+	if won and bonus:
+		_icon(card, "BonusTitleBackground", BONUS_TITLE_PATCH, _at(198, 422), Vector2(652, 80))
+		_icon(card, "BonusPerformanceBackground", BONUS_PERFORMANCE_PATCH, _at(358, 853), Vector2(313, 109))
+	title_label = _label(card, "ResultTitle", title, _at(205, 422 if won else 453), Vector2(616, 80), 69, Color("c8ff18") if won else Color("ff9995"), HORIZONTAL_ALIGNMENT_CENTER, 8, Color("102704") if won else Color("2a0610"))
+	# Normal and loss titles are fixed decorative artwork from the reference;
+	# the variable bonus title is a live label on a clean reference background.
+	title_label.visible = won and bonus
 
-	var halo := Halo.new()
-	halo.name = "CharacterHalo"
-	halo.accent = accent
-	halo.position = Vector2(170, 150); halo.size = Vector2(220, 220)
-	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(halo)
-	var portrait := _icon(card, "SelectedCharacter", Choice.portrait(str(data.get("look", "standard"))), Vector2(192, 170), Vector2(176, 176))
-	if not won: portrait.modulate = Color(0.72, 0.66, 0.69)
-
+	var portrait_at := _at(389, 573 if won else 609)
+	var portrait := _icon(card, "SelectedCharacter", Choice.portrait(str(data.get("look", "standard"))), portrait_at, Vector2(246, 277 if won else 280))
 	if won and not bonus:
-		_label(card, "PerformanceLabel", "PERFORMANCE", Vector2(40, 365), Vector2(480, 25), 16, Color("a9c0c5"))
 		var stars := Stars.new()
 		stars.name = "EarnedStars"
 		stars.earned = clampi(int(data.get("stars", 0)), 0, 3)
-		stars.position = Vector2(184, 386); stars.size = Vector2(192, 56)
+		stars.star_on = STAR_ON
+		stars.star_off = STAR_OFF
+		stars.position = _at(350, 876)
+		stars.size = Vector2(326, 90)
 		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(stars)
 	elif won:
-		_label(card, "BonusStatus", "BONUS MISSION CLEARED", Vector2(35, 376), Vector2(490, 51), 25, Color("ffe49b"))
+		_label(card, "BonusStatus", "BONUS MISSION CLEARED", _at(350, 877), Vector2(330, 72), 34, Color("ffe889"), HORIZONTAL_ALIGNMENT_CENTER, 5)
 	else:
-		_label(card, "EliminationsLabel", "ENEMIES DEFEATED", Vector2(40, 365), Vector2(480, 25), 16, Color("a9c0c5"))
-		_label(card, "EliminationsValue", "%d / %d" % [int(data.get("kills", 0)), int(data.get("total", 0))], Vector2(40, 390), Vector2(480, 49), 36, Color.WHITE)
+		_label(card, "EliminationsValue", "%d / %d" % [int(data.get("kills", 0)), int(data.get("total", 0))], _at(400, 939), Vector2(230, 65), 67, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 7, Color("08142e"))
 
-	var info := Panel.new()
-	info.name = "ResultInfo"
-	info.position = Vector2(35, 448); info.size = Vector2(490, 91)
-	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.add_theme_stylebox_override("panel", _style(Color("142624"), Color("4b6b5c"), 15, 2))
-	card.add_child(info)
-	if won and not bool(data.get("already_claimed", false)):
-		cash_reward_icon = _icon(info, "CashIcon", CASH, Vector2(15, 21), Vector2(48, 48))
-		diamond_reward_icon = _icon(info, "DiamondIcon", GEM, Vector2(255, 21), Vector2(48, 48))
-		_label(info, "CashCaption", "CASH", Vector2(70, 3), Vector2(160, 23), 15, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
-		cash_reward_label = _label(info, "CashAmount", "+0", Vector2(70, 23), Vector2(160, 33), 27, Color("b4f1a3"), HORIZONTAL_ALIGNMENT_LEFT)
-		cash_balance_label = _label(info, "CashBalance", "", Vector2(70, 57), Vector2(160, 24), 16, Color("cbded6"), HORIZONTAL_ALIGNMENT_LEFT)
-		_label(info, "GemCaption", "DIAMONDS", Vector2(310, 3), Vector2(164, 23), 15, Color("9eafb4"), HORIZONTAL_ALIGNMENT_LEFT)
-		diamond_reward_label = _label(info, "GemAmount", "+0", Vector2(310, 23), Vector2(164, 33), 27, Color("9feafa"), HORIZONTAL_ALIGNMENT_LEFT)
-		diamond_balance_label = _label(info, "GemBalance", "", Vector2(310, 57), Vector2(164, 24), 16, Color("cbded6"), HORIZONTAL_ALIGNMENT_LEFT)
-		_cash_total = maxi(0, int(data.get("cash_balance", data.get("cash", 0))))
-		_diamond_total = maxi(0, int(data.get("diamond_balance", data.get("diamonds", 0))))
-		_render_reward_progress(0.0)
-		reward_source = portrait
-	elif won:
-		_label(info, "AlreadyClaimed", "REWARD ALREADY CLAIMED", Vector2(16, 15), Vector2(458, 61), 23, Color("ffe3a1"))
-	else:
-		_label(info, "RetryTip", "Use cover and grass. Strike from behind.", Vector2(18, 15), Vector2(454, 61), 21, Color("d9e1e1"))
+	if won:
+		var info := Control.new()
+		info.name = "ResultInfo"
+		info.position = _at(172, 968)
+		info.size = Vector2(680, 141)
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(info)
+		if not bool(data.get("already_claimed", false)):
+			cash_reward_icon = _anchor(info, "CashIcon", Vector2(18, 27), Vector2(94, 87))
+			diamond_reward_icon = _anchor(info, "DiamondIcon", Vector2(366, 27), Vector2(94, 87))
+			cash_reward_label = _label(info, "CashAmount", "+0", Vector2(128, 43), Vector2(186, 56), 52, Color("8eff24"), HORIZONTAL_ALIGNMENT_LEFT, 3, Color("0c3009"))
+			cash_balance_label = _label(info, "CashBalance", "", Vector2(128, 99), Vector2(186, 29), 27, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			diamond_reward_label = _label(info, "GemAmount", "+0", Vector2(476, 43), Vector2(180, 56), 52, Color("52ecff"), HORIZONTAL_ALIGNMENT_LEFT, 3)
+			diamond_balance_label = _label(info, "GemBalance", "", Vector2(476, 99), Vector2(180, 29), 27, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			_cash_total = maxi(0, int(data.get("cash_balance", data.get("cash", 0))))
+			_diamond_total = maxi(0, int(data.get("diamond_balance", data.get("diamonds", 0))))
+			_render_reward_progress(0.0)
+			reward_source = portrait
+		else:
+			var claimed := Panel.new()
+			claimed.name = "ClaimedRewardBackground"
+			claimed.position = Vector2(5, 5); claimed.size = Vector2(670, 131)
+			claimed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			claimed.add_theme_stylebox_override("panel", _style(Color("001f41"), Color("08cfff"), 25, 3))
+			info.add_child(claimed)
+			_label(claimed, "AlreadyClaimed", "REWARD ALREADY CLAIMED", Vector2(14, 23), Vector2(642, 80), 39, Color("ffe8a0"), HORIZONTAL_ALIGNMENT_CENTER, 4)
 
 	if actions.size() > 0:
-		primary_action = _button(card, "PrimaryAction", str(actions[0][0]), actions[0][1], Vector2(46, 562), accent, true)
+		var y := 1124.0 if won else 1135.0
+		primary_action = _button(card, "PrimaryAction", str(actions[0][0]), actions[0][1], _at(169 if won else 156, y), Vector2(686 if won else 712, 122), won, true)
 	if actions.size() > 1:
-		secondary_action = _button(card, "SecondaryAction", str(actions[1][0]), actions[1][1], Vector2(46, 650), accent, false)
-	_label(card, "ResultFooter", "PROGRESS SAVED" if won else "REGROUP AND TRY AGAIN", Vector2(40, 730), Vector2(480, 25), 15, Color("8ca3aa"))
+		var y := 1259.0 if won else 1268.0
+		secondary_action = _button(card, "SecondaryAction", str(actions[1][0]), actions[1][1], _at(169 if won else 156, y), Vector2(686 if won else 712, 122), won, false)
 
 func _balance_text(label: Label, amount: int) -> void:
 	if not is_instance_valid(label): return
 	label.text = "TOTAL %d" % maxi(0, amount)
-	var font := label.get_theme_font("font")
-	var font_size := 16
-	while font_size > 9 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > label.size.x:
-		font_size -= 1
-	label.add_theme_font_size_override("font_size", font_size)
+	_fit_label(label, 27)
 
 func _render_reward_progress(progress: float) -> void:
 	_reward_progress = clampf(progress, 0.0, 1.0)
@@ -262,8 +266,12 @@ func _render_reward_progress(progress: float) -> void:
 	var diamonds := maxi(0, int(result_data.get("diamonds", 0)))
 	var gained_cash := int(round(float(cash) * _reward_progress))
 	var gained_diamonds := int(round(float(diamonds) * _reward_progress))
-	if is_instance_valid(cash_reward_label): cash_reward_label.text = "+%d" % gained_cash
-	if is_instance_valid(diamond_reward_label): diamond_reward_label.text = "+%d" % gained_diamonds
+	if is_instance_valid(cash_reward_label):
+		cash_reward_label.text = "+%d" % gained_cash
+		_fit_label(cash_reward_label, 52)
+	if is_instance_valid(diamond_reward_label):
+		diamond_reward_label.text = "+%d" % gained_diamonds
+		_fit_label(diamond_reward_label, 52)
 	_balance_text(cash_balance_label, maxi(0, _cash_total - cash) + gained_cash)
 	_balance_text(diamond_balance_label, maxi(0, _diamond_total - diamonds) + gained_diamonds)
 

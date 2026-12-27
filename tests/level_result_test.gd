@@ -83,7 +83,8 @@ func _run() -> void:
 	var stars = result.find_child("EarnedStars",true,false)
 	check(stars != null and stars.earned == 2 and int(gs.best_stars.get("7",0)) == 2, "the displayed stars match the saved alerted result")
 	var portrait := result.find_child("SelectedCharacter",true,false) as TextureRect
-	check(portrait != null and portrait.texture == Choice.portrait(lv.active_look) and portrait.size.x <= 176.1 and portrait.size.y <= 176.1, "victory uses the selected portrait without overflowing the card")
+	var result_card := result.find_child("ResultCard", true, false) as Control
+	check(portrait != null and result_card != null and portrait.texture == Choice.portrait(lv.active_look) and Rect2(Vector2.ZERO, result_card.size).encloses(Rect2(portrait.position, portrait.size)) and portrait.size.x <= result_card.size.x * 0.32 and portrait.size.y <= result_card.size.y * 0.22, "victory uses the selected portrait within the reference card")
 	check(gs.cash == 610 and gs.gems == 22 and gs.current_level == 8 and gs.total_kills == 5 + total, "normal victory credits and advances exactly once")
 	lv._win()
 	check(gs.cash == 610 and gs.gems == 22 and gs.current_level == 8, "repeated win callback cannot duplicate the reward")

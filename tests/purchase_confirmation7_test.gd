@@ -50,7 +50,7 @@ func _run() -> void:
 	gs.standard_unlocks = {"standard":true}; gs.superior_unlocks = {}; gs.weapon_unlocks = {"energy_sword":true}
 	gs.last_wheel_day = "2000-01-01"; gs.last_wheel_result = {}
 	gs.save_game(); Choice.save_selection("standard", "energy_sword")
-	check(FileAccess.get_sha256("res://scripts/ui/level_result.gd") == "f5ad55385b838fdf02ef056f9dcc3054a219ba18b02b79237d1d5bda98b8fd60", "skipped win and lose screens remain byte-for-byte unchanged")
+	check(FileAccess.get_sha256("res://scripts/ui/purchase_confirmation.gd") == "ae79183be008b5d1525c7d009d35a8f3ff3480dc55b91c2ee4b54ea2a038409c", "chosen purchase confirmation stays byte-for-byte unchanged")
 	var visual_source := FileAccess.get_file_as_string("res://scripts/game/peak_skill_visuals.gd")
 	var smoke_start := visual_source.find("func _draw_smoke(")
 	var flight_start := visual_source.find("func _draw_flight(")

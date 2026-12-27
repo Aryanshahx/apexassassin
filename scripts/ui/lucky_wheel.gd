@@ -17,6 +17,13 @@ const SEG_COLORS := [
 	Color("25c82f"), Color("16b9a8"), Color("ffa900"), Color("df00ca"),
 ]
 const RADIUS := 275.0
+# Screen-upright prize stacks: icon first, amount below, regardless of angle.
+# The compact dimensions fit inside every 45-degree wedge while it rotates.
+const PRIZE_FONT_SIZE := 38
+const PRIZE_ICON_SIZE := 50.0
+const PRIZE_GAP := 3.0
+const PRIZE_OUTLINE := 5
+const PRIZE_RADIAL_POSITION := RADIUS * 0.68
 # Matches the supplied 3.683-second recording without changing its pitch.
 const SPIN_SECONDS := 3.68
 
@@ -296,6 +303,24 @@ func _landed() -> void:
 	spin_btn.disabled = true
 	note_lbl.text = "Prize added to your balance. New spin tomorrow!"
 
+func _prize_layout(mid: float, amount: int) -> Dictionary:
+	# Keep each whole prize attached to its segment's centre, but counter the
+	# dial rotation so both the icon and number stay upright on screen. Unlike
+	# flipping just the text, the ordering can never reverse halfway round.
+	var text := str(amount)
+	var width := dial_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, PRIZE_FONT_SIZE).x
+	var height := dial_font.get_height(PRIZE_FONT_SIZE)
+	var top := -(PRIZE_ICON_SIZE + PRIZE_GAP + height) * 0.5
+	var icon_rect := Rect2(-PRIZE_ICON_SIZE * 0.5, top, PRIZE_ICON_SIZE, PRIZE_ICON_SIZE)
+	var text_rect := Rect2(-width * 0.5, top + PRIZE_ICON_SIZE + PRIZE_GAP, width, height)
+	return {
+		"center": Vector2.from_angle(mid) * PRIZE_RADIAL_POSITION,
+		"rotation": 0.0,
+		"icon_rect": icon_rect,
+		"text_rect": text_rect,
+		"baseline": text_rect.position + Vector2(0, dial_font.get_ascent(PRIZE_FONT_SIZE)),
+	}
+
 func _draw_dial() -> void:
 	var n := GameState.WHEEL_PRIZES.size()
 	var seg := TAU / float(n)
@@ -324,19 +349,14 @@ func _draw_dial() -> void:
 		var mid := a0 + seg * 0.5
 		var prize: Dictionary = GameState.WHEEL_PRIZES[i]
 		var text := str(int(prize.amount))
-		var fs := 48
-		var width := dial_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var text_pos := Vector2.from_angle(mid) * (RADIUS * 0.72)
-		var text_rot := mid + PI / 2.0
-		var wrapped := fposmod(text_rot, TAU)
-		if wrapped > PI / 2.0 and wrapped < PI * 1.5: text_rot += PI
-		dial.draw_set_transform(text_pos, text_rot, Vector2.ONE)
-		dial.draw_string_outline(dial_font, Vector2(-width * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color("160b1b"))
-		dial.draw_string(dial_font, Vector2(-width * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		var layout := _prize_layout(mid, int(prize.amount))
 		var icon: Texture2D = GEM_ICON if String(prize.kind) == "gems" else CASH_ICON
-		# For the lower half, flipped text also needs its icon moved inward.
-		var inner_sign := -1.0 if wrapped > PI / 2.0 and wrapped < PI * 1.5 else 1.0
-		dial.draw_texture_rect(icon, Rect2(-29, 9 if inner_sign > 0 else -110, 58, 58), false)
+		# Do not rotate the local stack: the icon remains ABOVE its amount
+		# throughout animation and at every saved/reopened wheel position.
+		dial.draw_set_transform(layout.center, layout.rotation, Vector2.ONE)
+		dial.draw_texture_rect(icon, layout.icon_rect, false)
+		dial.draw_string_outline(dial_font, layout.baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, PRIZE_FONT_SIZE, PRIZE_OUTLINE, Color("160b1b"))
+		dial.draw_string(dial_font, layout.baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, PRIZE_FONT_SIZE, Color.WHITE)
 		dial.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for i in range(24):
 		var light := Vector2.from_angle(float(i) * TAU / 24.0) * (RADIUS + 29.0)
