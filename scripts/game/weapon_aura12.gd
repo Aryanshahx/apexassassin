@@ -11,13 +11,19 @@ func configure(id: String, dimensions: Vector2) -> void:
 	art_size = dimensions.max(Vector2.ONE)
 	visible = id in ["magic_staff", "shadow_blade"]
 	set_process(visible)
+	_sync_blend()
 	queue_redraw()
 
 func _ready() -> void:
 	show_behind_parent = true
-	var additive := CanvasItemMaterial.new()
-	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	material = additive
+	material = CanvasItemMaterial.new()
+	_sync_blend()
+
+func _sync_blend() -> void:
+	if material is CanvasItemMaterial:
+		# The staff retains its bright glow. Shadow mist uses translucent dark
+		# purple rather than additive sparks or particles.
+		(material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_MIX if weapon_id == "shadow_blade" else CanvasItemMaterial.BLEND_MODE_ADD
 
 func _process(delta: float) -> void:
 	if not visible or delta < 0.0: return
@@ -52,17 +58,21 @@ func _draw_staff() -> void:
 
 func _draw_shadow() -> void:
 	var unit := minf(art_size.x, art_size.y)
-	# Wisps radiate from along the blade, never from the handle.
-	for i in range(11):
-		var slot := float(i) / 10.0
-		var phase := fposmod(time * 0.38 + slot, 1.0)
-		var x := art_size.x * (0.13 + 0.48 * fposmod(slot * 2.73, 1.0))
+	# Continuous, softly fading ribbons hug the blade on both sides. All
+	# motion is periodic and smooth: no scattered circles, sparks or popping.
+	for i in range(4):
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var y := art_size.y * (0.51 + side * (0.08 + phase * 0.25))
-		var point := Vector2(x, y)
-		var alpha := 0.70 * sin(PI * phase)
-		var radius := unit * (0.012 + 0.018 * (1.0 - phase))
-		draw_circle(point, radius * 3.0, Color(0.56, 0.08, 1.0, alpha * 0.16), true, -1.0, true)
-		draw_circle(point, radius, Color(0.82, 0.41, 1.0, alpha), true, -1.0, true)
-		if i % 2 == 0:
-			draw_line(point, point + Vector2(-unit * 0.045, side * unit * 0.045), Color(0.82, 0.34, 1.0, alpha * 0.8), maxf(1.0, unit * 0.008), true)
+		var layer := float(i / 2)
+		var previous := Vector2.ZERO
+		for step in range(25):
+			var t := float(step) / 24.0
+			var x := art_size.x * (0.10 + 0.51 * t)
+			var sway := 0.022 * sin(t * TAU * 1.25 - time * 1.05 + float(i) * 0.8)
+			var y := art_size.y * (0.50 + side * (0.245 + layer * 0.028 + sway))
+			var point := Vector2(x, y)
+			if step > 0:
+				var fade := sin(PI * (t - 0.5 / 24.0))
+				var pulse := 0.78 + 0.22 * sin(time * 0.85 + float(i))
+				draw_line(previous, point, Color(0.20, 0.035, 0.30, 0.16 * fade * pulse), maxf(0.5, unit * 0.040 * fade), true)
+				draw_line(previous, point, Color(0.36, 0.09, 0.45, 0.15 * fade * pulse), maxf(0.35, unit * 0.012 * fade), true)
+			previous = point

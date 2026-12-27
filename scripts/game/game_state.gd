@@ -124,6 +124,12 @@ var locker_board := {}
 # The stock belongs to the player, not an individual level.
 const PEAK_SKILL_PRICES := {"grenade": 100, "smoke": 75}
 const PEAK_SKILL_STOCK_LIMIT := 9999
+# Capacity applies to one level attempt; owned excess stays in the old stock.
+# Coverage levels increase actual and rendered effect radius together.
+const PEAK_UPGRADE_MAX := 3
+const PEAK_CAPACITY_PRICES := {"grenade": [200, 400], "smoke": [150, 300]}
+const PEAK_COVERAGE_PRICES := {"grenade": [300, 600], "smoke": [225, 450]}
+const PEAK_COVERAGE_MULTIPLIERS := [1.0, 1.25, 1.50]
 const KEY_AD_DAILY_LIMIT := 3
 # The ad unit never determines the value: these disclosed amounts are fixed.
 const REWARDED_CURRENCY_AMOUNTS := {"cash": 500, "diamonds": 10}
@@ -146,7 +152,12 @@ const WIN_STREAK_CYCLE := 7
 const MAX_STREAK_INTEGER := 9223372036854775807
 var win_streak := 0
 var streak_pending := {"cash": 0, "diamonds": 0, "key": 0}
+# Node counters preserve distinct earned claims across a loss and long streaks.
+var streak_node_pending := {}
+var streak_30_pending := 0
 var peak_stock := {"grenade": 3, "smoke": 3}
+var peak_capacity_level := {"grenade": 1, "smoke": 1}
+var peak_coverage_level := {"grenade": 1, "smoke": 1}
 # If a locker board is already pending, extra rewarded keys are held for the
 # next board rather than being silently lost. This is separate from the 3/3 UI.
 var key_reserve := 0
@@ -227,6 +238,8 @@ func ensure_weapon_migration_saved() -> bool:
 func load_game() -> void:
 	# Missing fields in existing saves receive the same initial three of each.
 	peak_stock = {"grenade": 3, "smoke": 3}
+	peak_capacity_level = {"grenade": 1, "smoke": 1}
+	peak_coverage_level = {"grenade": 1, "smoke": 1}
 	key_reserve = 0
 	key_ad_day = ""
 	key_ad_views = 0
@@ -235,6 +248,8 @@ func load_game() -> void:
 	last_daily_reward_day = ""
 	win_streak = 0
 	streak_pending = {"cash": 0, "diamonds": 0, "key": 0}
+	streak_node_pending = {}
+	streak_30_pending = 0
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
@@ -327,6 +342,12 @@ func load_game() -> void:
 	if saved_streak_pending is Dictionary:
 		for kind in streak_pending:
 			streak_pending[kind] = maxi(0, int(saved_streak_pending.get(kind, 0)))
+	var saved_nodes: Variant = p.get("streak_node_pending", {})
+	if saved_nodes is Dictionary: streak_node_pending = saved_nodes.duplicate(true)
+	# Earlier saves never had the 30-win bonus. A currently active streak at
+	# or beyond 30 earned it once, even if the update arrived after that win.
+	streak_30_pending = maxi(0, int(p.get("streak_30_pending", 1 if win_streak >= 30 else 0)))
+	_reconcile_streak_nodes()
 	keys_collected = clampi(int(p.get("keys_collected", 0)), 0, 2)
 	key_levels_claimed = {}
 	var saved_keys: Variant = p.get("key_levels_claimed", {})
@@ -340,6 +361,16 @@ func load_game() -> void:
 	if saved_skills is Dictionary:
 		for kind in PEAK_SKILL_PRICES:
 			peak_stock[kind] = clampi(int(saved_skills.get(kind, 3)), 0, PEAK_SKILL_STOCK_LIMIT)
+	var saved_capacity: Variant = p.get("peak_capacity_level", null)
+	if saved_capacity is Dictionary:
+		for kind in PEAK_SKILL_PRICES:
+			peak_capacity_level[kind] = clampi(int(saved_capacity.get(kind, 1)), 1, PEAK_UPGRADE_MAX)
+	# A save without these newly introduced levels starts at one carry slot;
+	# every previously purchased item remains in peak_stock as usable reserve.
+	var saved_coverage: Variant = p.get("peak_coverage_level", {})
+	if saved_coverage is Dictionary:
+		for kind in PEAK_SKILL_PRICES:
+			peak_coverage_level[kind] = clampi(int(saved_coverage.get(kind, 1)), 1, PEAK_UPGRADE_MAX)
 	key_reserve = clampi(int(p.get("key_reserve", 0)), 0, KEY_RESERVE_LIMIT)
 	key_ad_day = String(p.get("key_ad_day", ""))
 	key_ad_views = clampi(int(p.get("key_ad_views", 0)), 0, KEY_AD_DAILY_LIMIT)
@@ -357,11 +388,13 @@ func save_game() -> bool:
 		"best_stars": best_stars, "last_wheel_day": last_wheel_day, "last_wheel_result": last_wheel_result,
 		"daily_reward_index": daily_reward_index, "last_daily_reward_day": last_daily_reward_day,
 		"win_streak": win_streak, "streak_pending": streak_pending,
+		"streak_node_pending": streak_node_pending, "streak_30_pending": streak_30_pending,
 		"keys_collected": keys_collected, "key_levels_claimed": key_levels_claimed,
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"weapon_unlocks": weapon_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
-		"peak_stock": peak_stock, "key_reserve": key_reserve,
+		"peak_stock": peak_stock, "peak_capacity_level": peak_capacity_level,
+		"peak_coverage_level": peak_coverage_level, "key_reserve": key_reserve,
 		"key_ad_day": key_ad_day, "key_ad_views": key_ad_views,
 	}
 	var tmp := SAVE_PATH + ".tmp"
@@ -469,7 +502,8 @@ func complete_level(kills: int, flawless: bool, stars: int) -> bool:
 	var before := {"pending": pending_bonus_level, "kills": total_kills, "flawless": flawless_count,
 		"cash": cash, "stars": best_stars.duplicate(true), "unlocked_level": unlocked_level,
 		"current_level": current_level, "knives": unlocked_knives.duplicate(true), "locker": locker_board.duplicate(true),
-		"win_streak": win_streak, "streak_pending": streak_pending.duplicate(true)}
+		"win_streak": win_streak, "streak_pending": streak_pending.duplicate(true),
+		"streak_node_pending": streak_node_pending.duplicate(true), "streak_30_pending": streak_30_pending}
 	var cleared := current_level
 	if cleared >= 10 and cleared % 10 == 0 and pending_bonus_level == 0 and not bool(completed_bonus_levels.get(str(cleared), false)):
 		pending_bonus_level = cleared
@@ -489,6 +523,8 @@ func complete_level(kills: int, flawless: bool, stars: int) -> bool:
 	if not save_game():
 		win_streak = before.win_streak
 		streak_pending = before.streak_pending
+		streak_node_pending = before.streak_node_pending
+		streak_30_pending = before.streak_30_pending
 		pending_bonus_level = before.pending
 		total_kills = before.kills
 		flawless_count = before.flawless
@@ -506,7 +542,8 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 		return false
 	var before := {"kills": total_kills, "cash": cash, "gems": gems,
 		"completed": completed_bonus_levels.duplicate(true), "pending": pending_bonus_level, "active": active_bonus_level,
-		"locker": locker_board.duplicate(true), "win_streak": win_streak, "streak_pending": streak_pending.duplicate(true)}
+		"locker": locker_board.duplicate(true), "win_streak": win_streak, "streak_pending": streak_pending.duplicate(true),
+		"streak_node_pending": streak_node_pending.duplicate(true), "streak_30_pending": streak_30_pending}
 	total_kills += maxi(0, bonus_kills)
 	cash += 100 + milestone * 5
 	gems += 10
@@ -521,6 +558,8 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 	if not save_game():
 		win_streak = before.win_streak
 		streak_pending = before.streak_pending
+		streak_node_pending = before.streak_node_pending
+		streak_30_pending = before.streak_30_pending
 		total_kills = before.kills
 		cash = before.cash
 		gems = before.gems
@@ -752,6 +791,34 @@ func consume_peak_skill(kind: String) -> bool:
 		return false
 	return true
 
+func peak_upgrade_level(kind: String, upgrade: String) -> int:
+	if not PEAK_SKILL_PRICES.has(kind): return 0
+	if upgrade == "capacity": return clampi(int(peak_capacity_level.get(kind, 1)), 1, PEAK_UPGRADE_MAX)
+	if upgrade == "coverage": return clampi(int(peak_coverage_level.get(kind, 1)), 1, PEAK_UPGRADE_MAX)
+	return 0
+
+func peak_upgrade_price(kind: String, upgrade: String) -> int:
+	var level := peak_upgrade_level(kind, upgrade)
+	if level <= 0 or level >= PEAK_UPGRADE_MAX: return 0
+	var prices: Dictionary = PEAK_CAPACITY_PRICES if upgrade == "capacity" else PEAK_COVERAGE_PRICES
+	return int(prices[kind][level - 1])
+
+func buy_peak_upgrade(kind: String, upgrade: String) -> bool:
+	var price := peak_upgrade_price(kind, upgrade)
+	if price <= 0 or cash < price: return false
+	var levels: Dictionary = peak_capacity_level if upgrade == "capacity" else peak_coverage_level
+	var old_level := int(levels[kind]); var old_cash := cash
+	levels[kind] = old_level + 1
+	cash -= price
+	if not save_game():
+		levels[kind] = old_level; cash = old_cash
+		return false
+	return true
+
+func peak_coverage_multiplier(kind: String) -> float:
+	var level := peak_upgrade_level(kind, "coverage")
+	return float(PEAK_COVERAGE_MULTIPLIERS[level - 1]) if level > 0 else 1.0
+
 func key_ad_views_left(day: String = "") -> int:
 	var today := Time.get_date_string_from_system() if day.is_empty() else day
 	return KEY_AD_DAILY_LIMIT - (key_ad_views if key_ad_day == today else 0)
@@ -835,20 +902,73 @@ func _valid_daily_day(day: String) -> bool:
 # Only the enclosing level-completion transaction may call this helper.
 # Persisting the increment and milestone in the same save as the actual win
 # prevents a saved win from being counted twice by a presentation callback.
+func _streak_nodes_for_kind(kind: String) -> Array:
+	match kind:
+		"cash": return [3, 10, 17, 24]
+		"diamonds": return [5, 12, 19, 26]
+		"key": return [7, 14, 21, 28]
+	return []
+
+func streak_node_kind(win: int) -> String:
+	if win == 30: return "key30"
+	for kind in ["cash", "diamonds", "key"]:
+		if win in _streak_nodes_for_kind(kind): return kind
+	return ""
+
+func _reconcile_streak_nodes() -> void:
+	# The old save only stored aggregate counts. Map those earned claims onto
+	# the numbered road without increasing or discarding any entitlement.
+	for kind in ["cash", "diamonds", "key"]:
+		var nodes := _streak_nodes_for_kind(kind)
+		var left := maxi(0, int(streak_pending.get(kind, 0)))
+		for win in nodes:
+			var key := str(win)
+			var kept := mini(left, maxi(0, int(streak_node_pending.get(key, 0))))
+			streak_node_pending[key] = kept
+			left -= kept
+		# Spread legacy claims across distinct markers before stacking repeats.
+		for win in nodes:
+			if left <= 0: break
+			var key := str(win)
+			if int(streak_node_pending[key]) == 0:
+				streak_node_pending[key] = 1
+				left -= 1
+		if left > 0:
+			var share: int = left / nodes.size()
+			var extra: int = left % nodes.size()
+			for i in range(nodes.size()):
+				var key := str(nodes[i])
+				streak_node_pending[key] = int(streak_node_pending[key]) + share + (1 if i < extra else 0)
+
+func streak_node_count(win: int) -> int:
+	if win == 30: return maxi(0, streak_30_pending)
+	if streak_node_kind(win).is_empty(): return 0
+	_reconcile_streak_nodes()
+	return maxi(0, int(streak_node_pending.get(str(win), 0)))
+
 func _record_streak_win_without_save() -> void:
 	if win_streak >= MAX_STREAK_INTEGER: return
+	_reconcile_streak_nodes()
 	win_streak += 1
 	var cycle_win := ((win_streak - 1) % WIN_STREAK_CYCLE) + 1
 	for milestone in WIN_STREAK_MILESTONES:
 		if int(milestone.wins) == cycle_win:
 			var kind := String(milestone.kind)
 			var pending := int(streak_pending.get(kind, 0))
-			if pending < MAX_STREAK_INTEGER: streak_pending[kind] = pending + 1
+			if pending < MAX_STREAK_INTEGER:
+				streak_pending[kind] = pending + 1
+				# The same numbered markers represent every group of 28 wins.
+				var road_node := ((win_streak - 1) % 28) + 1
+				var node_key := str(road_node)
+				streak_node_pending[node_key] = int(streak_node_pending.get(node_key, 0)) + 1
+	if win_streak == 30 and streak_30_pending < MAX_STREAK_INTEGER:
+		streak_30_pending += 1
 
 func streak_cycle_win() -> int:
 	return 0 if win_streak <= 0 else ((win_streak - 1) % WIN_STREAK_CYCLE) + 1
 
 func has_pending_streak_rewards() -> bool:
+	if streak_30_pending > 0: return true
 	for kind in ["cash", "diamonds", "key"]:
 		if int(streak_pending.get(kind, 0)) > 0: return true
 	return false
@@ -859,12 +979,30 @@ func can_claim_streak_reward(kind: String) -> bool:
 	if kind == "diamonds": return gems <= MAX_STREAK_INTEGER - 5
 	return can_accept_reward_key()
 
-func claim_streak_reward(kind: String) -> Dictionary:
+func can_claim_streak_node(win: int) -> bool:
+	var kind := streak_node_kind(win)
+	if kind == "key30":
+		if streak_30_pending <= 0: return false
+		# The first three can open one board; all others enter the existing
+		# saved reserve. Never partially consume the nine-key entitlement.
+		var reserve_needed := 9 if locker_pending() else maxi(0, 9 - (3 - keys_collected))
+		return key_reserve <= KEY_RESERVE_LIMIT - reserve_needed
+	return not kind.is_empty() and streak_node_count(win) > 0 and can_claim_streak_reward(kind)
+
+func claim_streak_reward(kind: String, selected_node: int = -1) -> Dictionary:
 	if not can_claim_streak_reward(kind): return {}
+	_reconcile_streak_nodes()
+	var node := selected_node
+	if node < 0:
+		for win in _streak_nodes_for_kind(kind):
+			if int(streak_node_pending.get(str(win), 0)) > 0:
+				node = int(win); break
+	if streak_node_kind(node) != kind or int(streak_node_pending.get(str(node), 0)) <= 0: return {}
 	var before_cash := cash; var before_gems := gems
 	var before_keys := keys_collected; var before_reserve := key_reserve
 	var before_board := locker_board.duplicate(true)
 	var before_pending := streak_pending.duplicate(true)
+	var before_nodes := streak_node_pending.duplicate(true)
 	var amount := 100 if kind == "cash" else (5 if kind == "diamonds" else 1)
 	match kind:
 		"cash": cash += amount
@@ -873,13 +1011,30 @@ func claim_streak_reward(kind: String) -> Dictionary:
 			if not _add_reward_key_without_save(): return {}
 		_: return {}
 	streak_pending[kind] = int(streak_pending[kind]) - 1
-	# Pending entitlement, wallet and any generated locker board commit as one.
+	streak_node_pending[str(node)] = int(streak_node_pending[str(node)]) - 1
 	if not save_game():
 		cash = before_cash; gems = before_gems
 		keys_collected = before_keys; key_reserve = before_reserve
-		locker_board = before_board; streak_pending = before_pending
+		locker_board = before_board; streak_pending = before_pending; streak_node_pending = before_nodes
 		return {}
-	return {"kind": kind, "amount": amount}
+	return {"kind": kind, "amount": amount, "node": node}
+
+func claim_streak_node(win: int) -> Dictionary:
+	if not can_claim_streak_node(win): return {}
+	var kind := streak_node_kind(win)
+	if kind != "key30": return claim_streak_reward(kind, win)
+	var before_count := keys_collected; var before_reserve := key_reserve
+	var before_board := locker_board.duplicate(true); var before_pending := streak_30_pending
+	for i in range(9):
+		if not _add_reward_key_without_save():
+			keys_collected = before_count; key_reserve = before_reserve; locker_board = before_board
+			return {}
+	streak_30_pending -= 1
+	if not save_game():
+		keys_collected = before_count; key_reserve = before_reserve
+		locker_board = before_board; streak_30_pending = before_pending
+		return {}
+	return {"kind": "key", "amount": 9, "node": 30}
 
 # A loss never consumes pending claims. The caller must not present the defeat
 # as successfully recorded if this durable reset fails.

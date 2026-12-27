@@ -26,9 +26,9 @@ func _draw_smoke(cloud: Dictionary) -> void:
 	var age := maxf(0.0, float(level.PEAK_SMOKE_SECONDS) - left)
 	var fade := minf(1.0, left / 0.8)
 	var grow := 0.40 + 0.60 * smoothstep(0.0, 0.48, age)
-	var radius: float = float(level.PEAK_SMOKE_RADIUS) * grow
+	var radius: float = float(cloud.get("radius", level.PEAK_SMOKE_RADIUS)) * grow
 	# A shaded centre and three drifting rings of soft-edged puffs give the
-	# cloud depth, while its rule radius and six-second life remain unchanged.
+	# cloud depth. Its saved effect radius matches concealment/sight rules.
 	draw_circle(centre + Vector2(0, 4), radius * 0.95, Color(0.20, 0.29, 0.32, 0.22 * fade))
 	draw_circle(centre, radius * 0.82, Color(0.59, 0.69, 0.70, 0.23 * fade))
 	for i in range(18):
@@ -73,7 +73,7 @@ func _draw_blast(blast: Dictionary) -> void:
 	var duration := maxf(0.001, float(blast.max))
 	var t := clampf(1.0 - float(blast.t) / duration, 0.0, 1.0)
 	var fade := 1.0 - t
-	var radius: float = float(level.PEAK_BLAST_RADIUS)
+	var radius: float = float(blast.get("radius", level.PEAK_BLAST_RADIUS))
 	var shock := radius * (0.18 + 0.82 * minf(1.0, t * 2.0))
 	# Expanding pressure ring, fireball, sparks and rising dust; these are
 	# cosmetic and do not change the existing cover-blocked damage calculation.

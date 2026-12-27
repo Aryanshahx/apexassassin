@@ -251,7 +251,7 @@ func _run() -> void:
 	home.queue_free(); await process_frame
 
 	# Exercise an actual level and real input routing in a half-size viewport.
-	gs.cash = 1000; gs.current_level = 1; gs.locker_board = {}; gs.peak_stock = {"grenade":3,"smoke":3}; gs.save_game()
+	gs.cash = 1000; gs.current_level = 1; gs.locker_board = {}; gs.peak_stock = {"grenade":3,"smoke":3}; gs.peak_capacity_level = {"grenade":3,"smoke":3}; gs.save_game()
 	var sfx = root.get_node("Sfx")
 	check(FileAccess.get_sha256("res://assets/audio/peak_grenade.mp3") == "b889bb70dd23775a129e5ed8b6fb104c4674b781f58ea89594aac4d7416aad79", "grenade recording is byte-identical to Drive original")
 	check(FileAccess.get_sha256("res://assets/audio/peak_smoke.mp3") == "e1ddd59ef5e07bb4839de931fd3b9a8ea9fa535d7a93a39f1fddc595f2a93c11", "smoke recording is byte-identical to Drive original")

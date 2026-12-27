@@ -116,15 +116,16 @@ func _run() -> void:
 
 	for id in Choice.ALL_LOOKS:
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id,"player"); actor.set_process(false)
-		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " starts with legs hidden")
+		var superior: bool = Choice.SUPERIOR_LOOKS.has(id)
+		check(actor.leg_a.visible == superior and actor.leg_b.visible == superior and actor.ankle_a.visible == superior and actor.ankle_b.visible == superior, id + " starts with the appropriate idle legs")
 		actor.set_moving(true); actor._process(0.11)
-		var expected_legs: bool = not Choice.SUPERIOR_LOOKS.has(id)
+		var expected_legs: bool = true
 		check(actor.leg_a.visible == expected_legs and actor.leg_b.visible == expected_legs and actor.ankle_a.visible == expected_legs and actor.ankle_b.visible == expected_legs, id + " uses appropriate moving leg visibility")
 		check(not is_zero_approx(actor.knife_shoulder.rotation) and not is_zero_approx(actor.free_shoulder.rotation), id + " still animates both shoulders")
 		actor.set_knife("leviathan")
 		check(actor.weapon_art.get_parent() == actor.wrist and actor.weapon_art.texture != null, id + " still holds an independent weapon")
 		actor.set_moving(false)
-		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " hides legs again when stopped")
+		check(actor.leg_a.visible == superior and actor.leg_b.visible == superior and actor.ankle_a.visible == superior and actor.ankle_b.visible == superior, id + " restores the appropriate idle legs when stopped")
 		actor.free()
 	for id in Choice.SUPERIOR_LOOKS:
 		var path := "res://assets/characters/superior-roster-v2/%s.webp" % id

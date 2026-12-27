@@ -2,6 +2,7 @@ extends Node2D
 ## Ten reference-guided characters; Standard keeps the approved red-scarf rig.
 ## Standard keeps its approved articulated gait. Superior uses cleaned,
 ## independently moving arms derived from the supplied character portraits.
+## All Superior looks also have costume-coordinated legs and restored hands.
 ## Each arm stays one continuous layer while the elbow/hand bend smoothly;
 ## independently selected melee weapons follow the actual gripping fist.
 
@@ -45,6 +46,9 @@ var superior_material: ShaderMaterial
 var superior_free_material: ShaderMaterial
 const SUPERIOR_ART_ORIGIN := Vector2(350.0, 0.0)
 const SUPERIOR_ART_SCALE := 3.4
+# Padded source textures give deformed hands and sleeves room to move without
+# being cut off by a Sprite2D's original portrait-sized rectangle.
+const SUPERIOR_ART_PADDING := 40.0
 const SUPERIOR_FREE_HAND := Vector2(717.2, 493.0)
 var current_look := "standard"
 var current_weapon := Choice.DEFAULT_WEAPON
@@ -91,8 +95,14 @@ func setup(kind: String, _role: String = "player") -> void:
 		_setup_repaired_guard()
 	else:
 		_setup_new_look()
-	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, Vector2(730.0, 355.0), 0.0)
-	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, Vector2(1270.0, 425.0), 0.0)
+	if Choice.SUPERIOR_LOOKS.has(current_look):
+		target_a = Vector2(1250.0, 235.0)
+		target_b = Vector2(1250.0, 545.0)
+		_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, 0.0)
+		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, 0.0)
+	else:
+		_set_leg(leg_a, leg_art_a, ankle_a, hip_a, Vector2(730.0, 355.0), 0.0)
+		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, Vector2(1270.0, 425.0), 0.0)
 	set_knife(current_weapon)
 	_update_leg_visibility()
 
@@ -186,8 +196,14 @@ func _setup_superior() -> void:
 	# arm is independent, but is not cut at the elbow or hand; a mild shader
 	# bends the original pixels without exposing a seam or floating joint.
 	centre = Vector2(970.0, 390.0)
-	hip_a = Vector2(1015.0, 370.0)
-	hip_b = Vector2(1015.0, 410.0)
+	hip_a = Vector2(1030.0, 335.0)
+	hip_b = Vector2(1030.0, 445.0)
+	# Each costume has its own palette/details; Jester has different sides.
+	var limb_folder := "res://assets/characters/superior-rig-v13/" + current_look + "/"
+	leg_art_a.texture = load(limb_folder + "leg.png")
+	leg_art_b.texture = load(limb_folder + ("leg_b.png" if current_look == "red_samurai" else "leg.png"))
+	(ankle_a.get_node("FootArt") as Sprite2D).texture = load(limb_folder + "foot.png")
+	(ankle_b.get_node("FootArt") as Sprite2D).texture = load(limb_folder + ("foot_b.png" if current_look == "red_samurai" else "foot.png"))
 	var shoulder := Vector2(758.0, 108.8)
 	var elbow := Vector2(571.0, 244.8)
 	wrist_anchor = Vector2(527.0, 367.0)
@@ -203,23 +219,23 @@ func _setup_superior() -> void:
 	weapon_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	wrist.add_child(weapon_art)
 	# Weapon is behind the complete animated gripping hand.
-	superior_knife_arm = _superior_arm(knife_shoulder, "KnifeArmArt", load(folder + "knife.png"), shoulder)
+	superior_knife_arm = _superior_arm(knife_shoulder, "KnifeArmArt", load(limb_folder + "knife.png"), shoulder)
 	superior_material = ShaderMaterial.new()
 	superior_material.shader = SuperiorJointShader
 	superior_material.set_shader_parameter("source_size", superior_knife_arm.texture.get_size())
-	superior_material.set_shader_parameter("bend_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
-	superior_material.set_shader_parameter("proximal_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
-	superior_material.set_shader_parameter("hand_pivot", (wrist_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_material.set_shader_parameter("bend_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
+	superior_material.set_shader_parameter("proximal_pivot", (elbow - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
+	superior_material.set_shader_parameter("hand_pivot", (wrist_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
 	superior_knife_arm.material = superior_material
 	free_shoulder = _logical_anchor(visual, "FreeShoulder", free_anchor - centre)
 	free_pivot = _logical_anchor(free_shoulder, "FreeHandAnchor", SUPERIOR_FREE_HAND - free_anchor)
-	superior_free_arm = _superior_arm(free_shoulder, "FreeArmArt", load(folder + "free.png"), free_anchor)
+	superior_free_arm = _superior_arm(free_shoulder, "FreeArmArt", load(limb_folder + "free.png"), free_anchor)
 	superior_free_material = ShaderMaterial.new()
 	superior_free_material.shader = SuperiorJointShader
 	superior_free_material.set_shader_parameter("source_size", superior_free_arm.texture.get_size())
-	superior_free_material.set_shader_parameter("bend_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
-	superior_free_material.set_shader_parameter("proximal_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
-	superior_free_material.set_shader_parameter("hand_pivot", (SUPERIOR_FREE_HAND - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE)
+	superior_free_material.set_shader_parameter("bend_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
+	superior_free_material.set_shader_parameter("proximal_pivot", (free_anchor - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
+	superior_free_material.set_shader_parameter("hand_pivot", (SUPERIOR_FREE_HAND - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
 	superior_free_arm.material = superior_free_material
 	head_pivot = _logical_anchor(visual, "HeadAnchor", Vector2.ZERO)
 	# The head and torso cover the shoulder joins, but cannot mask either hand.
@@ -236,7 +252,7 @@ func _superior_arm(parent: Node2D, node_name: String, texture: Texture2D, should
 	part.centered = false
 	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	part.texture = texture
-	part.position = SUPERIOR_ART_ORIGIN - shoulder
+	part.position = SUPERIOR_ART_ORIGIN - Vector2.ONE * SUPERIOR_ART_PADDING * SUPERIOR_ART_SCALE - shoulder
 	part.scale = Vector2.ONE * SUPERIOR_ART_SCALE
 	parent.add_child(part)
 	return part
@@ -385,11 +401,11 @@ func set_knife(id: String) -> void:
 		weapon_aura = null
 
 func _update_leg_visibility() -> void:
-	# The original Superior portraits contain no legs. Do not graft Standard's
-	# unrelated grey legs and feet onto them as floating pieces while running.
+	# Superior feet stay present through idle, motion, attack, hurt and death;
+	# Standard and the older looks retain their previous running-only behavior.
+	var visible_now := Choice.SUPERIOR_LOOKS.has(current_look) or (moving and not dead)
 	for limb in [leg_a, leg_b, ankle_a, ankle_b]:
-		if is_instance_valid(limb):
-			limb.visible = moving and not dead and not Choice.SUPERIOR_LOOKS.has(current_look)
+		if is_instance_valid(limb): limb.visible = visible_now
 
 func set_moving(value: bool) -> void:
 	moving = value
@@ -453,8 +469,18 @@ func _process(delta: float) -> void:
 	head_pivot.rotation = deg_to_rad(2.5 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else 0.0
 	ankle_flex_a = 10.0 * wave
 	ankle_flex_b = -8.0 * wave
-	target_a = Vector2(1000.0 - 270.0 * gait - 18.0 * wave, 355.0)
-	target_b = Vector2(1000.0 + 270.0 * gait + 12.0 * wave, 425.0)
+	if Choice.SUPERIOR_LOOKS.has(current_look):
+		# Feet originate under the supplied torso. A shorter opposing stride
+		# keeps boots behind the body rather than floating into the weapon.
+		var stride := 100.0 * gait if moving and not dead else 0.0
+		var next_a := Vector2(1250.0 + stride - 12.0 * wave, 235.0)
+		var next_b := Vector2(1250.0 - stride + 12.0 * wave, 545.0)
+		var blend := 1.0 - exp(-maxf(delta, 0.0) * 13.0)
+		target_a = target_a.lerp(next_a, blend)
+		target_b = target_b.lerp(next_b, blend)
+	else:
+		target_a = Vector2(1000.0 - 270.0 * gait - 18.0 * wave, 355.0)
+		target_b = Vector2(1000.0 + 270.0 * gait + 12.0 * wave, 425.0)
 	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, ankle_flex_a)
 	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, ankle_flex_b)
 	visual.position.y = -0.7 * absf(sin(walk_time * TAU * 1.5)) if moving and not dead else 0.0

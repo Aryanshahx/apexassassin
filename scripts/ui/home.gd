@@ -24,7 +24,8 @@ const AnimatedLookPreview := preload("res://scripts/ui/animated_look_preview.gd"
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
 const PurchaseConfirmation := preload("res://scripts/ui/purchase_confirmation.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
-const SHOP_KEY_ART := preload("res://assets/ui/shop/shop_foreground_key.png")
+const SHOP_KEY_ART := preload("res://assets/ui/v72/key.png")
+const MISSION_HEART := preload("res://assets/ui/mission_heart13.png")
 const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_foreground_cash.png")
 const SHOP_DIAMOND_ART := preload("res://assets/ui/shop/shop_foreground_diamond.png")
 const SHOP_LIGHTS := preload("res://scripts/ui/rotating_shop_lights.gdshader")
@@ -604,13 +605,13 @@ func _populate_missions() -> void:
 	mission_nodes.clear()
 	mission_nodes.append(_mission_card(1, "ELIMINATE TARGETS", "Progress: %d / 30" % mini(GameState.total_kills, 30), 150, GameState.total_kills >= 30, GameState.mission1_claimed, preload("res://assets/ui/target.png")))
 	mission_nodes.append(_mission_card(2, "FREE SUPPLY DROP", "OFFLINE BONUS", 200, true, GameState.mission2_claimed, preload("res://assets/environment/depot/crate_real_top.png")))
-	mission_nodes.append(_mission_card(3, "NO DAMAGE CHALLENGE", "Level perfect: %d / 1" % mini(GameState.flawless_count, 1), 200, GameState.flawless_count >= 1, GameState.mission3_claimed, preload("res://assets/ui/heart.png")))
+	mission_nodes.append(_mission_card(3, "NO DAMAGE CHALLENGE", "Level perfect: %d / 1" % mini(GameState.flawless_count, 1), 200, GameState.flawless_count >= 1, GameState.mission3_claimed, MISSION_HEART))
 	for i in range(GameState.MISSION_MILESTONES.size()):
 		var milestone: Dictionary = GameState.MISSION_MILESTONES[i]
 		var value := GameState.mission_progress(String(milestone.stat))
 		var goal := int(milestone.goal)
 		var icon: Texture2D = preload("res://assets/ui/target.png")
-		if milestone.icon == "heart": icon = preload("res://assets/ui/heart.png")
+		if milestone.icon == "heart": icon = MISSION_HEART
 		elif milestone.icon == "key": icon = preload("res://assets/ui/v72/key.png")
 		mission_nodes.append(_mission_card(i + 4, String(milestone.title), "Progress: %d / %d" % [mini(value, goal), goal], int(milestone.reward), value >= goal, bool(GameState.mission_claims.get(String(milestone.id), false)), icon))
 
@@ -623,6 +624,7 @@ func _mission_card(index: int, title: String, progress: String, prize: int, comp
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mission_list.add_child(p)
 	var ic := TextureRect.new()
+	ic.name = "MissionHeartArtwork" if icon == MISSION_HEART else "MissionArtwork"
 	ic.texture = icon
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -742,17 +744,17 @@ func _build_start() -> void:
 	b.name = "StartGameButton"
 	start_button = b
 	b.size = Vector2(496, 140)
-	b.add_theme_stylebox_override("normal", _raised_box(Color("ffbf35"), Color("8c5b13"), 25, 6))
-	b.add_theme_stylebox_override("hover", _raised_box(Color("ffd261"), Color("9e6c1f"), 25, 6))
-	b.add_theme_stylebox_override("pressed", _raised_box(Color("e5a521"), Color("744a0d"), 25, 6))
+	b.add_theme_stylebox_override("normal", _raised_box(Color("ffca45"), Color("94550c"), 27, 6))
+	b.add_theme_stylebox_override("hover", _raised_box(Color("ffdc72"), Color("a8620d"), 27, 6))
+	b.add_theme_stylebox_override("pressed", _raised_box(Color("eaaa2e"), Color("74420b"), 27, 6))
 	b.pressed.connect(func(): GameState.start_level(GameState.current_level))
 	b.clip_contents = true
 	b.pivot_offset = b.size * 0.5
 	canvas.add_child(b)
 	# Scale stays >= 1.0, so the real touch target never shrinks as it pulses.
 	var pulse := create_tween().set_loops()
-	pulse.tween_property(b, "scale", Vector2.ONE * 1.045, 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	pulse.tween_property(b, "scale", Vector2.ONE, 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	pulse.tween_property(b, "scale", Vector2.ONE * 1.018, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	pulse.tween_property(b, "scale", Vector2.ONE, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var shine := ColorRect.new()
 	shine.name = "StartButtonShine"
 	shine.color = Color.WHITE
@@ -764,15 +766,16 @@ func _build_start() -> void:
 	shine.material = material
 	b.add_child(shine)
 	shine.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var title := _font(60, 0)
+	var title := _font(58, 0)
+	title.name = "StartGameTitle"
 	title.text = "START GAME"
-	title.add_theme_color_override("font_color", Color("251b16"))
-	title.position = Vector2(0, 4)
-	title.size = Vector2(496, 75)
+	title.add_theme_color_override("font_color", Color("281b0d"))
+	title.position = Vector2(0, 3)
+	title.size = Vector2(496, 76)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(title)
-	var lv := _font(30, 0)
+	var lv := _font(28, 0)
 	lv.name = "CurrentLevelLabel"
 	lv.text = "BONUS AFTER LEVEL %d" % GameState.pending_bonus_level if GameState.pending_bonus_level > 0 else "LEVEL %d" % GameState.current_level
 	lv.add_theme_color_override("font_color", Color("754419"))
@@ -1026,8 +1029,9 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	_reference_button_style(close, "close_red.png")
 	close.pressed.connect(_close_overlay)
 	head.add_child(close)
-	if title in ["SHOP", "Choose Character", "Choose Melee Weapon"]:
-		_add_overlay_wallet_header(sheet, title == "SHOP")
+	# Character/weapon galleries stay uncluttered. Shop keeps the live wallet.
+	if title == "SHOP":
+		_add_overlay_wallet_header(sheet, true)
 	var scroll := ScrollContainer.new()
 	scroll.name = "CollectionScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1513,6 +1517,12 @@ func _open_knives() -> void:
 
 func _add_peak_skills(box: VBoxContainer) -> void:
 	box.add_child(_reference_heading_line("PEAK SKILLS", Color("ffe037"), Color("ffda38"), "PeakSkillsHeading"))
+	var tip := _reference_label(18, 2, Color("ddf5ff"))
+	tip.name = "PeakSkillUpgradeHint"
+	tip.text = "Carry refills each attempt  •  Area radius: 100% / 125% / 150%"
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(tip)
 	var row := HBoxContainer.new()
 	row.name = "PeakSkillCards"
 	row.add_theme_constant_override("separation", 10)
@@ -1521,35 +1531,83 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var kind := String(item[0])
 		var panel := Panel.new()
 		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
-		panel.custom_minimum_size = Vector2(0, 220)
+		panel.custom_minimum_size = Vector2(0, 350)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.add_theme_stylebox_override("panel", _reference_style("peak_card_grenade.png" if kind == "grenade" else "peak_card_smoke.png"))
 		row.add_child(panel)
 		var icon := _reference_image(String(item[2]), "SkillArtwork")
 		icon.anchor_left = 0.5; icon.anchor_right = 0.5
-		icon.offset_left = -54; icon.offset_right = 54
-		icon.offset_top = 8; icon.offset_bottom = 113
+		icon.offset_left = -48; icon.offset_right = 48
+		icon.offset_top = 5; icon.offset_bottom = 88
 		panel.add_child(icon)
 		var label := _reference_label(20, 3)
 		label.name = "PeakSkillName"
-		label.text = "%s  x%d" % [item[1], GameState.peak_skill_count(kind)]
+		label.text = String(item[1])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.anchor_right = 1.0
-		label.offset_left = 5; label.offset_right = -5; label.offset_top = 112; label.offset_bottom = 153
+		label.offset_left = 5; label.offset_right = -5; label.offset_top = 86; label.offset_bottom = 116
 		panel.add_child(label)
-		var buy := Button.new()
-		buy.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
+		var count := GameState.peak_skill_count(kind)
+		var capacity := GameState.peak_upgrade_level(kind, "capacity")
+		var stock := _reference_label(16, 2, Color("e2f4ff"))
+		stock.name = "PeakSkillStock"
+		stock.text = "READY %d/%d   RESERVE %d" % [mini(count, capacity), capacity, maxi(0, count - capacity)]
+		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stock.anchor_right = 1.0
+		stock.offset_left = 2; stock.offset_right = -2; stock.offset_top = 118; stock.offset_bottom = 145
+		stock.clip_text = true
+		panel.add_child(stock)
+		var refill := Button.new()
+		refill.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
 		var amount := int(GameState.PEAK_SKILL_PRICES[kind])
-		buy.text = "+1  •  %d" % amount
-		buy.anchor_right = 1.0; buy.anchor_top = 1.0; buy.anchor_bottom = 1.0
-		buy.offset_left = 12; buy.offset_right = -12; buy.offset_top = -63; buy.offset_bottom = -10
-		_selection_action(buy, false)
-		_selection_price_icon(buy, "cash", "Buy 1 %s for %d cash" % [kind, amount])
-		buy.disabled = GameState.cash < amount or GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT
-		if buy.disabled: buy.modulate = Color(0.7, 0.7, 0.7)
-		buy.pressed.connect(_buy_peak_skill.bind(kind))
-		panel.add_child(buy)
+		refill.text = "REFILL +1  %d" % amount
+		refill.anchor_right = 1.0
+		refill.offset_left = 10; refill.offset_right = -10; refill.offset_top = 148; refill.offset_bottom = 207
+		_selection_action(refill, false)
+		refill.add_theme_font_size_override("font_size", 18)
+		_selection_price_icon(refill, "cash", "Buy 1 %s for %d cash" % [kind, amount])
+		refill.disabled = GameState.cash < amount or count >= GameState.PEAK_SKILL_STOCK_LIMIT
+		if refill.disabled: refill.modulate = Color(0.7, 0.7, 0.7)
+		refill.pressed.connect(_buy_peak_skill.bind(kind))
+		panel.add_child(refill)
+		for entry in [["capacity", "CARRY", 211], ["coverage", "AREA", 277]]:
+			var upgrade := String(entry[0]); var title := String(entry[1]); var top := float(entry[2])
+			var level := GameState.peak_upgrade_level(kind, upgrade)
+			var price := GameState.peak_upgrade_price(kind, upgrade)
+			var action := Button.new()
+			action.name = ("Grenade" if kind == "grenade" else "Smoke") + ("CarryUpgrade" if upgrade == "capacity" else "AreaUpgrade")
+			action.text = "%s %d/3  %d" % [title, level, price] if price > 0 else "%s %d/3  MAX" % [title, level]
+			action.anchor_right = 1.0
+			action.offset_left = 10; action.offset_right = -10; action.offset_top = top; action.offset_bottom = top + 60
+			_selection_action(action, false)
+			action.add_theme_font_size_override("font_size", 18)
+			if price > 0:
+				var description := "Upgrade %s %s from %d to %d for %d cash" % [kind, title.to_lower(), level, level + 1, price]
+				_selection_price_icon(action, "cash", description)
+			action.disabled = price <= 0 or GameState.cash < price
+			if action.disabled: action.modulate = Color(0.72, 0.72, 0.72)
+			action.pressed.connect(_buy_peak_upgrade.bind(kind, upgrade))
+			panel.add_child(action)
+
+func _buy_peak_upgrade(kind: String, upgrade: String) -> void:
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until or _peak_purchase_busy: return
+	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion(): return
+	var price := GameState.peak_upgrade_price(kind, upgrade)
+	if price <= 0: return
+	if GameState.cash < price:
+		_purchase_notice("SkillUpgradeInsufficientFunds", "Not enough cash", "Need %d cash for this upgrade." % price)
+		return
+	_peak_purchase_busy = true
+	if GameState.buy_peak_upgrade(kind, upgrade):
+		var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
+		Sfx.play("upgrade")
+		_refresh_values()
+		_open_knives()
+		_restore_collection_position(collection_scroll, before)
+	else:
+		_purchase_notice("SkillUpgradeSaveError", "Could not upgrade", "The upgrade was not saved. Your cash and stock are unchanged.")
+	call_deferred("_release_peak_purchase_lock")
 
 func _buy_peak_skill(kind: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until or _peak_purchase_busy:
@@ -1718,78 +1776,9 @@ func _open_win_streak() -> void:
 	streak_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	streak_status.custom_minimum_size = Vector2(0, 72)
 	content.add_child(streak_status)
-	var bank_title := _reference_label(25, 3, Color("f5fbff"))
-	bank_title.name = "StreakClaimBankTitle"
-	bank_title.text = "YOUR EARNED PRIZES"
-	bank_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(bank_title)
-	var grid := GridContainer.new()
-	grid.name = "WinStreakMilestones"
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_child(grid)
-	streak_cards.clear()
-	for data in GameState.WIN_STREAK_MILESTONES:
-		var kind := String(data.kind)
-		var card := Panel.new()
-		card.name = "Streak" + kind.capitalize() + "Card"
-		# A separate bank avoids implying that a pending prize belongs to a
-		# particular map node. Keep a 96-unit claim target on small phones.
-		card.custom_minimum_size = Vector2(0, 230)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(card)
-		streak_cards.append(card)
-		var threshold := _reference_label(20, 3)
-		threshold.name = "StreakThreshold"
-		threshold.text = "KEYS" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
-		threshold.anchor_right = 1.0; threshold.offset_top = 3; threshold.offset_bottom = 30
-		threshold.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		threshold.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		card.add_child(threshold)
-		var icon := TextureRect.new()
-		icon.name = "StreakPrizeArtwork"
-		icon.texture = SHOP_CASH_ART if kind == "cash" else (SHOP_DIAMOND_ART if kind == "diamonds" else SHOP_KEY_ART)
-		icon.anchor_right = 1.0; icon.offset_left = 12; icon.offset_right = -12
-		icon.offset_top = 27; icon.offset_bottom = 82
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(icon)
-		var prize := _reference_label(21, 3, Color("ffed56"))
-		prize.name = "StreakPrizeLabel"
-		prize.text = "%d %s" % [int(data.amount), "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")]
-		prize.anchor_right = 1.0; prize.offset_left = 2; prize.offset_right = -2
-		prize.offset_top = 79; prize.offset_bottom = 105
-		prize.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		prize.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		prize.clip_text = true
-		card.add_child(prize)
-		var state := _reference_label(19, 3, Color("b6d9ff"))
-		state.name = "StreakPrizeState"
-		state.anchor_right = 1.0; state.offset_left = 2; state.offset_right = -2
-		state.offset_top = 103; state.offset_bottom = 128
-		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		state.clip_text = true
-		card.add_child(state)
-		var claim := Button.new()
-		claim.name = "ClaimStreak" + kind.capitalize()
-		claim.anchor_right = 1.0; claim.anchor_top = 1.0; claim.anchor_bottom = 1.0
-		claim.offset_left = 8; claim.offset_right = -8; claim.offset_top = -101; claim.offset_bottom = -5
-		claim.add_theme_font_override("font", REFERENCE_FONT)
-		claim.add_theme_font_size_override("font_size", 21)
-		claim.add_theme_constant_override("outline_size", 3)
-		claim.add_theme_color_override("font_outline_color", Color("12315c"))
-		for property in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
-			claim.add_theme_color_override(property, Color.WHITE)
-		_reference_button_style(claim, "button_green.png")
-		claim.pressed.connect(_claim_streak_reward.bind(kind))
-		card.add_child(claim)
 	var explanation := _reference_label(19, 2, Color("d9f4ff"))
 	explanation.name = "WinStreakExplanation"
-	explanation.text = "Unclaimed prizes stay here, even after a loss."
+	explanation.text = "TAP A GLOWING NUMBER TO CLAIM  •  SAVED EVEN AFTER A LOSS"
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(explanation)
@@ -1812,12 +1801,13 @@ func _open_win_streak() -> void:
 	road_content.add_child(road_title)
 	var road_subtitle := _reference_label(18, 2, Color("c8edff"))
 	road_subtitle.name = "WinStreakRoadSubtitle"
-	road_subtitle.text = "Rewards repeat every 7 wins • 30 is a goal, not a bonus"
+	road_subtitle.text = "Rewards repeat every 7 wins  •  30 wins earns 9 keys"
 	road_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	road_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	road_content.add_child(road_subtitle)
 	streak_road = StreakRoad.new()
 	road_content.add_child(streak_road)
+	streak_road.node_pressed.connect(_claim_streak_node)
 	_refresh_streak_screen()
 
 func _sync_streak_badge() -> void:
@@ -1827,38 +1817,31 @@ func _sync_streak_badge() -> void:
 func _refresh_streak_screen(message: String = "") -> void:
 	if not is_instance_valid(streak_status): return
 	var phase: int = GameState.streak_cycle_win()
-	streak_status.text = message if not message.is_empty() else ("CURRENT STREAK: %d WINS\nCYCLE: %d / 7" % [GameState.win_streak, phase])
+	streak_status.text = message if not message.is_empty() else ("CURRENT STREAK: %d WINS  •  CYCLE %d / 7" % [GameState.win_streak, phase])
 	if is_instance_valid(streak_road):
-		streak_road.configure(GameState.win_streak, GameState.WIN_STREAK_MILESTONES, GameState.WIN_STREAK_CYCLE)
-	for i in range(streak_cards.size()):
-		var card := streak_cards[i]
-		if not is_instance_valid(card): continue
-		var data: Dictionary = GameState.WIN_STREAK_MILESTONES[i]
-		var kind := String(data.kind)
-		var count := int(GameState.streak_pending.get(kind, 0))
-		var available: bool = GameState.can_claim_streak_reward(kind)
-		var edge := Color("43e8ff") if count > 0 else Color("1956a7")
-		var fill := Color("0861c8") if count > 0 else Color("00377f")
-		card.add_theme_stylebox_override("panel", _raised_box(fill, edge, 16, 3))
-		var state := card.get_node("StreakPrizeState") as Label
-		state.text = ("READY x%d" % count) if count > 0 else "NONE SAVED"
-		state.add_theme_color_override("font_color", Color("ffed56") if count > 0 else Color("b6d9ff"))
-		var claim := card.get_node("ClaimStreak" + kind.capitalize()) as Button
-		claim.disabled = not available
-		claim.modulate = Color.WHITE if available else Color(0.62, 0.67, 0.75)
-		claim.text = "CLAIM" if available else ("KEYS FULL" if count > 0 and kind == "key" else ("WALLET FULL" if count > 0 else "NO PRIZE"))
+		var counts := {}; var available := {}
+		for win in range(1, 31):
+			if not GameState.streak_node_kind(win).is_empty():
+				counts[str(win)] = GameState.streak_node_count(win)
+				available[str(win)] = GameState.can_claim_streak_node(win)
+		streak_road.configure(GameState.win_streak, GameState.WIN_STREAK_MILESTONES, GameState.WIN_STREAK_CYCLE, counts, available)
 	_sync_streak_badge()
 
-func _claim_streak_reward(kind: String) -> void:
+func _claim_streak_node(win: int) -> void:
+	# A scroll beginning on a number is never allowed to claim it.
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
-	if not GameState.can_claim_streak_reward(kind):
-		_refresh_streak_screen(); return
-	var reward: Dictionary = GameState.claim_streak_reward(kind)
+	if not GameState.can_claim_streak_node(win):
+		var count: int = GameState.streak_node_count(win)
+		var message := "REWARD STORAGE FULL — CLAIM WHEN SPACE IS AVAILABLE" if count > 0 else "WIN %d TO EARN THIS REWARD" % win
+		_refresh_streak_screen(message)
+		return
+	var reward: Dictionary = GameState.claim_streak_node(win)
 	if reward.is_empty():
 		_refresh_streak_screen("COULD NOT SAVE. PLEASE TRY AGAIN.")
 		return
 	_refresh_values()
-	var label := "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
+	var kind := String(reward.kind)
+	var label := "KEYS" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
 	_refresh_streak_screen("+%d %s COLLECTED!" % [int(reward.amount), label])
 	Sfx.play("upgrade")
 
@@ -2041,7 +2024,7 @@ func _shop_ad_card(box: VBoxContainer, title: String, message: String, _texture:
 	var icon := TextureRect.new()
 	icon.name = "RewardArtwork"
 	var foreground_kind := "diamond" if kind == "diamonds" else kind
-	icon.texture = load("res://assets/ui/streak11/key_foreground_gold.png") if kind == "key" else load("res://assets/ui/shop_settings9/%s_foreground.png" % foreground_kind)
+	icon.texture = SHOP_KEY_ART if kind == "key" else load("res://assets/ui/shop_settings9/%s_foreground.png" % foreground_kind)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE

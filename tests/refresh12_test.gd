@@ -72,11 +72,12 @@ func _run() -> void:
 			var phase := ((win - 1) % 7) + 1
 			for item in gs.WIN_STREAK_MILESTONES:
 				if int(item.wins) == phase: expected = item
+		if win == 30: expected = {"wins":30,"kind":"key","amount":9}
 		var displayed: Dictionary = road.reward_at(win)
-		check(displayed == expected, "roadmap shows only the actual reward at win %d" % win)
+		check(displayed == expected, "roadmap shows the actual reward at win %d" % win)
 		if not displayed.is_empty(): expected_counts[String(displayed.kind)] += 1
-	check(seen.size() == 31 and expected_counts == {"cash":4,"diamonds":4,"key":4}, "all 31 steps and 12 existing rewards shown")
-	check(road.reward_at(30).is_empty(), "30 is a visual goal, not a new monetary prize")
+	check(seen.size() == 31 and expected_counts == {"cash":4,"diamonds":4,"key":5}, "all 31 steps, 12 existing rewards and the nine-key prize are shown")
+	check(int(road.reward_at(30).get("amount",0)) == 9, "30 wins earns nine keys")
 	road.configure(42, gs.WIN_STREAK_MILESTONES, gs.WIN_STREAK_CYCLE)
 	check(road.current_streak == 42 and road.reward_at(28).kind == "key", "road remains meaningful beyond 30 wins")
 	road.free()
@@ -124,7 +125,7 @@ func _run() -> void:
 
 	# Real menu controls and live balance headers, including Shop keys.
 	gs.cash = 12345; gs.gems = 67; gs.keys_collected = 1; gs.key_reserve = 0; gs.locker_board = {}
-	gs.win_streak = 5; gs.streak_pending = {"cash":1,"diamonds":1,"key":0}; gs.save_game()
+	gs.win_streak = 5; gs.streak_pending = {"cash":1,"diamonds":1,"key":0}; gs.streak_node_pending = {}; gs.streak_30_pending = 0; gs.save_game()
 	root.size = Vector2i(720,1280)
 	home = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home); current_scene = home; await frames()
@@ -137,8 +138,8 @@ func _run() -> void:
 		check(amount_fits(home.cash_label, amount) and amount_fits(home.gems_label, amount), "Home exact in-memory balance fits " + str(amount))
 	gs.cash = 12345; gs.gems = 67; home._refresh_values(); await frames()
 	home._open_win_streak(); await frames()
-	check(home.overlay.find_child("WinStreakRoad",true,false) != null and home.overlay.find_child("StreakClaimBankTitle",true,false) != null, "road and independent claim bank coexist")
-	check(not button(home.overlay,"ClaimStreakCash").disabled and not button(home.overlay,"ClaimStreakDiamonds").disabled, "pre-existing earned claims remain available")
+	check(home.overlay.find_child("WinStreakRoad",true,false) != null and home.overlay.find_child("StreakClaimBankTitle",true,false) == null, "numbered road replaces the old claim bank")
+	check(button(home.overlay,"StreakNode3") != null and button(home.overlay,"StreakNode5") != null and gs.can_claim_streak_node(3) and gs.can_claim_streak_node(5), "pre-existing earned claims remain available directly on their nodes")
 	home._close_overlay(); await frames()
 	for screen in ["CHARACTER","KNIFE","SHOP"]:
 		match screen:
@@ -147,6 +148,9 @@ func _run() -> void:
 			"SHOP": home._open_shop()
 		await frames()
 		var header: Control = home.overlay.find_child("LiveWalletHeader",true,false)
+		if screen != "SHOP":
+			check(header == null, screen + " gallery has no wallet header")
+			home._close_overlay(); await frames(); continue
 		check(header != null, screen + " has a live wallet header")
 		for kind in ["Cash","Diamonds"]:
 			var value := label(header,kind + "HeaderValue")
@@ -258,9 +262,9 @@ func _run() -> void:
 	gs.locker_board = {}; gs.keys_collected = 0; gs.current_level = 4; gs.unlocked_level = 4; gs.save_game()
 	gs.start_level(4); await frames()
 	var lv = current_scene; lv.set_physics_process(false); lv._pause(); await frames()
-	for pair in [["PauseResumeButton","pause_resume.png"],["PauseRetryButton","pause_retry.png"],["PauseHomeButton","pause_home.png"]]:
-		var b := button(lv.overlay,String(pair[0]))
-		var style: StyleBoxTexture = b.get_theme_stylebox("normal") as StyleBoxTexture
-		check(b != null and b.size.y >= 90 and style != null and style.texture.resource_path.ends_with(String(pair[1])) and b.pressed.get_connections().size() > 0, String(pair[0]) + " has polished art and its real action")
+	for name in ["PauseResumeButton","PauseRetryButton","PauseHomeButton"]:
+		var b := button(lv.overlay,String(name))
+		var style: StyleBoxFlat = b.get_theme_stylebox("normal") as StyleBoxFlat
+		check(b != null and b.size.y >= 90 and style != null and b.icon == null and b.pressed.get_connections().size() > 0, String(name) + " has a clean flat face and its real action")
 	print("STREAK / AD / HEADERS / WEAPON REFRESH 12: %d checks, %d failures (offline synthetic callbacks)" % [checks,failures])
 	quit(1 if failures else 0)

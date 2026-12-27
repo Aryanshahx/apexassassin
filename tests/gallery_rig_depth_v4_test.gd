@@ -61,6 +61,27 @@ func layer_is_original_pixels(layer: Texture2D, source: Texture2D) -> bool:
 				return false
 	return true
 
+
+func padded_source_fidelity(layer: Texture2D, original: Texture2D, added_hand: bool) -> bool:
+	# Padded knife retains every original arm pixel. The restored free hand may
+	# extend into transparent portrait pixels but must preserve 99% of the arm.
+	var part := layer.get_image(); var base := original.get_image()
+	if part == null or base == null: return false
+	if part.is_compressed(): part.decompress()
+	if base.is_compressed(): base.decompress()
+	var pad := 40
+	if part.get_size() != base.get_size() + Vector2i.ONE * pad * 2: return false
+	var total := 0; var preserved := 0; var added := 0
+	for y in range(base.get_height()):
+		for x in range(base.get_width()):
+			var before := base.get_pixel(x,y); var after := part.get_pixel(x+pad,y+pad)
+			if before.a > 0.0:
+				total += 1
+				if before.is_equal_approx(after): preserved += 1
+				if after.a + 0.001 < before.a: return false
+			elif after.a > 0.0: added += 1
+	return total > 0 and float(preserved) / float(total) >= (0.99 if added_hand else 0.99999) and (not added_hand or added > 0)
+
 func _run() -> void:
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["","/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
@@ -80,23 +101,26 @@ func _run() -> void:
 		var knife := actor.superior_knife_arm
 		var free := actor.superior_free_arm
 		var folder := "res://assets/characters/superior-rig-v7/%s/" % id
-		check(body.texture.resource_path == folder + "body.png" and knife.texture.resource_path == folder + "knife.png" and free.texture.resource_path == folder + "free.png", id + " uses cleaned layers from its supplied art")
+		var new_folder := "res://assets/characters/superior-rig-v13/%s/" % id
+		check(body.texture.resource_path == folder + "body.png" and knife.texture.resource_path == new_folder + "knife.png" and free.texture.resource_path == new_folder + "free.png", id + " uses the original body and padded restored arms")
 		check(knife != free and knife.material == actor.superior_material and free.material == actor.superior_free_material, id + " animates two distinct complete arms")
 		for layer in [body,knife,free]:
 			check(detached_alpha_pixels(layer.texture) == 0, id + " layer " + layer.name + " has no detached alpha pieces")
-			check(layer_is_original_pixels(layer.texture,Choice.portrait(id)), id + " layer " + layer.name + " contains only supplied source pixels")
+		check(layer_is_original_pixels(body.texture,Choice.portrait(id)), id + " torso contains supplied source pixels")
+		check(padded_source_fidelity(knife.texture,load(folder+"knife.png"),false), id + " knife arm preserves its original pixels with padding")
+		check(padded_source_fidelity(free.texture,load(folder+"free.png"),true), id + " free arm preserves the source and adds a connected hand")
 		check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.free_pivot.get_parent() == actor.free_shoulder, id + " retains its moving joints")
 		check(actor.weapon_art.get_parent() == actor.wrist and knife.get_index() > actor.knife_elbow.get_index(), id + " draws the hand over the independently selected weapon")
 		actor.set_moving(true); actor._process(0.11)
 		var walk_pose := rotations(actor)
 		check(is_equal_approx(walk_pose[0],walking[0]) and is_equal_approx(walk_pose[1],walking[1]) and is_equal_approx(walk_pose[2],walking[2]) and is_equal_approx(walk_pose[3],walking[3]-deg_to_rad(8.0)) and is_equal_approx(walk_pose[4],walking[4]), id + " uses Standard's independent walking angles, with a separated neutral free hand")
-		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " never displays foreign Standard leg and foot fragments")
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible and actor.leg_art_a.texture.resource_path.begins_with(new_folder), id + " displays its own coordinated legs and feet")
 		actor.play_anim("attack",true); actor._process(0.075)
 		var attack_pose := rotations(actor)
 		check(is_equal_approx(attack_pose[0],attacking[0]) and is_equal_approx(attack_pose[1],attacking[1]) and is_equal_approx(attack_pose[2],attacking[2]) and is_equal_approx(attack_pose[3],attacking[3]-deg_to_rad(8.0)) and is_equal_approx(attack_pose[4],attacking[4]), id + " uses Standard's independent attack angles")
 		check(is_equal_approx(float(actor.superior_material.get_shader_parameter("bend_angle")),actor.knife_elbow.rotation) and is_equal_approx(float(actor.superior_free_material.get_shader_parameter("hand_angle")),actor.free_pivot.rotation), id + " passes actual joint rotations to each continuous layer")
-		var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
-		var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+		var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE + Vector2.ONE*actor.SUPERIOR_ART_PADDING
+		var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE + Vector2.ONE*actor.SUPERIOR_ART_PADDING
 		var expected := elbow + (hand-elbow).rotated(actor.knife_elbow.rotation)
 		var image := knife.texture.get_image()
 		check(image.get_pixelv(Vector2i(roundi(hand.x),roundi(hand.y))).a > 0.5, id + " original gripping fist is opaque")

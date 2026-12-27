@@ -2,6 +2,7 @@ extends Control
 ## Menu display only: the real equipped melee rig runs in place; no input or
 ## combat, save, collision, or gameplay movement logic is changed.
 const PlayerRig := preload("res://scripts/game/ten_character_player.gd")
+const Choice := preload("res://scripts/game/ten_character_selection.gd")
 
 var rig
 var appearance := "standard"
@@ -46,5 +47,10 @@ func _layout_actor() -> void:
 	var dim := maxf(1.0, minf(size.x, size.y))
 	# The equipped weapon extends in front of the fist. Fit the complete rig,
 	# not just the torso, so the equipped illustrated weapon stays in the card.
-	rig.position = size * 0.5 + Vector2(0, dim * 0.17) + display_offset
-	rig.scale = Vector2.ONE * (dim / 60.0) * display_zoom
+	# Superior now includes actual feet. Leave room for their entire stride and
+	# long weapons, instead of cutting the bottom of the animated card.
+	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
+	var fit := 0.90 if superior else 1.0
+	var lift := dim * 0.025 if superior else 0.0
+	rig.position = size * 0.5 + Vector2(0, dim * 0.17 - lift) + display_offset
+	rig.scale = Vector2.ONE * (dim / 60.0) * display_zoom * fit

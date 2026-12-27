@@ -130,7 +130,7 @@ func _run() -> void:
 
 	# Actual home and touch UI, plus live wallet header on all requested screens.
 	gs.cash = 1000; gs.gems = 10; gs.current_level = 4; gs.unlocked_level = 4; gs.pending_bonus_level = 0
-	gs.streak_pending = {"cash":1,"diamonds":1,"key":0}; gs.win_streak = 5; gs.locker_board = {}; gs.key_reserve = 0; gs.keys_collected = 0
+	gs.streak_pending = {"cash":1,"diamonds":1,"key":0}; gs.streak_node_pending = {}; gs.streak_30_pending = 0; gs.win_streak = 5; gs.locker_board = {}; gs.key_reserve = 0; gs.keys_collected = 0
 	gs.standard_unlocks = {"standard":true}; gs.superior_unlocks = {}; gs.weapon_unlocks = {"energy_sword":true}
 	gs.sound_enabled = false; gs.save_game(); Choice.save_selection("standard", "energy_sword")
 	root.size = Vector2i(720,1280)
@@ -149,20 +149,20 @@ func _run() -> void:
 		check(home.change_button.get_global_rect().grow(0.1).encloses(home.card_art.get_global_rect()), str(viewport) + " entire character remains tappable")
 	root.size = Vector2i(720,1280); await wait_frames()
 	await tap(home.streak_button)
-	check(home.overlay != null and home.overlay.name == "WinStreakOverlay" and home.find_child("WinStreakMilestones",true,false).get_child_count() == 3, "touch opens three milestone cards")
-	var claim := button(home,"ClaimStreakCash")
-	check(claim != null and not claim.disabled, "earned cash claim is enabled")
+	check(home.overlay != null and home.overlay.name == "WinStreakOverlay" and home.find_child("WinStreakRoad",true,false) != null and home.find_child("WinStreakMilestones",true,false) == null, "touch opens the numbered road without old claim cards")
+	var claim := button(home,"StreakNode3")
+	check(claim != null and gs.can_claim_streak_node(3), "earned win-3 cash claim is available")
+	home.collection_scroll.ensure_control_visible(claim); await wait_frames()
 	cash_before = gs.cash
 	if claim != null: await tap(claim)
-	check(gs.cash == cash_before + 100 and int(gs.streak_pending.cash) == 0 and claim.disabled, "touch pays one earned cash prize and disables it")
+	check(gs.cash == cash_before + 100 and int(gs.streak_pending.cash) == 0 and gs.streak_node_count(3) == 0, "touch pays the numbered cash prize once")
 	if claim != null: claim.pressed.emit(); claim.pressed.emit()
 	check(gs.cash == cash_before + 100, "repeated UI signal cannot duplicate a spent entitlement")
-	# Smaller phones still need a comfortably tappable milestone claim. The
-	# disabled control retains the same geometry after a successful claim.
+	# Smaller phones still need a comfortably tappable numbered target.
 	for viewport in [Vector2i(320,568), Vector2i(360,640)]:
 		root.size = viewport; await wait_frames()
-		var small_claim := button(home,"ClaimStreakCash")
-		check(small_claim != null and small_claim.get_global_rect().size.y >= 40.0, str(viewport) + " streak claim retains minimum touch height")
+		var small_claim := button(home,"StreakNode3")
+		check(small_claim != null and (root.get_stretch_transform() * small_claim.get_global_transform()).basis_xform(Vector2(0,small_claim.size.y)).length() >= 42.0, str(viewport) + " streak node retains minimum device touch height")
 	root.size = Vector2i(720,1280); await wait_frames()
 	home._close_overlay(); await wait_frames()
 	for screen in ["SHOP", "CHARACTER", "KNIFE"]:
@@ -171,6 +171,9 @@ func _run() -> void:
 			"CHARACTER": home._open_assassins()
 			"KNIFE": home._open_knives()
 		await wait_frames()
+		if screen != "SHOP":
+			check(home.overlay.find_child("LiveWalletHeader",true,false) == null, screen + " gallery omits the wallet header")
+			home._close_overlay(); await wait_frames(); continue
 		var cash_label := label(home.overlay,"CashHeaderValue")
 		var gem_label := label(home.overlay,"DiamondsHeaderValue")
 		check(cash_label != null and gem_label != null and cash_label.text == str(gs.cash) and gem_label.text == str(gs.gems), screen + " shows actual balances")
@@ -185,7 +188,7 @@ func _run() -> void:
 				check(stage.get_node_or_null("RewardTileBackground") == null and lights != null and icon != null, "Shop icon has no opaque tile and retains independent rotating glow")
 				if lights != null and icon != null:
 					check((lights.material as ShaderMaterial).shader != null and icon.texture.get_image().get_pixel(0,0).a < 0.01, "Shop foreground is transparent with shader glow")
-					if icon.texture.resource_path.ends_with("key_foreground_gold.png"):
+					if icon.texture.resource_path.ends_with("/v72/key.png"):
 						var col: Color = (lights.material as ShaderMaterial).get_shader_parameter("light_color")
 						check(col.r > col.b * 3.0 and col.g > col.b * 2.0, "key glow is gold, not blue")
 			if arts.size() == 3:

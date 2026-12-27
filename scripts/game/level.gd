@@ -13,10 +13,6 @@ const OBSTACLE_SCALE := 1.20
 const ORIGIN := Vector2(24, 140)
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const PAUSE_FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
-const PAUSE_PANEL_ART := preload("res://assets/ui/streak11/pause_panel.png")
-const PAUSE_RESUME_ART := preload("res://assets/ui/streak12/pause_resume.png")
-const PAUSE_RETRY_ART := preload("res://assets/ui/streak12/pause_retry.png")
-const PAUSE_HOME_ART := preload("res://assets/ui/streak12/pause_home.png")
 const FLOOR := preload("res://assets/environment/depot/floor_real.png")
 ## Real pixels cut from the approved depot concept (tools/extract_depot_art.py).
 const DEPOT := "res://assets/environment/depot/"
@@ -253,6 +249,9 @@ var peak_control: Control
 var peak_visual: Node2D
 var peak_aim_help: Label
 var peak_help_time := 0.0
+# A fresh attempt automatically equips up to the purchased carry capacity.
+# Everything else remains in GameState's saved stock for later attempts.
+var peak_carried := {"grenade": 0, "smoke": 0}
 var peak_flights: Array[Dictionary] = []
 var peak_smoke: Array[Dictionary] = []
 var peak_explosions: Array[Dictionary] = []
@@ -273,6 +272,8 @@ func _load_depot() -> void:
 		_c_depth_h[k] = shared[k + "_depth_h"]
 
 func _ready() -> void:
+	for kind in ["grenade", "smoke"]:
+		peak_carried[kind] = mini(GameState.peak_skill_count(kind), GameState.peak_upgrade_level(kind, "capacity"))
 	_load_depot()
 	bonus_milestone = GameState.active_bonus_level
 	is_bonus_level = bonus_milestone > 0
@@ -1294,6 +1295,7 @@ func _build_hud() -> void:
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(hint)
 	peak_control = PeakSkillControl.new()
+	peak_control.available_count = Callable(self, "peak_carried_count")
 	peak_control.input_allowed = func(): return not finished and overlay == null and locker_ui == null
 	peak_control.gesture_started.connect(_start_peak_gesture)
 	peak_control.gesture_cancelled.connect(_peak_gesture_cancelled)
@@ -3078,6 +3080,14 @@ func _nearest_peak_enemy() -> int:
 			best = i
 	return best
 
+func peak_carried_count(kind: String) -> int:
+	if kind not in ["grenade", "smoke"]: return 0
+	return mini(maxi(0, int(peak_carried.get(kind, 0))), GameState.peak_skill_count(kind))
+
+func peak_skill_radius(kind: String) -> float:
+	var base := PEAK_BLAST_RADIUS if kind == "grenade" else PEAK_SMOKE_RADIUS
+	return base * GameState.peak_coverage_multiplier(kind)
+
 func _use_peak_skill(kind: String) -> void:
 	if finished or overlay != null or locker_ui != null:
 		_clear_peak_gesture()
@@ -3086,6 +3096,9 @@ func _use_peak_skill(kind: String) -> void:
 		return
 	if GameState.peak_skill_count(kind) <= 0:
 		_peak_message("No %s left. Refill in Knives." % kind, 2.5)
+		return
+	if peak_carried_count(kind) <= 0:
+		_peak_message("Carry limit used. Reserve refills next attempt.", 2.5)
 		return
 	var target := -1
 	if kind == "grenade":
@@ -3096,28 +3109,32 @@ func _use_peak_skill(kind: String) -> void:
 	if not GameState.consume_peak_skill(kind):
 		_peak_message("Could not save the skill. Nothing was used.", 2.5)
 		return
+	peak_carried[kind] = maxi(0, int(peak_carried[kind]) - 1)
+	# Freeze the area at release so visuals, blast damage and sight agree even
+	# if some other UI changes the upgrade while a projectile is in flight.
+	var effect_radius := peak_skill_radius(kind)
 	if kind == "grenade":
 		# Destination is the nearest enemy's position at release; enemies can
 		# still move during the flight, and existing blast/cover rules apply.
-		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": PEAK_GRENADE_FLIGHT_SECONDS})
+		peak_flights.append({"kind": "grenade", "from": player_pos, "to": Vector2(guards[target].pos), "t": 0.0, "duration": PEAK_GRENADE_FLIGHT_SECONDS, "radius": effect_radius})
 		_peak_message("Grenade thrown toward the nearest enemy.", 1.8)
 	else:
 		# No second aim: the release-time player position remains the cloud
 		# centre. Show the canister leaving the hand and landing there first.
-		peak_flights.append({"kind": "smoke", "from": player_pos + Vector2(-26, -22), "to": player_pos, "t": 0.0, "duration": PEAK_SMOKE_FLIGHT_SECONDS})
+		peak_flights.append({"kind": "smoke", "from": player_pos + Vector2(-26, -22), "to": player_pos, "t": 0.0, "duration": PEAK_SMOKE_FLIGHT_SECONDS, "radius": effect_radius})
 		_peak_message("Smoke canister thrown to your position.", 1.8)
 	if is_instance_valid(peak_control): peak_control.refresh()
 	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
 
 func _peak_in_smoke(point: Vector2) -> bool:
 	for cloud: Dictionary in peak_smoke:
-		if point.distance_to(cloud.pos) <= PEAK_SMOKE_RADIUS:
+		if point.distance_to(cloud.pos) <= float(cloud.get("radius", PEAK_SMOKE_RADIUS)):
 			return true
 	return false
 
 func _peak_smoke_blocks(a: Vector2, b: Vector2) -> bool:
 	for cloud: Dictionary in peak_smoke:
-		if _segment_circle(a, b, cloud.pos, PEAK_SMOKE_RADIUS):
+		if _segment_circle(a, b, cloud.pos, float(cloud.get("radius", PEAK_SMOKE_RADIUS))):
 			return true
 	return false
 
@@ -3140,16 +3157,17 @@ func _update_peak_skills(delta: float) -> void:
 		flight.t = float(flight.t) + dt
 		if float(flight.t) >= float(flight.duration):
 			peak_flights.remove_at(i)
-			_peak_land(String(flight.kind), flight.to)
+			_peak_land(String(flight.kind), flight.to, float(flight.get("radius", peak_skill_radius(String(flight.kind)))))
 	if is_instance_valid(peak_visual) and (had_effects or not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_explosions.is_empty()):
 		peak_visual.queue_redraw()
 
-func _peak_land(kind: String, point: Vector2) -> void:
+func _peak_land(kind: String, point: Vector2, effect_radius: float = -1.0) -> void:
+	var radius := effect_radius if effect_radius > 0.0 else peak_skill_radius(kind)
 	if kind == "smoke":
-		peak_smoke.append({"pos": point, "t": PEAK_SMOKE_SECONDS})
+		peak_smoke.append({"pos": point, "t": PEAK_SMOKE_SECONDS, "radius": radius})
 		Sfx.play("peak_smoke", -5.0)
 	elif kind == "grenade":
-		peak_explosions.append({"pos": point, "t": 0.8, "max": 0.8})
+		peak_explosions.append({"pos": point, "t": 0.8, "max": 0.8, "radius": radius})
 		# A brief, small camera kick; the independent HUD and gameplay positions
 		# never move, and repeated explosions cannot reduce an existing shake.
 		shake = maxf(shake, 5.0)
@@ -3157,7 +3175,7 @@ func _peak_land(kind: String, point: Vector2) -> void:
 		GameState.vibrate(35)
 		for i in range(guards.size()):
 			var g: Dictionary = guards[i]
-			if bool(g.alive) and Vector2(g.pos).distance_to(point) <= PEAK_BLAST_RADIUS and _los(point, g.pos):
+			if bool(g.alive) and Vector2(g.pos).distance_to(point) <= radius and _los(point, g.pos):
 				g.hp = 0
 				_kill_guard(i, false)
 	if is_instance_valid(peak_visual): peak_visual.queue_redraw()
@@ -3452,10 +3470,16 @@ func _pause() -> void:
 	_clear_peak_gesture()
 	_show_pause_panel()
 
-func _pause_style(texture: Texture2D, shade: Color = Color.WHITE) -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = texture
-	style.modulate_color = shade
+func _pause_style(fill: Color, edge: Color, radius: int = 20) -> StyleBoxFlat:
+	# No baked-in icons, stripes or corner marks. Text is a real centered label.
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(5)
+	style.set_corner_radius_all(radius)
+	style.shadow_color = Color(0.0, 0.04, 0.13, 0.45)
+	style.shadow_size = 4
+	style.shadow_offset = Vector2(0, 3)
 	style.content_margin_left = 0; style.content_margin_right = 0
 	style.content_margin_top = 0; style.content_margin_bottom = 0
 	return style
@@ -3481,9 +3505,7 @@ func _show_pause_panel() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "PauseBluePanel"
 	panel.custom_minimum_size = Vector2(550, 520)
-	var panel_style := _pause_style(PAUSE_PANEL_ART)
-	panel_style.texture_margin_left = 45; panel_style.texture_margin_right = 45
-	panel_style.texture_margin_top = 45; panel_style.texture_margin_bottom = 45
+	var panel_style := _pause_style(Color("0755ad"), Color("22d7ff"), 29)
 	panel_style.content_margin_left = 38; panel_style.content_margin_right = 38
 	panel_style.content_margin_top = 24; panel_style.content_margin_bottom = 32
 	panel.add_theme_stylebox_override("panel", panel_style)
@@ -3506,9 +3528,9 @@ func _show_pause_panel() -> void:
 	title.add_theme_constant_override("shadow_offset_y", 6)
 	box.add_child(title)
 	var actions := [
-		["RESUME", "PauseResumeButton", PAUSE_RESUME_ART],
-		["RETRY", "PauseRetryButton", PAUSE_RETRY_ART],
-		["HOME", "PauseHomeButton", PAUSE_HOME_ART],
+		["RESUME", "PauseResumeButton", Color("20bccb"), Color("08798d")],
+		["RETRY", "PauseRetryButton", Color("ffbf32"), Color("b27312")],
+		["HOME", "PauseHomeButton", Color("55cd45"), Color("258436")],
 	]
 	for item in actions:
 		var button := Button.new()
@@ -3524,10 +3546,10 @@ func _show_pause_panel() -> void:
 		var ink := Color("35200d") if button.name == "PauseRetryButton" else Color.WHITE
 		for property in ["font_color", "font_hover_color", "font_pressed_color"]:
 			button.add_theme_color_override(property, ink)
-		var texture: Texture2D = item[2]
-		button.add_theme_stylebox_override("normal", _pause_style(texture))
-		button.add_theme_stylebox_override("hover", _pause_style(texture, Color(1.08, 1.08, 1.08)))
-		button.add_theme_stylebox_override("pressed", _pause_style(texture, Color(0.82, 0.82, 0.82)))
+		var fill: Color = item[2]; var edge: Color = item[3]
+		button.add_theme_stylebox_override("normal", _pause_style(fill, edge))
+		button.add_theme_stylebox_override("hover", _pause_style(fill.lightened(0.10), edge))
+		button.add_theme_stylebox_override("pressed", _pause_style(fill.darkened(0.16), edge))
 		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		button.pressed.connect(_pause_action.bind(button.name))
 		box.add_child(button)

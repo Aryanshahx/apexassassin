@@ -41,9 +41,9 @@ func _run() -> void:
    actor._process(0.05)
    check(is_equal_approx(float(mat.get_shader_parameter("bend_angle")), actor.knife_elbow.rotation) and is_equal_approx(float(mat.get_shader_parameter("hand_angle")), actor.wrist.rotation), id + " pose %d bends its coherent elbow and gripping hand" % pose)
    check(is_equal_approx(float(actor.superior_free_material.get_shader_parameter("hand_angle")), actor.free_pivot.rotation), id + " pose %d bends its separate free hand" % pose)
-   check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " pose %d has no alien limb sprites" % pose)
-   var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
-   var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE
+   check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible and actor.leg_art_a.texture.resource_path.contains("superior-rig-v13/" + id + "/"), id + " pose %d shows its own coordinated legs and feet" % pose)
+   var elbow := (Vector2(571.0,244.8)-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE + Vector2.ONE*actor.SUPERIOR_ART_PADDING
+   var hand := (actor.wrist_anchor-actor.SUPERIOR_ART_ORIGIN)/actor.SUPERIOR_ART_SCALE + Vector2.ONE*actor.SUPERIOR_ART_PADDING
    var expected := elbow + (hand-elbow).rotated(actor.knife_elbow.rotation)
    for weapon in Choice.WEAPONS:
     actor.set_knife(weapon); combinations += 1

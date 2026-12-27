@@ -20,6 +20,8 @@ var smoke_button: Button
 var menu_open := false
 var selected := ""
 var input_allowed := Callable()
+# Level provides its remaining equipped count; inventory remains global.
+var available_count := Callable()
 var _pointer := NO_POINTER
 
 func _ready() -> void:
@@ -104,7 +106,7 @@ func refresh() -> void:
 	for item in [[grenade_button, "grenade", "GRENADE", Color("547844")], [smoke_button, "smoke", "SMOKE", Color("496f7e")]]:
 		var button: Button = item[0]
 		var kind: String = item[1]
-		var count: int = GameState.peak_skill_count(kind)
+		var count: int = int(available_count.call(kind)) if available_count.is_valid() else GameState.peak_skill_count(kind)
 		button.visible = menu_open
 		button.disabled = count <= 0
 		_style(button, item[3], selected == kind, count <= 0)
