@@ -1,22 +1,18 @@
 extends Node2D
-## Ten reference-guided characters. Standard uses the newly selected cyan-scarf
-## artwork; all other looks and the gameplay rig retain their existing IDs.
-## Continuous source-derived arms bend smoothly at the elbow/hand while the
-## independently equipped melee weapon follows the actual gripping fist.
+## Ten reference-guided characters; Standard keeps the approved red-scarf rig.
+## Standard keeps its approved articulated gait. Superior uses cleaned,
+## independently moving arms derived from the supplied character portraits.
+## Each arm stays one continuous layer while the elbow/hand bend smoothly;
+## independently selected melee weapons follow the actual gripping fist.
 
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
 const SuperiorJointShader := preload("res://scripts/game/superior_joint_art.gdshader")
 const RepairMeta := preload("res://scripts/game/character_repair_meta.gd")
+const WeaponAura := preload("res://scripts/game/weapon_aura12.gd")
 const RED_ROOT := "res://assets/characters/red-scarf-preview/"
 const ROOT := "res://assets/characters/ten-character-update/"
 const WEAPON_ROOT := "res://assets/characters/arsenal-20/"
-const STANDARD_ART_ROOT := "res://assets/characters/standard11/"
-# The source is a 1024px upright image; its 512px limb layers face left.
-# Godot's normal visual rotation turns them back to the original facing.
-const STANDARD_ART_ORIGIN := Vector2(410.0, -121.0)
-const STANDARD_ART_SCALE := 2.0
-const STANDARD_FREE_HAND := Vector2(640.0, 548.0)
 const LEG := preload("res://assets/characters/red-scarf-preview/test-v2-leg.png")
 const FOOT := preload("res://assets/characters/red-scarf-preview/test-v2-foot.png")
 const RED_TORSO := preload("res://assets/characters/red-scarf-preview/test-v2-cropped-torso.png")
@@ -41,15 +37,12 @@ var ankle_b: Node2D
 var leg_art_a: Sprite2D
 var leg_art_b: Sprite2D
 var weapon_art: Sprite2D
+var weapon_aura
 var superior_body: Sprite2D
 var superior_knife_arm: Sprite2D
 var superior_free_arm: Sprite2D
 var superior_material: ShaderMaterial
 var superior_free_material: ShaderMaterial
-var standard_knife_arm: Sprite2D
-var standard_free_arm: Sprite2D
-var standard_material: ShaderMaterial
-var standard_free_material: ShaderMaterial
 const SUPERIOR_ART_ORIGIN := Vector2(350.0, 0.0)
 const SUPERIOR_ART_SCALE := 3.4
 const SUPERIOR_FREE_HAND := Vector2(717.2, 493.0)
@@ -91,101 +84,17 @@ func setup(kind: String, _role: String = "player") -> void:
 	ankle_a = _ankle_pivot("AnkleA")
 	ankle_b = _ankle_pivot("AnkleB")
 	if current_look == "standard":
-		_setup_standard11()
+		_setup_red_scarf()
 	elif Choice.SUPERIOR_LOOKS.has(current_look):
 		_setup_superior()
 	elif current_look in ["health_10", "health_30"]:
 		_setup_repaired_guard()
 	else:
 		_setup_new_look()
-	if current_look == "standard":
-		_set_standard_legs(0.0, 0.0)
-	else:
-		_set_leg(leg_a, leg_art_a, ankle_a, hip_a, Vector2(730.0, 355.0), 0.0)
-		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, Vector2(1270.0, 425.0), 0.0)
+	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, Vector2(730.0, 355.0), 0.0)
+	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, Vector2(1270.0, 425.0), 0.0)
 	set_knife(current_weapon)
 	_update_leg_visibility()
-
-func _setup_standard11() -> void:
-	# The selected supplied concept is separated into continuous shoulders,
-	# body and original boots. No old red-scarf fragments are grafted onto it.
-	centre = Vector2(970.0, 390.0)
-	hip_a = Vector2(775.0, 352.0)
-	hip_b = Vector2(1250.0, 422.0)
-	var shoulder := Vector2(940.0, 149.0)
-	var elbow := Vector2(638.0, 87.0)
-	wrist_anchor = _v(Meta.HAND_GRIP_CENTRES.standard)
-	weapon_fist = wrist_anchor
-	var free_anchor := Vector2(1015.0, 622.0)
-	leg_art_a.visible = false
-	leg_art_b.visible = false
-	_standard_part(leg_a, "StandardBootArt", load(STANDARD_ART_ROOT + "boot_a.png"), hip_a)
-	_standard_part(leg_b, "StandardBootArt", load(STANDARD_ART_ROOT + "boot_b.png"), hip_b)
-	knife_shoulder = _logical_anchor(visual, "KnifeShoulder", shoulder - centre)
-	knife_elbow = _logical_anchor(knife_shoulder, "KnifeElbow", elbow - shoulder)
-	wrist = _logical_anchor(knife_elbow, "KnifeHandPivot", wrist_anchor - elbow)
-	weapon_art = Sprite2D.new()
-	weapon_art.name = "SelectedMeleeWeapon"
-	weapon_art.centered = false
-	weapon_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	wrist.add_child(weapon_art)
-	# A small matching part of the real glove always draws over the handle;
-	# the complete deforming arm below also draws over the selected weapon.
-	var hand := Sprite2D.new()
-	hand.name = "HandArt"
-	hand.centered = false
-	hand.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	hand.texture = load(STANDARD_ART_ROOT + "hand_overlay.png")
-	hand.position = Vector2(-40.0, -40.0)
-	wrist.add_child(hand)
-	standard_knife_arm = _standard_part(knife_shoulder, "KnifeArmArt", load(STANDARD_ART_ROOT + "knife.png"), shoulder)
-	standard_material = ShaderMaterial.new()
-	standard_material.shader = SuperiorJointShader
-	standard_material.set_shader_parameter("source_size", standard_knife_arm.texture.get_size())
-	standard_material.set_shader_parameter("bend_pivot", (elbow - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_material.set_shader_parameter("proximal_pivot", (elbow - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_material.set_shader_parameter("hand_pivot", (wrist_anchor - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_knife_arm.material = standard_material
-	free_shoulder = _logical_anchor(visual, "FreeShoulder", free_anchor - centre)
-	free_pivot = _logical_anchor(free_shoulder, "FreeHandAnchor", STANDARD_FREE_HAND - free_anchor)
-	standard_free_arm = _standard_part(free_shoulder, "FreeArmArt", load(STANDARD_ART_ROOT + "free.png"), free_anchor)
-	standard_free_material = ShaderMaterial.new()
-	standard_free_material.shader = SuperiorJointShader
-	standard_free_material.set_shader_parameter("source_size", standard_free_arm.texture.get_size())
-	standard_free_material.set_shader_parameter("bend_pivot", (free_anchor - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_free_material.set_shader_parameter("proximal_pivot", (free_anchor - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_free_material.set_shader_parameter("hand_pivot", (STANDARD_FREE_HAND - STANDARD_ART_ORIGIN) / STANDARD_ART_SCALE)
-	standard_free_arm.material = standard_free_material
-	head_pivot = _logical_anchor(visual, "HeadAnchor", Vector2.ZERO)
-	# The original vest and hood cover the shoulder/boot joins.
-	_body(load(STANDARD_ART_ROOT + "body.png"), STANDARD_ART_ORIGIN, STANDARD_ART_SCALE)
-	_update_standard_deformation()
-
-func _standard_part(parent: Node2D, node_name: String, texture: Texture2D, anchor: Vector2) -> Sprite2D:
-	var part := Sprite2D.new()
-	part.name = node_name
-	part.centered = false
-	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	part.texture = texture
-	part.position = STANDARD_ART_ORIGIN - anchor
-	part.scale = Vector2.ONE * STANDARD_ART_SCALE
-	parent.add_child(part)
-	return part
-
-func _update_standard_deformation() -> void:
-	if standard_material == null:
-		return
-	standard_material.set_shader_parameter("bend_angle", knife_elbow.rotation)
-	standard_material.set_shader_parameter("hand_angle", wrist.rotation)
-	standard_free_material.set_shader_parameter("hand_angle", free_pivot.rotation)
-
-func _set_standard_legs(gait: float, wave: float) -> void:
-	# Both boots came from the same selected image. Opposing short pivots keep
-	# the walk recognizable without exposing foreign leg fragments or seams.
-	leg_a.position = hip_a - centre
-	leg_b.position = hip_b - centre
-	leg_a.rotation = deg_to_rad(4.0 * gait + 1.2 * wave)
-	leg_b.rotation = deg_to_rad(-4.0 * gait - 1.2 * wave)
 
 func _setup_red_scarf() -> void:
 	centre = Vector2(970.0,390.0)
@@ -464,16 +373,20 @@ func set_knife(id: String) -> void:
 	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")
 	var grip: Array = Meta.WEAPON_GRIP[current_weapon]
 	weapon_art.position = weapon_fist - wrist_anchor - _v(grip)
+	if current_weapon in ["magic_staff", "shadow_blade"]:
+		if not is_instance_valid(weapon_aura):
+			weapon_aura = WeaponAura.new()
+			weapon_aura.name = "EquippedWeaponAura"
+			weapon_art.add_child(weapon_aura)
+		weapon_aura.configure(current_weapon, weapon_art.texture.get_size())
+	elif is_instance_valid(weapon_aura):
+		weapon_art.remove_child(weapon_aura)
+		weapon_aura.queue_free()
+		weapon_aura = null
 
 func _update_leg_visibility() -> void:
-	# Standard's own boots belong to its supplied portrait and stay present even
-	# while idle. Superior portraits never gain unrelated grey limb fragments.
-	if current_look == "standard":
-		leg_a.visible = true
-		leg_b.visible = true
-		ankle_a.visible = false
-		ankle_b.visible = false
-		return
+	# The original Superior portraits contain no legs. Do not graft Standard's
+	# unrelated grey legs and feet onto them as floating pieces while running.
 	for limb in [leg_a, leg_b, ankle_a, ankle_b]:
 		if is_instance_valid(limb):
 			limb.visible = moving and not dead and not Choice.SUPERIOR_LOOKS.has(current_look)
@@ -537,16 +450,11 @@ func _process(delta: float) -> void:
 	if superior_material != null:
 		free_shoulder.rotation += deg_to_rad(-8.0)
 		_update_superior_deformation()
-	if standard_material != null:
-		_update_standard_deformation()
 	head_pivot.rotation = deg_to_rad(2.5 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else 0.0
 	ankle_flex_a = 10.0 * wave
 	ankle_flex_b = -8.0 * wave
 	target_a = Vector2(1000.0 - 270.0 * gait - 18.0 * wave, 355.0)
 	target_b = Vector2(1000.0 + 270.0 * gait + 12.0 * wave, 425.0)
-	if current_look == "standard":
-		_set_standard_legs(gait if moving and not dead else 0.0, wave)
-	else:
-		_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, ankle_flex_a)
-		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, ankle_flex_b)
+	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, ankle_flex_a)
+	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, ankle_flex_b)
 	visual.position.y = -0.7 * absf(sin(walk_time * TAU * 1.5)) if moving and not dead else 0.0

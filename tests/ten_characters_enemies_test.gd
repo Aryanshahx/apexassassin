@@ -113,14 +113,7 @@ func _run() -> void:
 		var body: Sprite2D = player.visual.get_node("ReferenceBody")
 		var used: Rect2i = body.texture.get_image().get_used_rect()
 		var body_size: float = float(maxi(used.size.x, used.size.y)) * (55.0 / 1514.0) * lv.PLAYER_SCALE
-		if look == "standard":
-			# Standard's supplied 512px layers are scaled as sprites, and the
-			# authentic boots and arms are separate from the torso.
-			var overall := _sprite_bounds(player, body)
-			for part: Sprite2D in [player.standard_knife_arm, player.standard_free_arm, player.leg_a.get_node("StandardBootArt"), player.leg_b.get_node("StandardBootArt")]:
-				overall = overall.merge(_sprite_bounds(player, part))
-			body_size = maxf(overall.size.x, overall.size.y) * lv.PLAYER_SCALE
-		elif look in ["health_10", "health_30"]:
+		if look in ["health_10", "health_30"]:
 			# Their gripping/free arms are coherent animated layers rather than
 			# duplicated on the torso. Measure the actual rendered figure.
 			var overall := _sprite_bounds(player, body)
@@ -136,7 +129,7 @@ func _run() -> void:
 			var repaired: bool = look in ["health_10", "health_30"]
 			var hand: Sprite2D = player.knife_shoulder.get_node("RepairedUpperAndHand") if repaired else player.wrist.get_node("HandArt")
 			var hand_origin: Vector2 = _as_v(RepairMeta.ORIGINS[look].upper) if repaired else player.wrist_anchor + hand.position
-			var hand_center: Vector2 = _as_v(Meta.HAND_GRIP_CENTRES[look]) - hand_origin
+			var hand_center: Vector2 = _as_v(Meta.HAND_GRIP_CENTRES["red_scarf" if look == "standard" else look]) - hand_origin
 			var grip_global: Vector2 = player.weapon_art.to_global(handle)
 			var hand_global: Vector2 = hand.to_global(hand_center)
 			var local_pixel := Vector2i(hand_center)

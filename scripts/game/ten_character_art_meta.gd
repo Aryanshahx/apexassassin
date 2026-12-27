@@ -564,8 +564,8 @@ const LOOK_DATA := {
 }
 const HAND_GRIP_CENTRES := {
   "standard": [
-    529.0,
-    387.0
+    500.36,
+    380.11
   ],
   "shadow": [
     506.03,

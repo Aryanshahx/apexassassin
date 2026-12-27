@@ -14,9 +14,9 @@ const ORIGIN := Vector2(24, 140)
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const PAUSE_FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const PAUSE_PANEL_ART := preload("res://assets/ui/streak11/pause_panel.png")
-const PAUSE_RESUME_ART := preload("res://assets/ui/streak11/pause_resume.png")
-const PAUSE_RETRY_ART := preload("res://assets/ui/reference_selection4/button_gold.png")
-const PAUSE_HOME_ART := preload("res://assets/ui/reference_selection4/button_green.png")
+const PAUSE_RESUME_ART := preload("res://assets/ui/streak12/pause_resume.png")
+const PAUSE_RETRY_ART := preload("res://assets/ui/streak12/pause_retry.png")
+const PAUSE_HOME_ART := preload("res://assets/ui/streak12/pause_home.png")
 const FLOOR := preload("res://assets/environment/depot/floor_real.png")
 ## Real pixels cut from the approved depot concept (tools/extract_depot_art.py).
 const DEPOT := "res://assets/environment/depot/"
@@ -3514,6 +3514,7 @@ func _show_pause_panel() -> void:
 		var button := Button.new()
 		button.name = String(item[1])
 		button.text = String(item[0])
+		button.tooltip_text = String(item[0]).capitalize()
 		button.custom_minimum_size = Vector2(460, 96)
 		button.focus_mode = Control.FOCUS_ALL
 		button.add_theme_font_override("font", PAUSE_FONT)

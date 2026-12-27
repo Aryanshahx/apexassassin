@@ -116,17 +116,15 @@ func _run() -> void:
 
 	for id in Choice.ALL_LOOKS:
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id,"player"); actor.set_process(false)
-		var own_boots: bool = id == "standard"
-		check(actor.leg_a.visible == own_boots and actor.leg_b.visible == own_boots and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " starts with only its own supplied boots when applicable")
+		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " starts with legs hidden")
 		actor.set_moving(true); actor._process(0.11)
 		var expected_legs: bool = not Choice.SUPERIOR_LOOKS.has(id)
-		var expected_ankles: bool = expected_legs and not own_boots
-		check(actor.leg_a.visible == expected_legs and actor.leg_b.visible == expected_legs and actor.ankle_a.visible == expected_ankles and actor.ankle_b.visible == expected_ankles, id + " uses appropriate moving leg visibility")
+		check(actor.leg_a.visible == expected_legs and actor.leg_b.visible == expected_legs and actor.ankle_a.visible == expected_legs and actor.ankle_b.visible == expected_legs, id + " uses appropriate moving leg visibility")
 		check(not is_zero_approx(actor.knife_shoulder.rotation) and not is_zero_approx(actor.free_shoulder.rotation), id + " still animates both shoulders")
 		actor.set_knife("leviathan")
 		check(actor.weapon_art.get_parent() == actor.wrist and actor.weapon_art.texture != null, id + " still holds an independent weapon")
 		actor.set_moving(false)
-		check(actor.leg_a.visible == own_boots and actor.leg_b.visible == own_boots and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " rests without foreign leg fragments")
+		check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, id + " hides legs again when stopped")
 		actor.free()
 	for id in Choice.SUPERIOR_LOOKS:
 		var path := "res://assets/characters/superior-roster-v2/%s.webp" % id

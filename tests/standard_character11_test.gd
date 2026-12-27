@@ -1,5 +1,5 @@
 extends SceneTree
-## Synthetic accounts only: the selected Standard artwork, real joints,
+## Synthetic accounts only: the restored red-scarf Standard, real joints,
 ## independent weapon grip, portrait, and menu/game/result integration.
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
@@ -28,7 +28,7 @@ func bounds(view: CanvasItem, sprite: Sprite2D) -> Rect2:
 	for p in points: box=box.expand(p)
 	return box
 func all_parts(actor: Node2D) -> Array:
-	return [actor.visual.get_node("ReferenceBody"), actor.standard_knife_arm, actor.standard_free_arm, actor.leg_a.get_node("StandardBootArt"), actor.leg_b.get_node("StandardBootArt"), actor.weapon_art]
+	return [actor.visual.get_node("ReferenceBody"), actor.knife_shoulder.get_node("Art"), actor.knife_elbow.get_node("ForearmArt"), actor.wrist.get_node("HandArt"), actor.free_shoulder.get_node("Art"), actor.free_pivot.get_node("HandArt"), actor.head_pivot.get_node("Art"), actor.leg_art_a, actor.leg_art_b, actor.ankle_a.get_node("FootArt"), actor.ankle_b.get_node("FootArt"), actor.weapon_art]
 func parts_inside(preview: Control) -> bool:
 	var space := Rect2(Vector2.ZERO, preview.size).grow(0.2)
 	for part in all_parts(preview.rig):
@@ -47,27 +47,26 @@ func _run() -> void:
 	var original_save := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	var original_unlocks: Dictionary = gs.standard_unlocks.duplicate(true)
 	var portrait: Texture2D = Choice.portrait("standard")
-	check(Choice.portrait_path("standard") == "res://assets/characters/standard11/portrait.png" and portrait != null, "selected Standard portrait loads")
+	check(Choice.portrait_path("standard") == "res://assets/characters/five-look-draft/red_scarf/portrait.png" and portrait != null, "restored Standard portrait loads")
 	check(Choice.portrait_path("shadow") == "res://assets/characters/ten-character-update/shadow/portrait.png", "other portrait path unchanged")
 	var image := portrait.get_image()
-	check(image.get_size() == Vector2i(512,512), "mobile-sized supplied portrait")
-	check(image.get_pixel(0,0).a < 0.01 and image.get_pixel(315,135).a < 0.01, "outer backdrop and enclosed background gap transparent")
-	check(image.get_pixel(250,310).a > 0.99 and image.get_pixel(250,310).r > 0.45, "pale hair remains present")
+	check(image.get_size() == Vector2i(600,788), "original portrait dimensions")
+	check(image.get_pixel(0,0).a < 0.01, "original transparent backdrop")
+	var scarf := image.get_pixel(300,300)
+	check(scarf.a > 0.99 and scarf.r > scarf.g * 2.0, "original red scarf is visible")
 	check(is_equal_approx(Choice.speed_multiplier("standard"),1.0) and is_equal_approx(Choice.health_multiplier("standard"),1.0), "standard stats remain unchanged")
 	check(vec(Meta.HAND_GRIP_CENTRES.red_scarf).is_equal_approx(Vector2(514,366)), "legacy red scarf metadata remains intact")
 	var actor := Rig.new(); root.add_child(actor); actor.setup("standard","player"); actor.set_process(false)
 	check(actor.current_look == "standard", "stable Standard ID")
-	check(actor.visual.get_node("ReferenceBody").texture.resource_path.ends_with("/standard11/body.png"), "selected body in rig")
-	check(actor.standard_knife_arm.texture.resource_path.ends_with("/standard11/knife.png") and actor.standard_free_arm.texture.resource_path.ends_with("/standard11/free.png"), "both selected arms are separate")
-	check(actor.leg_a.get_node("StandardBootArt").texture.resource_path.ends_with("/standard11/boot_a.png") and actor.leg_b.get_node("StandardBootArt").texture.resource_path.ends_with("/standard11/boot_b.png"), "both authentic boots are separate")
-	check(actor.leg_a.visible and actor.leg_b.visible and not actor.leg_art_a.visible and not actor.leg_art_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, "idle keeps its own boots and hides foreign fragments")
-	var toe: Image = actor.leg_a.get_node("StandardBootArt").texture.get_image()
-	check(toe.get_pixel(80,235).a > 0.5, "occluded forward boot has a continuous rounded tip when the hand moves")
+	check(actor.visual.get_node("ReferenceBody").texture.resource_path.ends_with("/red-scarf-preview/test-v2-cropped-torso.png"), "original torso in rig")
+	check(actor.knife_shoulder.get_node("Art").texture.resource_path.ends_with("/test-v3-knife-upper.png") and actor.free_shoulder.get_node("Art").texture.resource_path.ends_with("/test-v2-cropped-free-arm.png"), "original arms are separate")
+	check(actor.leg_art_a.texture.resource_path.ends_with("/test-v2-leg.png") and actor.ankle_a.get_node("FootArt").texture.resource_path.ends_with("/test-v2-foot.png"), "original articulated legs and feet")
+	check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, "idle hides running legs as in original rig")
 	check(actor.knife_elbow.get_parent()==actor.knife_shoulder and actor.wrist.get_parent()==actor.knife_elbow, "elbow and wrist remain articulated")
-	check(actor.wrist.get_node("HandArt").texture.resource_path.ends_with("/standard11/hand_overlay.png") and actor.weapon_art.get_index() < actor.wrist.get_node("HandArt").get_index(), "weapon handle lies behind the supplied glove")
-	check(actor.knife_elbow.get_index() < actor.standard_knife_arm.get_index(), "whole deforming arm is in front of the selected handle")
 	var hand: Sprite2D = actor.wrist.get_node("HandArt")
-	check(hand.texture.get_image().get_pixel(40,40).a > 0.99, "glove is opaque at the actual grip")
+	check(hand.texture.resource_path.ends_with("/five-look-draft/red_scarf/hand.png") and actor.weapon_art.get_index() < hand.get_index(), "weapon handle lies behind original glove")
+	var hand_local := actor.weapon_fist - vec(Meta.RED_HAND_ORIGIN)
+	check(hand.texture.get_image().get_pixelv(Vector2i(hand_local)).a > 0.99, "original glove is opaque at the actual grip")
 	actor.set_moving(true)
 	var last_a := 0.0
 	var has_stride := false
@@ -75,21 +74,18 @@ func _run() -> void:
 		actor._process(0.05)
 		if frame > 0 and not is_equal_approx(actor.leg_a.rotation,last_a): has_stride=true
 		last_a=actor.leg_a.rotation
-		check(is_equal_approx(actor.leg_a.rotation,-actor.leg_b.rotation), "opposing original boots in walk %d" % frame)
-		check(is_equal_approx(float(actor.standard_material.get_shader_parameter("bend_angle")),actor.knife_elbow.rotation) and is_equal_approx(float(actor.standard_free_material.get_shader_parameter("hand_angle")),actor.free_pivot.rotation), "live shoulder/hand shader pose %d" % frame)
-		var elbow := (Vector2(638,87)-actor.STANDARD_ART_ORIGIN)/actor.STANDARD_ART_SCALE
-		var fist := (actor.wrist_anchor-actor.STANDARD_ART_ORIGIN)/actor.STANDARD_ART_SCALE
-		var expected := elbow+(fist-elbow).rotated(actor.knife_elbow.rotation)
+		check(is_equal_approx(actor.target_a.x + actor.target_b.x, 2000.0), "opposing original steps in walk %d" % frame)
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, "both original legs and feet animate in walk %d" % frame)
 		for weapon in Choice.WEAPONS:
 			actor.set_knife(weapon)
 			var grip := vec(Meta.WEAPON_GRIP[weapon])
 			var handle_global: Vector2 = actor.weapon_art.to_global(grip)
-			var actual: Vector2 = actor.standard_knife_arm.to_local(handle_global)
-			check(actual.distance_to(expected)<0.04 and hand.to_local(handle_global).distance_to(Vector2(40,40))<0.04, "%s handle follows bent fist frame %d" % [weapon,frame])
+			var expected_global: Vector2 = actor.wrist.to_global(actor.weapon_fist - actor.wrist_anchor)
+			check(handle_global.distance_to(expected_global)<0.04 and hand.to_local(handle_global).distance_to(hand_local)<0.04, "%s handle follows bent fist frame %d" % [weapon,frame])
 	check(has_stride,"boots actually animate across the walk cycle")
 	actor.play_anim("attack",true);actor._process(0.075)
 	check(absf(actor.knife_elbow.rotation)>0.15 and absf(actor.knife_shoulder.rotation)>0.04, "real Standard shoulder and elbow attack")
-	check(is_equal_approx(float(actor.standard_material.get_shader_parameter("bend_angle")),actor.knife_elbow.rotation), "attack bends supplied arm")
+	check(actor.weapon_art.get_parent()==actor.wrist and hand.get_parent()==actor.wrist, "attack keeps weapon attached to original wrist")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH)==original_save and gs.standard_unlocks==original_unlocks and gs.cash==1701 and gs.gems==37 and gs.keys_collected==2, "rendering and 400 weapon/pose combinations do not mutate save or ownership")
 	actor.free()
 	check(Choice.save_selection("standard","energy_sword"), "synthetic Standard selection saved")
@@ -121,5 +117,5 @@ func _run() -> void:
 		var portrait_control: TextureRect = result.find_child("SelectedCharacter",true,false)
 		check(portrait_control!=null and portrait_control.texture.resource_path==Choice.portrait_path("standard"), "win/loss uses selected portrait %s" % won)
 		result.free()
-	print("STANDARD CHARACTER 11: ",checks," checks, ",failures," failures; 400 pose/weapon grips and 480 whole-figure menu frames")
+	print("RESTORED RED-SCARF STANDARD 12: ",checks," checks, ",failures," failures; 400 pose/weapon grips and 480 whole-figure menu frames")
 	quit(1 if failures else 0)

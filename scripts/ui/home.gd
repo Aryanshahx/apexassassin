@@ -13,7 +13,9 @@ const HOME_PURPLE := preload("res://assets/ui/home_reference10/button_purple.png
 const HOME_KNIFE := preload("res://assets/ui/home_reference10/knife.png")
 const HOME_WHEEL := preload("res://assets/ui/home_reference10/wheel.png")
 const HOME_SHOP := preload("res://assets/ui/home_reference10/shop.png")
-const HOME_GIFT := preload("res://assets/ui/home_reference10/gift.png")
+const STREAK_FIRE := preload("res://assets/ui/streak12/fire.png")
+const StreakRoad := preload("res://scripts/ui/streak_road12.gd")
+const WeaponAura := preload("res://scripts/game/weapon_aura12.gd")
 # Characters and their independently selected melee weapons are shown live.
 const LuckyWheelScript := preload("res://scripts/ui/lucky_wheel.gd")
 const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
@@ -75,8 +77,12 @@ var streak_button: Button
 var streak_badge: Control
 var streak_status: Label
 var streak_cards: Array[Control] = []
+var streak_road
 var overlay_cash_label: Label
 var overlay_gems_label: Label
+var overlay_keys_label: Label
+# The ad service holds visual-only notifications across scene changes.
+var _ad_collection_running := false
 var shop_key_button: Button
 var shop_key_status: Label
 var shop_key_balance: Label
@@ -120,6 +126,7 @@ func _ready() -> void:
 	ScreenUtil.watch(self, _fit)
 	Ads.changed.connect(_refresh_ad_ui)
 	Ads.ad_key_locker_ready.connect(_on_ad_key_locker_ready)
+	Ads.reward_credited.connect(_on_ad_reward_credited)
 	_build_resources()
 	_build_character_stage()
 	_build_streak_button()
@@ -128,6 +135,7 @@ func _ready() -> void:
 	_build_start()
 	_fit()
 	_sync_streak_badge()
+	call_deferred("_try_ad_collection")
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
@@ -139,6 +147,8 @@ func _show_pending_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
 	# A newly earned key must not cover the streak screen while claiming.
+	# Saved ad feedback is a non-blocking layer above the board; it must never
+	# delay the established automatic locker-opening action.
 	if is_instance_valid(overlay) and overlay.name == "WinStreakOverlay": return
 	active_locker = LockerRewards.new()
 	add_child(active_locker)
@@ -147,7 +157,69 @@ func _show_pending_locker() -> void:
 func _locker_completed() -> void:
 	active_locker = null
 	_refresh_values()
+	call_deferred("_try_ad_collection")
 	if GameState.locker_ready(): call_deferred("_show_pending_locker")
+
+func _on_ad_reward_credited(_kind: String, _amount: int) -> void:
+	# A callback can occur while an ad is still fullscreen. Dismissal/changed
+	# tries again; no visual event is acknowledged until its animation finishes.
+	call_deferred("_try_ad_collection")
+
+func _try_ad_collection() -> void:
+	if _ad_collection_running or not is_inside_tree() or not Ads.has_saved_reward_collection(): return
+	if not Ads.can_present_ad_key_locker(): return
+	var reward: Dictionary = Ads.peek_saved_reward_collection()
+	if reward.is_empty(): return
+	var kind := String(reward.kind)
+	var amount := int(reward.amount)
+	if kind not in ["key", "cash", "diamonds"] or amount <= 0: return
+	_ad_collection_running = true
+	# Draw above the currently open menu, but never intercept a tap. Start in
+	# the safe-area center so a scrolled-off ad card cannot hide the animation.
+	var layer := Control.new()
+	layer.name = "AdRewardCollectionLayer"
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.z_index = 100
+	add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var safe := ScreenUtil.safe_rect(get_viewport())
+	var inverse := layer.get_global_transform().affine_inverse()
+	var source := Control.new()
+	source.name = "SavedAdRewardOrigin"
+	source.position = inverse * (safe.position + safe.size * Vector2(0.5, 0.53))
+	source.size = Vector2(1, 1)
+	source.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(source)
+	var destination: Control
+	if is_instance_valid(active_locker):
+		# The covered Home header is not a meaningful destination on a vault.
+		destination = null
+	elif is_instance_valid(overlay):
+		destination = overlay_keys_label if kind == "key" else (overlay_cash_label if kind == "cash" else overlay_gems_label)
+	else:
+		destination = keys_label if kind == "key" else (cash_label if kind == "cash" else gems_label)
+	if not is_instance_valid(destination) or not destination.is_visible_in_tree():
+		destination = Control.new()
+		destination.name = "SavedAdRewardDestination"
+		destination.position = inverse * (safe.position + safe.size * Vector2(0.5, 0.14))
+		destination.size = Vector2(1, 1)
+		destination.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(destination)
+	match kind:
+		"cash": RewardCollection.show_reward(layer, source, destination, amount)
+		"diamonds": RewardCollection.show_diamond_reward(layer, source, destination, amount, true)
+		"key": RewardCollection.show_key_reward(layer, source, destination, amount, true)
+	var finish := layer.create_tween()
+	finish.tween_interval(1.45)
+	finish.tween_callback(_complete_ad_collection.bind(int(reward.id), layer))
+
+func _complete_ad_collection(id: int, layer: Control) -> void:
+	Ads.acknowledge_saved_reward_collection(id)
+	if is_instance_valid(layer): layer.queue_free()
+	_ad_collection_running = false
+	call_deferred("_try_ad_collection")
+	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
+		call_deferred("_show_pending_locker")
 
 func _fit() -> void:
 	var safe := ScreenUtil.safe_rect(get_viewport())
@@ -410,14 +482,14 @@ func _build_streak_button() -> void:
 		streak_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	streak_button.pressed.connect(_open_win_streak)
 	canvas.add_child(streak_button)
-	var gift := TextureRect.new()
-	gift.name = "WinStreakGiftArtwork"
-	gift.texture = HOME_GIFT
-	gift.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	gift.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	gift.position = Vector2(14, 0); gift.size = Vector2(100, 90)
-	gift.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	streak_button.add_child(gift)
+	var flame := TextureRect.new()
+	flame.name = "WinStreakFlameArtwork"
+	flame.texture = STREAK_FIRE
+	flame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	flame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	flame.position = Vector2(14, -3); flame.size = Vector2(100, 96)
+	flame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	streak_button.add_child(flame)
 	for item in [["WIN", Color.WHITE, 87.0], ["STREAK", Color("ffe02d"), 111.0]]:
 		var label := _reference_label(24, 4, item[1])
 		label.text = item[0]; label.position = Vector2(0, item[2]); label.size = Vector2(128, 30)
@@ -715,7 +787,9 @@ func _fit_amount(label: Label) -> void:
 	# label/button. Scale the amount text only as much as its actual width needs.
 	var size := 26
 	var font := label.get_theme_font("font")
-	while size > 6 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > label.size.x - 3.0:
+	# Even a 19-digit in-memory value must not be clipped by the narrow Home
+	# pill; ordinary balances retain the original 26-point maximum.
+	while size > 4 and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > label.size.x - 3.0:
 		size -= 1
 	label.add_theme_font_size_override("font_size", size)
 
@@ -770,6 +844,9 @@ func _update_overlay_wallet() -> void:
 	if is_instance_valid(overlay_gems_label):
 		overlay_gems_label.text = str(GameState.gems)
 		_fit_amount(overlay_gems_label)
+	if is_instance_valid(overlay_keys_label):
+		overlay_keys_label.text = str(GameState.displayed_key_count())
+		_fit_amount(overlay_keys_label)
 
 func _character_portrait(_id: String) -> Texture2D:
 	return FiveLooks.portrait(FiveLooks.read_selection().look)
@@ -950,7 +1027,7 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	close.pressed.connect(_close_overlay)
 	head.add_child(close)
 	if title in ["SHOP", "Choose Character", "Choose Melee Weapon"]:
-		_add_overlay_wallet_header(sheet)
+		_add_overlay_wallet_header(sheet, title == "SHOP")
 	var scroll := ScrollContainer.new()
 	scroll.name = "CollectionScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -966,40 +1043,86 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	scroll.add_child(content)
 	return content
 
-func _add_overlay_wallet_header(sheet: VBoxContainer) -> void:
+func _add_overlay_wallet_header(sheet: VBoxContainer, include_keys: bool) -> void:
+	# Use the same bright cyan-bordered blue pills, artwork and yellow plus
+	# controls as the live Home header, without covering the screen's title.
 	var row := HBoxContainer.new()
 	row.name = "LiveWalletHeader"
-	row.custom_minimum_size = Vector2(0, 64)
-	row.add_theme_constant_override("separation", 10)
+	row.custom_minimum_size = Vector2(0, 96)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
 	sheet.add_child(row)
-	for item in [["Cash", preload("res://assets/ui/cash.png")], ["Diamonds", preload("res://assets/ui/gem.png")]]:
-		var panel := PanelContainer.new()
-		panel.name = String(item[0]) + "HeaderPill"
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", _box(Color("003987"), Color("27cfff"), 13, 3))
+	var items := [["Cash", preload("res://assets/ui/cash.png")], ["Diamonds", preload("res://assets/ui/gem.png")]]
+	if include_keys: items.append(["Keys", preload("res://assets/ui/v72/key.png")])
+	for item in items:
+		var kind := String(item[0])
+		var panel := Panel.new()
+		panel.name = kind + "HeaderPill"
+		panel.custom_minimum_size = Vector2(205 if include_keys else 238, 96)
+		panel.add_theme_stylebox_override("panel", _raised_box(Color("0047a9"), Color("08cfff"), 20, 5))
 		row.add_child(panel)
-		var contents := HBoxContainer.new()
-		contents.add_theme_constant_override("separation", 6)
-		panel.add_child(contents)
 		var icon := TextureRect.new()
-		icon.name = String(item[0]) + "HeaderIcon"
+		icon.name = kind + "HeaderIcon"
 		icon.texture = item[1]
-		icon.custom_minimum_size = Vector2(42, 42)
+		# Ignore native texture minimums before assigning the display size;
+		# the large original key texture must not overflow its compact pill.
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.position = Vector2(4, 18); icon.size = Vector2(60, 60)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		contents.add_child(icon)
-		var value := _reference_label(26, 3)
-		value.name = String(item[0]) + "HeaderValue"
-		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_child(icon)
+		var value := _font(26, 2)
+		value.name = kind + "HeaderValue"
+		value.anchor_right = 1.0; value.anchor_bottom = 1.0
+		value.offset_left = 64; value.offset_right = -50
+		value.offset_top = 22; value.offset_bottom = -22
 		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.clip_text = true
-		contents.add_child(value)
+		value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(value)
 		value.resized.connect(_fit_amount.bind(value))
-		if String(item[0]) == "Cash": overlay_cash_label = value
-		else: overlay_gems_label = value
+		match kind:
+			"Cash": overlay_cash_label = value
+			"Diamonds": overlay_gems_label = value
+			"Keys": overlay_keys_label = value
+		# The visual plus is compact like Home, but the full pill is the touch
+		# target so narrow phones do not get a tiny hard-to-tap control.
+		var plus := Button.new()
+		plus.name = kind + "HeaderButton"
+		plus.tooltip_text = "Find " + kind.to_lower() + " in Shop"
+		plus.flat = true
+		for state in ["normal", "hover", "pressed", "focus"]:
+			plus.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		plus.pressed.connect(_header_resource_plus.bind(kind, include_keys))
+		panel.add_child(plus)
+		plus.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var plus_art := Panel.new()
+		plus_art.name = "PlusArtwork"
+		plus_art.anchor_left = 1.0; plus_art.anchor_right = 1.0
+		plus_art.offset_left = -45; plus_art.offset_right = -7
+		plus_art.offset_top = 29; plus_art.offset_bottom = 67
+		plus_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plus_art.add_theme_stylebox_override("panel", _box(Color("ffcc50"), Color("6c4319"), 10, 2))
+		plus.add_child(plus_art)
+		var plus_sign := _font(22)
+		plus_sign.text = "+"
+		plus_sign.add_theme_color_override("font_color", Color("0e534f"))
+		plus_sign.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		plus_sign.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		plus_sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plus_art.add_child(plus_sign)
+		plus_sign.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_update_overlay_wallet()
+
+func _header_resource_plus(kind: String, in_shop: bool) -> void:
+	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
+	if not in_shop:
+		_open_shop()
+		return
+	var target: Control = shop_key_button if kind == "Keys" else (shop_cash_button if kind == "Cash" else shop_diamond_button)
+	if is_instance_valid(collection_scroll) and is_instance_valid(target):
+		collection_scroll.ensure_control_visible(target)
 
 func _screen_base(title: String, reference_palette := false, _hide_scrollbar := false) -> VBoxContainer:
 	if reference_palette:
@@ -1485,6 +1608,12 @@ func _new_weapon_card(id: String, selected: bool) -> Control:
 	icon.offset_left = 7; icon.offset_right = -7; icon.offset_top = 7; icon.offset_bottom = -7
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.add_child(icon)
+	if id in ["magic_staff", "shadow_blade"]:
+		var aura = WeaponAura.new()
+		aura.name = "WeaponCardAura"
+		icon.add_child(aura)
+		icon.resized.connect(_layout_weapon_card_aura.bind(icon, aura, id))
+		_layout_weapon_card_aura(icon, aura, id)
 	var name_label := _reference_label(24, 3)
 	name_label.name = "WeaponName"
 	name_label.text = String(FiveLooks.WEAPON_NAMES[id])
@@ -1513,6 +1642,14 @@ func _new_weapon_card(id: String, selected: bool) -> Control:
 		lock.offset_left = -37; lock.offset_right = -5; lock.offset_top = 5; lock.offset_bottom = 37
 		card.add_child(lock)
 	return card
+
+func _layout_weapon_card_aura(icon: TextureRect, aura, id: String) -> void:
+	if not is_instance_valid(icon) or not is_instance_valid(aura) or icon.texture == null: return
+	var texture_size := icon.texture.get_size().max(Vector2.ONE)
+	var factor := minf(icon.size.x / texture_size.x, icon.size.y / texture_size.y)
+	var drawing_size := texture_size * maxf(factor, 0.001)
+	aura.position = (icon.size - drawing_size) * 0.5
+	aura.configure(id, drawing_size)
 
 func _on_new_weapon_pressed(id: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
@@ -1571,7 +1708,7 @@ func _open_win_streak() -> void:
 	overlay.name = "WinStreakOverlay"
 	var intro := _reference_label(23, 3, Color("d4f5ff"))
 	intro.name = "WinStreakIntro"
-	intro.text = "WIN CONSECUTIVE LEVELS  •  EARNED PRIZES STAY AFTER A LOSS"
+	intro.text = "WIN LEVELS IN A ROW  •  YOUR EARNED PRIZES ARE SAFE"
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(intro)
@@ -1581,6 +1718,11 @@ func _open_win_streak() -> void:
 	streak_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	streak_status.custom_minimum_size = Vector2(0, 72)
 	content.add_child(streak_status)
+	var bank_title := _reference_label(25, 3, Color("f5fbff"))
+	bank_title.name = "StreakClaimBankTitle"
+	bank_title.text = "YOUR EARNED PRIZES"
+	bank_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(bank_title)
 	var grid := GridContainer.new()
 	grid.name = "WinStreakMilestones"
 	grid.columns = 3
@@ -1593,16 +1735,16 @@ func _open_win_streak() -> void:
 		var kind := String(data.kind)
 		var card := Panel.new()
 		card.name = "Streak" + kind.capitalize() + "Card"
-		# Leave enough room for a large claim target even after narrow-screen
-		# scaling, without overlapping the milestone status label.
-		card.custom_minimum_size = Vector2(0, 332)
+		# A separate bank avoids implying that a pending prize belongs to a
+		# particular map node. Keep a 96-unit claim target on small phones.
+		card.custom_minimum_size = Vector2(0, 230)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(card)
 		streak_cards.append(card)
-		var threshold := _reference_label(25, 4)
+		var threshold := _reference_label(20, 3)
 		threshold.name = "StreakThreshold"
-		threshold.text = "%d WINS" % int(data.wins)
-		threshold.anchor_right = 1.0; threshold.offset_top = 7; threshold.offset_bottom = 43
+		threshold.text = "KEYS" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
+		threshold.anchor_right = 1.0; threshold.offset_top = 3; threshold.offset_bottom = 30
 		threshold.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		threshold.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		card.add_child(threshold)
@@ -1610,7 +1752,7 @@ func _open_win_streak() -> void:
 		icon.name = "StreakPrizeArtwork"
 		icon.texture = SHOP_CASH_ART if kind == "cash" else (SHOP_DIAMOND_ART if kind == "diamonds" else SHOP_KEY_ART)
 		icon.anchor_right = 1.0; icon.offset_left = 12; icon.offset_right = -12
-		icon.offset_top = 42; icon.offset_bottom = 139
+		icon.offset_top = 27; icon.offset_bottom = 82
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1619,7 +1761,7 @@ func _open_win_streak() -> void:
 		prize.name = "StreakPrizeLabel"
 		prize.text = "%d %s" % [int(data.amount), "KEY" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")]
 		prize.anchor_right = 1.0; prize.offset_left = 2; prize.offset_right = -2
-		prize.offset_top = 138; prize.offset_bottom = 171
+		prize.offset_top = 79; prize.offset_bottom = 105
 		prize.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		prize.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		prize.clip_text = true
@@ -1627,7 +1769,7 @@ func _open_win_streak() -> void:
 		var state := _reference_label(19, 3, Color("b6d9ff"))
 		state.name = "StreakPrizeState"
 		state.anchor_right = 1.0; state.offset_left = 2; state.offset_right = -2
-		state.offset_top = 176; state.offset_bottom = 209
+		state.offset_top = 103; state.offset_bottom = 128
 		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		state.clip_text = true
@@ -1635,7 +1777,7 @@ func _open_win_streak() -> void:
 		var claim := Button.new()
 		claim.name = "ClaimStreak" + kind.capitalize()
 		claim.anchor_right = 1.0; claim.anchor_top = 1.0; claim.anchor_bottom = 1.0
-		claim.offset_left = 8; claim.offset_right = -8; claim.offset_top = -106; claim.offset_bottom = -10
+		claim.offset_left = 8; claim.offset_right = -8; claim.offset_top = -101; claim.offset_bottom = -5
 		claim.add_theme_font_override("font", REFERENCE_FONT)
 		claim.add_theme_font_size_override("font_size", 21)
 		claim.add_theme_constant_override("outline_size", 3)
@@ -1645,12 +1787,37 @@ func _open_win_streak() -> void:
 		_reference_button_style(claim, "button_green.png")
 		claim.pressed.connect(_claim_streak_reward.bind(kind))
 		card.add_child(claim)
-	var explanation := _reference_label(21, 3, Color("d9f4ff"))
+	var explanation := _reference_label(19, 2, Color("d9f4ff"))
 	explanation.name = "WinStreakExplanation"
-	explanation.text = "Rewards repeat every 7 wins. A loss resets the streak, not unclaimed prizes."
+	explanation.text = "Unclaimed prizes stay here, even after a loss."
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(explanation)
+	var road_frame := PanelContainer.new()
+	road_frame.name = "WinStreakRoadFrame"
+	road_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	road_frame.add_theme_stylebox_override("panel", _raised_box(Color("00377f"), Color("17ccff"), 24, 4))
+	content.add_child(road_frame)
+	var road_margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		road_margin.add_theme_constant_override("margin_" + side, 12)
+	road_frame.add_child(road_margin)
+	var road_content := VBoxContainer.new()
+	road_content.add_theme_constant_override("separation", 4)
+	road_margin.add_child(road_content)
+	var road_title := _reference_label(30, 4, Color("ffe169"))
+	road_title.name = "WinStreakRoadTitle"
+	road_title.text = "THE ROAD TO 30"
+	road_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	road_content.add_child(road_title)
+	var road_subtitle := _reference_label(18, 2, Color("c8edff"))
+	road_subtitle.name = "WinStreakRoadSubtitle"
+	road_subtitle.text = "Rewards repeat every 7 wins • 30 is a goal, not a bonus"
+	road_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	road_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	road_content.add_child(road_subtitle)
+	streak_road = StreakRoad.new()
+	road_content.add_child(streak_road)
 	_refresh_streak_screen()
 
 func _sync_streak_badge() -> void:
@@ -1661,6 +1828,8 @@ func _refresh_streak_screen(message: String = "") -> void:
 	if not is_instance_valid(streak_status): return
 	var phase: int = GameState.streak_cycle_win()
 	streak_status.text = message if not message.is_empty() else ("CURRENT STREAK: %d WINS\nCYCLE: %d / 7" % [GameState.win_streak, phase])
+	if is_instance_valid(streak_road):
+		streak_road.configure(GameState.win_streak, GameState.WIN_STREAK_MILESTONES, GameState.WIN_STREAK_CYCLE)
 	for i in range(streak_cards.size()):
 		var card := streak_cards[i]
 		if not is_instance_valid(card): continue
@@ -1668,17 +1837,16 @@ func _refresh_streak_screen(message: String = "") -> void:
 		var kind := String(data.kind)
 		var count := int(GameState.streak_pending.get(kind, 0))
 		var available: bool = GameState.can_claim_streak_reward(kind)
-		var reached := phase >= int(data.wins)
 		var edge := Color("43e8ff") if count > 0 else Color("1956a7")
 		var fill := Color("0861c8") if count > 0 else Color("00377f")
 		card.add_theme_stylebox_override("panel", _raised_box(fill, edge, 16, 3))
 		var state := card.get_node("StreakPrizeState") as Label
-		state.text = ("READY x%d" % count) if count > 0 else ("CLAIMED" if reached else "LOCKED")
+		state.text = ("READY x%d" % count) if count > 0 else "NONE SAVED"
 		state.add_theme_color_override("font_color", Color("ffed56") if count > 0 else Color("b6d9ff"))
 		var claim := card.get_node("ClaimStreak" + kind.capitalize()) as Button
 		claim.disabled = not available
 		claim.modulate = Color.WHITE if available else Color(0.62, 0.67, 0.75)
-		claim.text = "CLAIM" if available else ("KEYS FULL" if count > 0 and kind == "key" else ("WALLET FULL" if count > 0 else ("CLAIMED" if reached else "LOCKED")))
+		claim.text = "CLAIM" if available else ("KEYS FULL" if count > 0 and kind == "key" else ("WALLET FULL" if count > 0 else "NO PRIZE"))
 	_sync_streak_badge()
 
 func _claim_streak_reward(kind: String) -> void:
@@ -1700,6 +1868,8 @@ func _process(_delta: float) -> void:
 	if is_instance_valid(overlay_cash_label) and overlay_cash_label.text != str(GameState.cash):
 		_update_overlay_wallet()
 	elif is_instance_valid(overlay_gems_label) and overlay_gems_label.text != str(GameState.gems):
+		_update_overlay_wallet()
+	elif is_instance_valid(overlay_keys_label) and overlay_keys_label.text != str(GameState.displayed_key_count()):
 		_update_overlay_wallet()
 
 func _setting_action_allowed() -> bool:
@@ -1988,6 +2158,7 @@ func _refresh_ad_ui() -> void:
 			if not privacy_detail.is_empty(): shop_key_status.text += "\n" + privacy_detail
 	# A late reward can arrive after Shop closes; home balances still refresh.
 	_refresh_values()
+	call_deferred("_try_ad_collection")
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_pending_locker")
 
@@ -2178,6 +2349,8 @@ func _close_overlay() -> void:
 	streak_cards.clear()
 	overlay_cash_label = null
 	overlay_gems_label = null
+	overlay_keys_label = null
+	streak_road = null
 	shop_key_button = null
 	shop_key_status = null
 	shop_key_balance = null

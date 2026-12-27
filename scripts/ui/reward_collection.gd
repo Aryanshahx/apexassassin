@@ -3,6 +3,7 @@ extends RefCounted
 ## tween, scene change or sound callback ever changes the wallet.
 const CASH := preload("res://assets/ui/cash.png")
 const DIAMOND := preload("res://assets/ui/gem.png")
+const KEY := preload("res://assets/ui/v72/key.png")
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 
 static func show_reward(layer: Control, source: Control, destination: Control, amount: int) -> void:
@@ -11,30 +12,34 @@ static func show_reward(layer: Control, source: Control, destination: Control, a
 static func show_diamond_reward(layer: Control, source: Control, destination: Control, amount: int, play_sound: bool = false) -> void:
 	_show_collection(layer, source, destination, amount, "diamond", play_sound)
 
+static func show_key_reward(layer: Control, source: Control, destination: Control, amount: int, play_sound: bool = false) -> void:
+	_show_collection(layer, source, destination, amount, "key", play_sound)
+
 static func _show_collection(layer: Control, source: Control, destination: Control, amount: int, kind: String, play_sound: bool) -> void:
 	if amount <= 0 or not is_instance_valid(layer) or not is_instance_valid(source) or not is_instance_valid(destination):
 		return
 	var is_diamond := kind == "diamond"
+	var is_key := kind == "key"
 	# Convert through viewport coordinates so this works both on the scaled home
 	# canvas and in the level HUD's independent CanvasLayer.
 	var inverse := layer.get_global_transform_with_canvas().affine_inverse()
 	var start := inverse * (source.get_global_transform_with_canvas() * (source.size * 0.5))
 	var finish := inverse * (destination.get_global_transform_with_canvas() * (destination.size * 0.5))
 	var effect := Control.new()
-	effect.name = "DiamondCollectionEffect" if is_diamond else "CashCollectionEffect"
+	effect.name = "KeyCollectionEffect" if is_key else ("DiamondCollectionEffect" if is_diamond else "CashCollectionEffect")
 	effect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	effect.z_index = 100
 	layer.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var amount_label := Label.new()
-	amount_label.name = "CollectedDiamondAmount" if is_diamond else "CollectedCashAmount"
-	amount_label.text = "+%d DIAMONDS" % amount if is_diamond else "+%d CASH" % amount
+	amount_label.name = "CollectedKeyAmount" if is_key else ("CollectedDiamondAmount" if is_diamond else "CollectedCashAmount")
+	amount_label.text = "+%d KEY" % amount if is_key else ("+%d DIAMONDS" % amount if is_diamond else "+%d CASH" % amount)
 	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amount_label.add_theme_font_override("font", FONT)
 	amount_label.add_theme_font_size_override("font_size", 31 if is_diamond else 38)
-	amount_label.add_theme_color_override("font_color", Color("a3f6ff") if is_diamond else Color("baff8f"))
-	amount_label.add_theme_color_override("font_outline_color", Color("123540") if is_diamond else Color("173526"))
+	amount_label.add_theme_color_override("font_color", Color("ffe379") if is_key else (Color("a3f6ff") if is_diamond else Color("baff8f")))
+	amount_label.add_theme_color_override("font_outline_color", Color("533512") if is_key else (Color("123540") if is_diamond else Color("173526")))
 	amount_label.add_theme_constant_override("outline_size", 5)
 	amount_label.position = start + Vector2(-160, -92 if is_diamond else -54)
 	amount_label.size = Vector2(320, 56)
@@ -46,8 +51,8 @@ static func _show_collection(layer: Control, source: Control, destination: Contr
 
 	for i in range(6):
 		var icon := TextureRect.new()
-		icon.name = ("FlyingDiamond%d" if is_diamond else "FlyingCash%d") % i
-		icon.texture = DIAMOND if is_diamond else CASH
+		icon.name = ("FlyingKey%d" if is_key else ("FlyingDiamond%d" if is_diamond else "FlyingCash%d")) % i
+		icon.texture = KEY if is_key else (DIAMOND if is_diamond else CASH)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.size = Vector2(46, 46) if is_diamond else Vector2(50, 50)

@@ -4,6 +4,9 @@ extends Node
 ## The key limit is device-local, not server-side verification.
 signal changed
 signal ad_key_locker_ready
+# This is a visual notification, not a grant. It is emitted only after the
+# earned reward has been successfully committed to the existing save.
+signal reward_credited(kind: String, amount: int)
 
 const TEST_KEY_UNIT := "ca-app-pub-3940256099942544/5224354917"
 const LIVE_KEY_UNIT := "ca-app-pub-8874449394681109/7882402864"
@@ -49,6 +52,10 @@ var _pending_credits := 0 # keys; retained for earlier callers/tests
 var _pending_cash_credits := 0
 var _pending_diamond_credits := 0
 var _privacy_generation := 0
+# Visual-only queue survives scene changes during this app session. The
+# wallet/keys are already saved; losing this queue cannot lose a reward.
+var _saved_reward_collections: Array[Dictionary] = []
+var _next_collection_id := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -498,6 +505,26 @@ func _show_native_ad(ad: RewardedAd, listener: OnUserEarnedRewardListener) -> vo
 func can_present_ad_key_locker() -> bool:
 	return not _showing and not _consent_busy
 
+func has_saved_reward_collection() -> bool:
+	return not _saved_reward_collections.is_empty()
+
+func peek_saved_reward_collection() -> Dictionary:
+	return {} if _saved_reward_collections.is_empty() else _saved_reward_collections[0].duplicate(true)
+
+func acknowledge_saved_reward_collection(id: int) -> bool:
+	# Only the currently displayed head may be acknowledged. If the scene is
+	# destroyed before its animation completes, the next home can replay it.
+	if _saved_reward_collections.is_empty() or int(_saved_reward_collections[0].id) != id: return false
+	_saved_reward_collections.pop_front()
+	return true
+
+func _queue_saved_reward_collection(kind: String) -> void:
+	var amount := 1 if kind == "key" else int(GameState.REWARDED_CURRENCY_AMOUNTS.get(kind, 0))
+	if amount <= 0: return
+	_next_collection_id += 1
+	_saved_reward_collections.append({"id": _next_collection_id, "kind": kind, "amount": amount})
+	reward_credited.emit(kind, amount)
+
 func _maybe_emit_ad_key_locker() -> void:
 	if not _ad_key_locker_pending or not can_present_ad_key_locker(): return
 	if not GameState.locker_ready():
@@ -547,6 +574,8 @@ func _retry_credit() -> void:
 					if not had_board and GameState.locker_ready(): _ad_key_locker_pending = true
 				"cash": _pending_cash_credits -= 1
 				"diamonds": _pending_diamond_credits -= 1
+			# Only after the existing save succeeds, once per granted reward.
+			_queue_saved_reward_collection(kind)
 	_sync_pending()
 	_changed("Your earned reward was saved.")
 	_maybe_emit_ad_key_locker()
