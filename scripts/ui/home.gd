@@ -14,6 +14,7 @@ const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
 const FiveLooks := preload("res://scripts/game/ten_character_selection.gd")
 const AnimatedLookPreview := preload("res://scripts/ui/animated_look_preview.gd")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
+const PurchaseConfirmation := preload("res://scripts/ui/purchase_confirmation.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
 const SHOP_KEY_ART := preload("res://assets/ui/shop/shop_foreground_key.png")
 const SHOP_CASH_ART := preload("res://assets/ui/shop/shop_foreground_cash.png")
@@ -60,6 +61,7 @@ var shop_diamond_button: Button
 var shop_diamond_status: Label
 var privacy_options_button: Button
 var active_locker: Control
+var active_purchase_confirmation: ConfirmationDialog
 # Collection swipes begin over cards as well as empty space. A completed drag
 # is never allowed to activate the card under the finger.
 var character_category := "standard"
@@ -807,7 +809,7 @@ func _reference_screen_base(title: String) -> VBoxContainer:
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sheet.add_child(head)
 	var character_screen := title == "Choose Character"
-	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_full.png", "GlossySelectionTitle")
+	var title_art := _reference_image("title_character_full.png" if character_screen else "title_weapon_character_style.png", "GlossySelectionTitle")
 	title_art.tooltip_text = title
 	# Keep the title art against the left edge, not centred in its bounds.
 	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
@@ -926,7 +928,7 @@ func _open_assassins(category: String = "standard") -> void:
 		tab.name = "SuperiorCategoryButton" if category_id == "superior" else "StandardCategoryButton"
 		tab.tooltip_text = String(item[1])
 		tab.text = String(item[1])
-		tab.custom_minimum_size = Vector2(0, 64)
+		tab.custom_minimum_size = Vector2(0, 82)
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.add_theme_font_override("font", REFERENCE_FONT)
 		tab.add_theme_font_size_override("font_size", 29)
@@ -1120,120 +1122,28 @@ func _purchase_notice(node_name: String, title: String, message: String) -> void
 	info.canceled.connect(info.queue_free)
 	info.popup_centered(Vector2i(460, 220))
 
-# Real ConfirmationDialog signals and modal behavior are retained. Its card,
-# animated character or weapon art, prices, and buttons use the same visual
-# vocabulary as the collection screens; no spending occurs while it is open.
-func _make_purchase_confirmation(node_name: String, heading: String, item_name: String, item_id: String, is_weapon: bool, amount: int, currency: String) -> ConfirmationDialog:
-	for existing: Node in find_children("*PurchaseConfirmation", "ConfirmationDialog", true, false):
-		if not existing.is_queued_for_deletion():
-			return null
-	var dialog := ConfirmationDialog.new()
-	dialog.name = node_name
-	dialog.title = heading
-	# The native titlebar does not match the game's full-screen cards. The
-	# custom card supplies its own heading and an explicit Cancel action.
-	dialog.borderless = true
-	dialog.dialog_text = "Unlock %s for %d %s?" % [item_name, amount, currency]
-	dialog.ok_button_text = "UNLOCK"
-	dialog.cancel_button_text = "CANCEL"
-	var frame := _reference_style("weapon_card.png", 24.0)
-	frame.content_margin_left = 18; frame.content_margin_right = 18
-	frame.content_margin_top = 16; frame.content_margin_bottom = 16
-	dialog.add_theme_stylebox_override("panel", frame)
-	add_child(dialog)
-	var default_message := dialog.get_label()
-	default_message.hide()
-	var content := VBoxContainer.new()
-	content.name = "SelectionPurchaseCard"
-	content.custom_minimum_size = Vector2(400, 340)
-	content.add_theme_constant_override("separation", 2)
-	dialog.add_child(content)
-	var title := _reference_label(27, 4, Color("fff3bd"))
-	title.name = "PurchaseHeading"; title.text = heading.to_upper()
-	title.custom_minimum_size = Vector2(0, 42)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	content.add_child(title)
-	var art := Control.new()
-	art.name = "PurchaseArtwork"
-	art.custom_minimum_size = Vector2(0, 125)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(art)
-	if is_weapon:
-		var icon := TextureRect.new()
-		icon.name = "PurchaseWeaponArtwork"
-		icon.texture = FiveLooks.weapon_icon(item_id)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art.add_child(icon)
-	else:
-		var actor := AnimatedLookPreview.new()
-		actor.name = "PurchaseLiveCharacter"
-		actor.display_zoom = 1.55
-		actor.configure(item_id, FiveLooks.read_selection().weapon)
-		actor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		art.add_child(actor)
-	var item := _reference_label(27, 3)
-	item.name = "PurchaseItemName"; item.text = item_name
-	item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	item.custom_minimum_size = Vector2(0, 42)
-	content.add_child(item)
-	var price := HBoxContainer.new()
-	price.name = "PurchasePrice"; price.alignment = BoxContainer.ALIGNMENT_CENTER
-	price.add_theme_constant_override("separation", 3)
-	price.custom_minimum_size = Vector2(0, 43)
-	content.add_child(price)
-	var amount_label := _reference_label(28, 4, Color("ffdf68"))
-	amount_label.name = "PurchaseAmount"; amount_label.text = str(amount)
-	amount_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	price.add_child(amount_label)
-	var currency_icon := TextureRect.new()
-	currency_icon.name = "PurchaseCurrencyIcon"
-	currency_icon.texture = SHOP_CASH_ART if currency == "cash" else SHOP_DIAMOND_ART
-	currency_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	currency_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	currency_icon.custom_minimum_size = Vector2(47, 40)
-	currency_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	price.add_child(currency_icon)
-	# The native dialog rebuilds its tiny default buttons on popup. Keep its
-	# native signals but use full-size, touch-friendly collection-style actions.
-	dialog.get_ok_button().get_parent().hide()
-	var actions := HBoxContainer.new()
-	actions.name = "PurchaseActions"
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation", 12)
-	content.add_child(actions)
-	for confirm in [false, true]:
-		var button := Button.new()
-		button.name = "ConfirmPurchase" if confirm else "CancelPurchase"
-		button.text = "UNLOCK" if confirm else "CANCEL"
-		button.custom_minimum_size = Vector2(170, 59)
-		_reference_button_style(button, "button_green.png" if confirm else "button_gold.png")
-		button.add_theme_font_override("font", REFERENCE_FONT)
-		button.add_theme_font_size_override("font_size", 22)
-		button.add_theme_constant_override("outline_size", 3)
-		button.add_theme_color_override("font_outline_color", Color("071128"))
-		button.add_theme_color_override("font_color", Color.WHITE)
-		if confirm: button.pressed.connect(func(): dialog.confirmed.emit())
-		else: button.pressed.connect(func(): dialog.canceled.emit())
-		actions.add_child(button)
+# All purchases share the same live, item-specific version of the chosen
+# confirmation concept. The transaction is performed only by each caller's
+# once-only confirmed handler, never by constructing or showing this dialog.
+func _create_purchase_confirmation(node_name: String, item_name: String, item_id: String, kind: String, amount: int, currency: String, detail: String) -> ConfirmationDialog:
+	var dialog := PurchaseConfirmation.create(self, node_name, item_name, item_id, kind, amount, currency, detail)
+	if dialog == null: return null
+	active_purchase_confirmation = dialog
+	dialog.tree_exiting.connect(func():
+		if active_purchase_confirmation == dialog: active_purchase_confirmation = null)
 	return dialog
 
+func _make_purchase_confirmation(node_name: String, _heading: String, item_name: String, item_id: String, is_weapon: bool, amount: int, currency: String) -> ConfirmationDialog:
+	var kind := "weapon" if is_weapon else "character"
+	var detail := "MELEE WEAPON • PERMANENT" if is_weapon else "CHARACTER • PERMANENT"
+	return _create_purchase_confirmation(node_name, item_name, item_id, kind, amount, currency, detail)
+
 func _fit_purchase_confirmation(dialog: ConfirmationDialog) -> void:
-	if not is_instance_valid(dialog) or not dialog.visible: return
-	# Window's popup layout can expand to the native titlebar defaults after
-	# first show. Refit the card once it has entered the tree, and uniformly
-	# scale its contents only on unusually small safe areas.
-	var safe := ScreenUtil.safe_rect(get_viewport())
-	var factor := minf(1.0, minf(safe.size.x / 480.0, safe.size.y / 440.0))
-	factor = maxf(0.1, factor)
-	dialog.content_scale_factor = factor
-	dialog.size = Vector2i(ceil(460.0 * factor), ceil(420.0 * factor))
-	dialog.position = Vector2i(safe.position + (safe.size - Vector2(dialog.size)) * 0.5)
+	PurchaseConfirmation.fit(dialog)
+
+func _show_purchase_confirmation(dialog: ConfirmationDialog) -> void:
+	dialog.popup_centered(Vector2i(620, 680))
+	_fit_purchase_confirmation.call_deferred(dialog)
 
 func _confirm_standard(id: String) -> void:
 	var price := int(FiveLooks.STANDARD_COSTS[id])
@@ -1254,15 +1164,19 @@ func _confirm_standard(id: String) -> void:
 		handled[0] = true
 		dialog.hide()
 		dialog.queue_free()
-		if GameState.buy_standard(id, price):
+		if GameState.cash < price:
+			_purchase_notice("StandardInsufficientFunds", "Not enough cash", "Need %d cash to unlock %s." % [price, FiveLooks.LOOK_NAMES[id]])
+		elif GameState.is_standard_unlocked(id):
+			_purchase_notice("StandardAlreadyOwned", "Already owned", "This character is already unlocked. No cash was spent.")
+		elif GameState.buy_standard(id, price):
 			_equip_look(id)
 		else:
 			_purchase_notice("CharacterPurchaseSaveError", "Could not unlock character", "The purchase was not saved. Your cash is unchanged."))
 	dialog.canceled.connect(func():
+		if handled[0]: return
 		handled[0] = true
 		dialog.queue_free())
-	dialog.popup_centered(Vector2i(460, 400))
-	_fit_purchase_confirmation.call_deferred(dialog)
+	_show_purchase_confirmation(dialog)
 
 func _confirm_superior(id: String) -> void:
 	var price := int(FiveLooks.SUPERIOR_COSTS[id])
@@ -1277,15 +1191,19 @@ func _confirm_superior(id: String) -> void:
 		handled[0] = true
 		dialog.hide()
 		dialog.queue_free()
-		if GameState.buy_superior(id, price):
+		if GameState.gems < price:
+			_purchase_notice("SuperiorInsufficientFunds", "Not enough diamonds", "Need %d diamonds to unlock %s." % [price, FiveLooks.LOOK_NAMES[id]])
+		elif GameState.is_superior_unlocked(id):
+			_purchase_notice("SuperiorAlreadyOwned", "Already owned", "This character is already unlocked. No diamonds were spent.")
+		elif GameState.buy_superior(id, price):
 			_equip_look(id)
 		else:
 			_purchase_notice("CharacterPurchaseSaveError", "Could not unlock character", "The purchase was not saved. Your diamonds are unchanged."))
 	dialog.canceled.connect(func():
+		if handled[0]: return
 		handled[0] = true
 		dialog.queue_free())
-	dialog.popup_centered(Vector2i(460, 400))
-	_fit_purchase_confirmation.call_deferred(dialog)
+	_show_purchase_confirmation(dialog)
 
 func _equip_look(id: String) -> void:
 	var old := FiveLooks.read_selection()
@@ -1368,14 +1286,40 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 func _buy_peak_skill(kind: String) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
-	var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
-	if GameState.buy_peak_skill(kind):
-		Sfx.play("upgrade")
-		_refresh_values()
-		_open_knives()
-		_restore_collection_position(collection_scroll, before)
-	else:
-		_popup("Could not buy skill", "Check your cash and try again. No cash was spent if saving failed.")
+	if not GameState.PEAK_SKILL_PRICES.has(kind): return
+	var amount := int(GameState.PEAK_SKILL_PRICES[kind])
+	var item_name := "Hand Grenade" if kind == "grenade" else "Smoke"
+	if GameState.cash < amount:
+		_purchase_notice("SkillInsufficientFunds", "Not enough cash", "Need %d cash to buy %s." % [amount, item_name])
+		return
+	if GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT:
+		_purchase_notice("SkillStockFull", "Stock full", "You cannot carry any more of this skill.")
+		return
+	var dialog := _create_purchase_confirmation("SkillPurchaseConfirmation", item_name, kind, "skill", amount, "cash", "THROWABLE • CONSUMABLE • +1")
+	if dialog == null: return
+	var handled := [false]
+	dialog.confirmed.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.hide()
+		dialog.queue_free()
+		if GameState.cash < amount:
+			_purchase_notice("SkillInsufficientFunds", "Not enough cash", "Need %d cash to buy %s." % [amount, item_name])
+		elif GameState.peak_skill_count(kind) >= GameState.PEAK_SKILL_STOCK_LIMIT:
+			_purchase_notice("SkillStockFull", "Stock full", "You cannot carry any more of this skill.")
+		elif GameState.buy_peak_skill(kind):
+			var before := collection_scroll.scroll_vertical if is_instance_valid(collection_scroll) else 0
+			Sfx.play("upgrade")
+			_refresh_values()
+			_open_knives()
+			_restore_collection_position(collection_scroll, before)
+		else:
+			_purchase_notice("SkillPurchaseSaveError", "Could not buy skill", "The purchase was not saved. Your cash and skill stock are unchanged."))
+	dialog.canceled.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.queue_free())
+	_show_purchase_confirmation(dialog)
 
 func _new_weapon_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
@@ -1458,15 +1402,20 @@ func _confirm_weapon(id: String) -> void:
 		handled[0] = true
 		dialog.hide()
 		dialog.queue_free()
-		if GameState.buy_weapon(id, currency, amount):
+		var balance: int = GameState.cash if currency == "cash" else GameState.gems
+		if balance < amount:
+			_purchase_notice("WeaponInsufficientFunds", "Not enough " + currency, "Need %d %s to unlock %s." % [amount, currency, FiveLooks.WEAPON_NAMES[id]])
+		elif GameState.is_weapon_unlocked(id):
+			_purchase_notice("WeaponAlreadyOwned", "Already owned", "This weapon is already unlocked. No currency was spent.")
+		elif GameState.buy_weapon(id, currency, amount):
 			_equip_weapon(id)
 		else:
 			_purchase_notice("WeaponPurchaseSaveError", "Could not unlock weapon", "The purchase was not saved. Your currency is unchanged."))
 	dialog.canceled.connect(func():
+		if handled[0]: return
 		handled[0] = true
 		dialog.queue_free())
-	dialog.popup_centered(Vector2i(460, 400))
-	_fit_purchase_confirmation.call_deferred(dialog)
+	_show_purchase_confirmation(dialog)
 
 func _equip_weapon(id: String) -> void:
 	var old := FiveLooks.read_selection()
@@ -1702,25 +1651,59 @@ func _open_upgrades() -> void:
 	var box := _popup_base("Stat Upgrades")
 	var kinds := [["health", "Health (+100)"], ["damage", "Damage (+1)"], ["speed", "Speed (+14)"]]
 	for k in kinds:
+		var kind := String(k[0])
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		var l := _font(24, 0)
-		l.text = "%s  Lv %d" % [k[1], int(GameState.upgrades[k[0]])]
+		l.text = "%s  Lv %d" % [k[1], int(GameState.upgrades[kind])]
 		l.custom_minimum_size = Vector2(260, 50)
 		row.add_child(l)
 		var b := Button.new()
-		var maxed: bool = int(GameState.upgrades[k[0]]) >= 5
-		b.text = "MAX" if maxed else "%d cash" % GameState.upgrade_cost(k[0])
-		b.disabled = maxed or GameState.cash < GameState.upgrade_cost(k[0])
+		b.name = "UpgradeButton_" + kind
+		var maxed: bool = int(GameState.upgrades[kind]) >= 5
+		b.text = "MAX" if maxed else "%d cash" % GameState.upgrade_cost(kind)
+		b.disabled = maxed or GameState.cash < GameState.upgrade_cost(kind)
 		b.custom_minimum_size = Vector2(140, 50)
-		b.pressed.connect(func():
-			if GameState.buy_upgrade(k[0]):
-				_close_overlay()
-				_open_upgrades()
-				_refresh_values())
+		b.pressed.connect(_confirm_upgrade.bind(kind))
 		row.add_child(b)
 		box.add_child(row)
 	_add_close(box)
+
+func _confirm_upgrade(kind: String) -> void:
+	if not GameState.upgrades.has(kind) or kind not in ["health", "damage", "speed"]: return
+	var level := int(GameState.upgrades[kind])
+	var price: int = GameState.upgrade_cost(kind)
+	var names := {"health": "Health (+100)", "damage": "Damage (+1)", "speed": "Speed (+14)"}
+	if level >= 5:
+		_purchase_notice("UpgradeMaxed", "Upgrade maxed", "This stat is already at its maximum level.")
+		return
+	if GameState.cash < price:
+		_purchase_notice("UpgradeInsufficientFunds", "Not enough cash", "Need %d cash for this upgrade." % price)
+		return
+	var detail := "STAT UPGRADE • LEVEL %d TO %d" % [level, level + 1]
+	var dialog := _create_purchase_confirmation("UpgradePurchaseConfirmation", String(names[kind]), kind, "upgrade", price, "cash", detail)
+	if dialog == null: return
+	var handled := [false]
+	dialog.confirmed.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.hide()
+		dialog.queue_free()
+		# Never charge a higher price than the one the player reviewed.
+		if int(GameState.upgrades[kind]) != level or GameState.upgrade_cost(kind) != price:
+			_purchase_notice("UpgradePriceChanged", "Upgrade changed", "The level or price changed. Please review it again; no cash was spent.")
+		elif GameState.cash < price:
+			_purchase_notice("UpgradeInsufficientFunds", "Not enough cash", "Need %d cash for this upgrade." % price)
+		elif GameState.buy_upgrade(kind):
+			_open_upgrades()
+			_refresh_values()
+		else:
+			_purchase_notice("UpgradePurchaseSaveError", "Could not buy upgrade", "The purchase was not saved. Your cash and upgrade level are unchanged."))
+	dialog.canceled.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.queue_free())
+	_show_purchase_confirmation(dialog)
 
 func _open_level_select() -> void:
 	var box := _popup_base("Select Level")
@@ -1807,6 +1790,8 @@ func _restore_collection_position(target: ScrollContainer, value: int) -> void:
 		target.scroll_vertical = value
 
 func _input(event: InputEvent) -> void:
+	# Do not start an underlying collection swipe through a modal purchase.
+	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion(): return
 	if overlay == null and is_instance_valid(mission_scroll) and mission_scroll.is_visible_in_tree():
 		_mission_input(event)
 	if not is_instance_valid(collection_scroll) or overlay == null or not collection_scroll.is_visible_in_tree():
@@ -1927,5 +1912,8 @@ func _toast(_msg: String) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if is_instance_valid(active_purchase_confirmation):
+			if not active_purchase_confirmation.is_queued_for_deletion(): active_purchase_confirmation.canceled.emit()
+			return
 		if overlay:
 			_close_overlay()

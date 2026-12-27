@@ -62,7 +62,7 @@ func _run() -> void:
 	var confirm: Button = dialog.find_child("ConfirmPurchase", true, false)
 	var cancel: Button = dialog.find_child("CancelPurchase", true, false)
 	check(confirm.size.x >= 160 and cancel.size.x >= 160 and gs.cash == 10000, "touch-sized actions do not spend before confirmation")
-	check(dialog.size.y <= 425 and dialog.size.x <= 465, "confirmation fits a compact selection-style card")
+	check(dialog.size.y <= 680 and dialog.size.x <= 620 and dialog.content_scale_factor > 0.0, "selected confirmation concept fits its intended modal size")
 	confirm.pressed.emit(); confirm.pressed.emit(); await _wait()
 	check(gs.cash == 9400 and gs.is_standard_unlocked("shadow") and Choice.read_selection().look == "shadow", "double activation makes one cash purchase and equips")
 	home._open_assassins("superior"); await _wait()

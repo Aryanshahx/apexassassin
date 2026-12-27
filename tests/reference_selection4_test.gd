@@ -101,7 +101,7 @@ func _run() -> void:
 		home._close_overlay(); await process_frame
 	home._open_knives(); await process_frame; await process_frame; await process_frame
 	var weapon_title := home.find_child("GlossySelectionTitle",true,false) as TextureRect
-	check(weapon_title != null and weapon_title.texture.resource_path == ART + "title_weapon_full.png", "weapon screen has its own reference heading")
+	check(weapon_title != null and weapon_title.texture.resource_path == ART + "title_weapon_character_style.png", "weapon title uses the Choose Character header treatment")
 	check(home.find_child("PeakSkillsHeading",true,false) != null and home.find_child("BuyGrenade",true,false) != null and home.find_child("BuySmoke",true,false) != null, "both real Peak Skills purchase controls remain")
 	check(home.find_child("CollectionScrollUp",true,false) == null and home.find_child("CollectionScrollDown",true,false) == null and home.collection_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, "weapon screen has no scroll arrows")
 	wheel(home, MOUSE_BUTTON_WHEEL_DOWN); await process_frame

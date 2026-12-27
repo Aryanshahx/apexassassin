@@ -102,7 +102,7 @@ func _run() -> void:
 	var world_script = load("res://scripts/game/peak_skill_visuals.gd")
 	var visual_constants: Dictionary = world_script.get_script_constant_map()
 	check((picker.grenade_button.get_node("ChoiceIcon") as TextureRect).texture == GRENADE and visual_constants.get("GRENADE") == GRENADE, "HUD and flying grenade reuse weapon-screen artwork")
-	check((picker.smoke_button.get_node("ChoiceIcon") as TextureRect).texture == SMOKE and visual_constants.get("SMOKE") == SMOKE, "HUD and deployed smoke reuse weapon-screen artwork")
+	check((picker.smoke_button.get_node("ChoiceIcon") as TextureRect).texture == SMOKE and visual_constants.get("SMOKE") == SMOKE, "HUD and thrown smoke reuse weapon-screen artwork")
 	picker.queue_free(); await process_frame
 	var home: Control = load("res://scenes/home/home.tscn").instantiate()
 	root.add_child(home); current_scene = home

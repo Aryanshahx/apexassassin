@@ -6,6 +6,7 @@ signal closed
 
 const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const BACKGROUND := preload("res://assets/ui/reference_selection4/blue_skull_background.png")
+const MATCHING_TITLE := preload("res://assets/ui/reference_selection4/title_wheel_character_style.png")
 const GOLD_BUTTON := preload("res://assets/ui/reference_selection4/button_gold.png")
 const CLOSE_BUTTON := preload("res://assets/ui/reference_selection4/close_red.png")
 const CASH_ICON := preload("res://assets/ui/cash.png")
@@ -67,33 +68,16 @@ func _ready() -> void:
 	center.add_child(stage)
 	center.resized.connect(_layout_safe_stage.bind(stage))
 
-	# Glossy blue-and-gold title plaque, left aligned like the selection screens.
-	var plaque := Panel.new()
+	# Use the same glossy blue title treatment as Choose Character.
+	var plaque := TextureRect.new()
 	plaque.name = "WheelTitlePlaque"
-	plaque.position = Vector2(22, 45); plaque.size = Vector2(444, 94)
-	plaque.add_theme_stylebox_override("panel", _box(Color("034aab"), Color("ffe081"), 31, 7))
+	plaque.tooltip_text = "Lucky Wheel"
+	plaque.texture = MATCHING_TITLE
+	plaque.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	plaque.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	plaque.position = Vector2(22, 45); plaque.size = Vector2(480, 94)
 	plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(plaque)
-	var title_shine := Panel.new()
-	title_shine.position = Vector2(8, 8); title_shine.size = Vector2(428, 35)
-	title_shine.add_theme_stylebox_override("panel", _box(Color("168af2"), Color("53d1ff"), 22, 2))
-	title_shine.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plaque.add_child(title_shine)
-	var title_row := HBoxContainer.new()
-	title_row.position = Vector2(0, 5); title_row.size = Vector2(444, 74)
-	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	title_row.add_theme_constant_override("separation", 16)
-	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plaque.add_child(title_row)
-	var lucky := _label(48, 6)
-	lucky.name = "LuckyTitle"; lucky.text = "LUCKY"
-	lucky.add_theme_color_override("font_color", Color("ffcc35"))
-	lucky.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_row.add_child(lucky)
-	var wheel_title := _label(48, 6)
-	wheel_title.name = "WheelTitle"; wheel_title.text = "WHEEL"
-	wheel_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_row.add_child(wheel_title)
 
 	var close := Button.new()
 	close.name = "CloseWheelButton"
@@ -238,8 +222,8 @@ func _refresh_state() -> void:
 		pointer.visible = true
 	else:
 		spin_btn.disabled = true
-		spin_btn.text = "COME BACK TOMORROW"
-		spin_btn.add_theme_font_size_override("font_size", 34)
+		spin_btn.text = "SPIN"
+		spin_btn.add_theme_font_size_override("font_size", 79)
 		var saved: Dictionary = GameState.today_wheel_result()
 		if saved.is_empty():
 			# Earlier releases never saved the segment. Do not display a random
@@ -307,8 +291,8 @@ func _landed() -> void:
 		result_lbl.text = _prize_text(prize)
 	Sfx.play("win")
 	GameState.vibrate(30)
-	spin_btn.text = "COME BACK TOMORROW"
-	spin_btn.add_theme_font_size_override("font_size", 34)
+	spin_btn.text = "SPIN"
+	spin_btn.add_theme_font_size_override("font_size", 79)
 	spin_btn.disabled = true
 	note_lbl.text = "Prize added to your balance. New spin tomorrow!"
 

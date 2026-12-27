@@ -522,9 +522,14 @@ func buy_upgrade(kind: String) -> bool:
 	var cost := upgrade_cost(kind)
 	if cash < cost or int(upgrades[kind]) >= 5:
 		return false
+	var old_cash := cash
+	var old_level := int(upgrades[kind])
 	cash -= cost
-	upgrades[kind] += 1
-	save_game()
+	upgrades[kind] = old_level + 1
+	if not save_game():
+		cash = old_cash
+		upgrades[kind] = old_level
+		return false
 	return true
 
 # Legacy IDs continue to own the same bonuses/unlocks; map only their *visible*
@@ -583,10 +588,19 @@ func unlock_character(id: String) -> bool:
 	var cost := int(CHARACTERS[id].cost)
 	if gems < cost:
 		return false
+	var old_gems := gems
+	var old_selected := selected_assassin
+	var had_entry := unlocked_assassins.has(id)
+	var old_entry: Variant = unlocked_assassins.get(id)
 	gems -= cost
 	unlocked_assassins[id] = true
 	selected_assassin = id
-	save_game()
+	if not save_game():
+		gems = old_gems
+		selected_assassin = old_selected
+		if had_entry: unlocked_assassins[id] = old_entry
+		else: unlocked_assassins.erase(id)
+		return false
 	return true
 
 func select_character(id: String) -> bool:
@@ -621,10 +635,19 @@ func buy_knife(id: String) -> bool:
 	var cost := int(k.cost)
 	if gems < cost:
 		return false
+	var old_gems := gems
+	var old_selected := selected_knife
+	var had_entry := unlocked_knives.has(id)
+	var old_entry: Variant = unlocked_knives.get(id)
 	gems -= cost
 	unlocked_knives[id] = true
 	selected_knife = id
-	save_game()
+	if not save_game():
+		gems = old_gems
+		selected_knife = old_selected
+		if had_entry: unlocked_knives[id] = old_entry
+		else: unlocked_knives.erase(id)
+		return false
 	return true
 
 func select_knife(id: String) -> bool:

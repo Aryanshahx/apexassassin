@@ -239,7 +239,11 @@ func _run() -> void:
 	check(home.find_child("BuyGrenade",true,false) != null and home.find_child("BuySmoke",true,false) != null, "both replacement controls are present")
 	var stock_before: int = gs.peak_skill_count("grenade")
 	home.find_child("BuyGrenade",true,false).pressed.emit(); await process_frame
-	check(gs.peak_skill_count("grenade") == stock_before + 1 and gs.cash == 900, "Knives button purchases one grenade once")
+	var skill_confirmation = home.find_child("SkillPurchaseConfirmation", true, false)
+	check(skill_confirmation != null and gs.peak_skill_count("grenade") == stock_before and gs.cash == 1000, "Knives button asks before spending on a grenade")
+	if skill_confirmation != null: skill_confirmation.emit_signal("confirmed")
+	await process_frame
+	check(gs.peak_skill_count("grenade") == stock_before + 1 and gs.cash == 900, "confirming the grenade purchases exactly one")
 	home._open_settings(); await process_frame
 	check(home.find_child("BuildIdentity",true,false) == null, "Settings has no build text")
 	var settings_buttons := []

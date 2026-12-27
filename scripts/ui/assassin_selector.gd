@@ -8,6 +8,7 @@ signal changed
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const BG := preload("res://assets/ui/selector/warehouse.jpg")
 const GEM := preload("res://assets/ui/gem.png")
+const PurchaseConfirmation := preload("res://scripts/ui/purchase_confirmation.gd")
 const WIDTH := 720.0
 const MIN_HEIGHT := 1180.0
 
@@ -394,10 +395,40 @@ func _confirm() -> void:
 		if GameState.select_character(preview_loadout):
 			Sfx.play("upgrade")
 			changed.emit()
-	elif GameState.unlock_character(preview_id):
-		Sfx.play("upgrade")
-		changed.emit()
-	else:
-		hint.text = "Need %d diamonds to unlock" % int(GameState.CHARACTERS[preview_id].cost)
+		_refresh_preview()
 		return
-	_refresh_preview()
+	var id := preview_id
+	if not GameState.CHARACTERS.has(id) or id == GameState.VAULT_CHARACTER:
+		hint.text = "Find in a three-key locker"
+		return
+	var price := int(GameState.CHARACTERS[id].cost)
+	if GameState.gems < price:
+		hint.text = "Need %d diamonds to unlock" % price
+		return
+	var dialog := PurchaseConfirmation.create(self, "LegacyCharacterPurchaseConfirmation", GameState.display_character_name(id), id, "legacy_character", price, "diamonds", "CHARACTER • PERMANENT")
+	if dialog == null: return
+	var handled := [false]
+	dialog.confirmed.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.hide()
+		dialog.queue_free()
+		if GameState.gems < price:
+			hint.text = "Need %d diamonds to unlock" % price
+		elif int(GameState.CHARACTERS[id].cost) != price or GameState.is_unlocked(id):
+			hint.text = "Character or price changed; please review again"
+		elif GameState.unlock_character(id):
+			Sfx.play("upgrade")
+			changed.emit()
+			_refresh_preview()
+		else:
+			hint.text = "Could not save purchase; diamonds unchanged")
+	dialog.canceled.connect(func():
+		if handled[0]: return
+		handled[0] = true
+		dialog.queue_free())
+	dialog.popup_centered(Vector2i(620, 680))
+	_fit_purchase_confirmation.call_deferred(dialog)
+
+func _fit_purchase_confirmation(dialog: ConfirmationDialog) -> void:
+	PurchaseConfirmation.fit(dialog)
