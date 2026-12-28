@@ -1,7 +1,7 @@
 extends RefCounted
 ## One transform-only pose controller for the whole selectable roster.
 ## Art assembly supplies neutral upper-body parts, a head and two foot groups;
-## the controller never slices, mirrors, stretches or independently moves arms.
+## compact rigs also consume the signed thrust to pose their knife arm.
 
 class SlashArc extends Node2D:
 	var length := 520.0
@@ -28,6 +28,7 @@ var forward := 1.0
 var base_visual_rotation := 0.0
 var base_visual_position := Vector2.ZERO
 var breath_time := 0.0
+var thrust := 0.0
 var stride_phase := 0.0
 var gait_blend := 0.0
 var speed := 0.0
@@ -76,6 +77,7 @@ func set_attack_speed(value: float) -> void:
 	attack_speed = clampf(value, 0.25, 4.0)
 
 func reset() -> void:
+	thrust = 0.0
 	speed = 0.0
 	gait_blend = 0.0
 	if is_instance_valid(visual):
@@ -112,6 +114,7 @@ func advance(delta: float, state: String, state_time: float) -> void:
 		head_motion += length * 0.009 * absf(stride)
 	var local_time := state_time * attack_speed
 	var slash_on := false
+	thrust = 0.0
 	if state == "attack":
 		var lunge := 0.0
 		var twist := 0.0
@@ -131,6 +134,7 @@ func advance(delta: float, state: String, state_time: float) -> void:
 			var t := clampf((local_time - 0.18) / 0.12, 0.0, 1.0)
 			lunge = 0.12 * (1.0 - t)
 			twist = 25.0 * (1.0 - t)
+		thrust = twist / 25.0
 		offset.x += forward * length * lunge
 		torso_rotation += deg_to_rad(twist) * forward * (-1.0 if compact_runner else 1.0)
 	elif state == "hurt":
@@ -170,3 +174,8 @@ func _apply_pose(stride: float, torso_rotation: float, breathing: float, offset:
 		part.scale = upper_scales[i] * breathing
 		if part == head:
 			part.position += Vector2(forward * head_motion, 0.0).rotated(torso_rotation)
+			if compact_runner:
+				# Two footfalls per cycle. Counter the shoulders to steady the gaze.
+				var bob := -0.017 * cos(2.0 * stride_phase) * gait_blend
+				part.position += (length * Vector2(bob, 0.022 * stride)).rotated(torso_rotation)
+				part.rotation += deg_to_rad(3.0) * stride

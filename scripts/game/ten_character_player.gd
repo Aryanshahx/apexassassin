@@ -1,7 +1,7 @@
 extends Node2D
 ## One assembly wrapper for the existing roster and the supplied new parts.
-## Every appearance is posed by the same transform-only controller. Legacy
-## pieces retain their neutral geometry; arms are not animated independently.
+## Every appearance is posed by the same controller. Legacy
+## pieces retain their neutral geometry. Compact rigs bend the painted arm.
 
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const ProceduralPose16 := preload("res://scripts/game/procedural_pose16.gd")
@@ -65,6 +65,7 @@ var target_a := Vector2.ZERO
 var target_b := Vector2.ZERO
 var ankle_flex_a := 0.0
 var ankle_flex_b := 0.0
+var knife_arm16: KnifeArm
 var pose16
 var part_body16: Node2D
 var part_head16: Node2D
@@ -80,14 +81,14 @@ const PARTS16 := {
 		"body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164),
 		"foot_pivot": Vector2(192, 83), "foot_scale": 0.78,
 		"left_foot": Vector2(0, -96), "right_foot": Vector2(0, 96),
-		"weapon_anchor": Vector2(310, 25), "body_length": 520.0,
+		"elbow": Vector2(360, 615), "weapon_anchor": Vector2(310, 25), "body_length": 520.0,
 	},
 	"piper": {
 		"folder": "piper", "character_scale": 26.0 / 669.0,
 		"body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164),
 		"foot_pivot": Vector2(192, 83), "foot_scale": 0.82,
 		"left_foot": Vector2(0, -92), "right_foot": Vector2(0, 92),
-		"weapon_anchor": Vector2(312, 21), "body_length": 520.0,
+		"elbow": Vector2(353, 610), "weapon_anchor": Vector2(312, 21), "body_length": 520.0,
 	},
 }
 
@@ -173,6 +174,9 @@ func _setup_parts16(config: Dictionary) -> void:
 	weapon_art.rotation = PI
 	wrist.add_child(weapon_art)
 	part_body16 = _part16("Body", load(folder + "Body.png"), config.body_pivot)
+	knife_arm16 = KnifeArm.new()
+	part_body16.add_child(knife_arm16)
+	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow)
 	part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)
 	head_pivot = part_head16
 
@@ -528,12 +532,14 @@ func revive() -> void:
 	state = "idle"
 	elapsed = 0.0
 	if pose16 != null: pose16.reset()
+	if knife_arm16: knife_arm16.apply(0.0)
 	_update_leg_visibility()
 
 func _process(delta: float) -> void:
 	if visual == null or pose16 == null or delta < 0.0: return
 	elapsed += delta
 	pose16.advance(delta, state, elapsed)
+	if knife_arm16: knife_arm16.apply(pose16.thrust)
 	walk_time = pose16.stride_phase / TAU
 	if state == "attack" and elapsed * attack_speed16 >= 0.30:
 		state = "run" if moving else "idle"
@@ -541,3 +547,62 @@ func _process(delta: float) -> void:
 	elif state == "hurt" and elapsed >= 0.15:
 		state = "run" if moving else "idle"
 		elapsed = 0.0
+
+# Body.png includes both arms. During a stab, draw the same texture on a
+# small mesh. The cut at y=330 falls in the clear gap between the fists.
+class KnifeArm extends Polygon2D:
+	var body: Sprite2D
+	var hand: Node2D
+	var elbow: Vector2
+	var grip: Vector2
+	var neutral_angle: float
+	var rest := PackedVector2Array()
+	var weights := PackedFloat32Array()
+
+	func setup(sprite: Sprite2D, anchor: Node2D, pivot: Vector2) -> void:
+		body = sprite
+		hand = anchor
+		elbow = pivot
+		grip = hand.position - body.offset
+		neutral_angle = hand.rotation
+		position = body.offset
+		texture = body.texture
+		texture_filter = body.texture_filter
+		visible = false
+		var size := texture.get_size()
+		rest = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, 330), Vector2(0, 330)])
+		weights.resize(4)
+		var faces := [PackedInt32Array([0, 1, 2, 3])]
+		# Blend across the upper arm only. All vertices under the fist
+		# rotate rigidly about the elbow, including the grip itself.
+		for x in [0.0, 260.0, 308.0, 355.0, grip.x, size.x]:
+			var i := rest.size()
+			for y in [330.0, grip.y, size.y]:
+				rest.append(Vector2(x, y))
+				weights.append(clampf((x - 260.0) / 95.0, 0.0, 1.0))
+			if i > 4:
+				for j in [i, i + 1]:
+					faces.append(PackedInt32Array([j - 3, j, j + 1, j - 2]))
+		polygon = rest
+		uv = rest
+		polygons = faces
+
+	# Called after the base pose has restored the hand for this frame.
+	func apply(amount: float) -> void:
+		if is_zero_approx(amount):
+			if visible:
+				visible = false
+				body.self_modulate.a = 1.0
+			return
+		visible = true
+		body.self_modulate.a = 0.0
+		var angle := deg_to_rad(30.0) * amount
+		var points := rest.duplicate()
+		for i in range(4, rest.size()):
+			var target := elbow + (rest[i] - elbow).rotated(angle)
+			points[i] = rest[i].lerp(target, weights[i])
+		polygon = points
+		var fist := elbow + (grip - elbow).rotated(angle)
+		hand.position = body.transform * (body.offset + fist)
+		# Straighten the blade at contact while the shoulders turn 25 degrees.
+		hand.rotation = body.rotation + neutral_angle + deg_to_rad(16.0) * amount

@@ -60,6 +60,9 @@ func run() -> void:
 		actor._process(0.45 * 0.25)
 		var left_offset: Vector2 = actor.leg_a.position - left_before
 		var right_offset: Vector2 = actor.leg_b.position - right_before
+		if Rig.PARTS16.has(id):
+			var neck := torso.to_local(actor.part_head16.global_position)
+			check(neck.y > 10.0 and approximately(actor.part_head16.rotation - torso.rotation, deg_to_rad(3.0)), id + " head shifts with the step and counters shoulder rotation")
 		var walk_reach := 0.245 if Rig.PARTS16.has(id) else 0.075
 		check(approximately(absf(left_offset.x), actor.pose16.length * walk_reach, 0.05) and left_offset.is_equal_approx(-right_offset), id + " walk feet alternate at the correct stride length")
 		check(actor.leg_art_a.scale.is_equal_approx(left_scale) and actor.leg_art_b.scale.is_equal_approx(right_scale), id + " foot art is not stretched during walking")
@@ -80,19 +83,34 @@ func run() -> void:
 		actor.revive()
 		var elbow_neutral := actor.knife_elbow.rotation if is_instance_valid(actor.knife_elbow) else 0.0
 		var wrist_neutral := actor.wrist.rotation
+		if Rig.PARTS16.has(id):
+			check(approximately(actor.part_head16.rotation, torso.rotation), id + " head settles on stop")
 		actor.play_anim("attack", true)
 		actor._process(0.05)
 		check(not actor.pose16.slash.visible, id + " preparation precedes the slash")
+		if Rig.PARTS16.has(id):
+			check(torso.to_local(actor.wrist.global_position).x < Rig.PARTS16[id].weapon_anchor.x - 10.0, id + " knife draws back")
 		actor._process(0.081)
 		check(actor.pose16.slash.visible and approximately(absf(torso.rotation - float(actor.pose16.upper_rotations[0 if not Rig.PARTS16.has(id) else 1])), deg_to_rad(25), 0.002), id + " impact has a curved slash and approximately 25 degree upper-body rotation")
+		if Rig.PARTS16.has(id):
+			var arm := actor.knife_arm16
+			var index := arm.uv.find(arm.grip)
+			check(arm.visible and index >= 0 and arm.to_global(arm.polygon[index]).distance_to(actor.wrist.global_position) < 0.001, id + " knife follows the moving fist")
+			check(torso.to_local(actor.wrist.global_position).x > Rig.PARTS16[id].weapon_anchor.x + 80.0 and approximately(actor.wrist.rotation, 0.0), id + " knife extends forward at impact")
 		if is_instance_valid(actor.knife_elbow):
 			check(approximately(actor.knife_elbow.rotation, elbow_neutral) and approximately(actor.wrist.rotation, wrist_neutral), id + " does not animate or deform arms independently")
 		actor._process(0.05)
 		check(not actor.pose16.slash.visible, id + " slash ends after the impact window")
 		actor._process(0.12)
 		check(actor.state == "idle", id + " attack recovers by 0.30 seconds")
+		if Rig.PARTS16.has(id):
+			check(not actor.knife_arm16.visible and torso.to_local(actor.wrist.global_position).distance_to(Rig.PARTS16[id].weapon_anchor) < 0.001, id + " knife returns to neutral")
+			actor.play_anim("attack", true)
+			actor._process(0.15)
 		actor.play_anim("hurt", true)
 		actor._process(0.075)
+		if Rig.PARTS16.has(id):
+			check(not actor.knife_arm16.visible and torso.self_modulate.a == 1.0, id + " taking damage cancels the stab")
 		check(actor.visual.modulate.g < 0.5 and actor.visual.modulate.r == 1.0, id + " damage flashes red")
 		actor._process(0.075)
 		check(actor.state == "idle" and actor.visual.modulate.is_equal_approx(Color.WHITE), id + " damage recovers at 0.15 seconds")
