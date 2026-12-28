@@ -60,12 +60,12 @@ func run_checks() -> void:
 	var cooldown: float = gs.attack_cooldown()
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost", "legacy chosen stats loaded")
 	check(gs.cash == 512 and gs.gems == 733 and gs.keys_collected == 1, "legacy wallet and key progress loaded")
-	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 20, "exactly ten characters and twenty melee weapons")
+	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 20, "twelve Standard characters and twenty melee weapons")
 	check(Choice.read_selection() == {"look":"standard","weapon":"energy_sword"}, "safe cosmetic defaults on first run")
 	check(not Choice.save_selection("unknown", "aurora"), "invalid look rejected")
 	check(not Choice.save_selection("standard", "unknown"), "invalid weapon rejected")
 	check(not FileAccess.file_exists(Choice.SAVE_PATH), "invalid selection did not create a file")
-	for look in Choice.LOOKS:
+	for look in Choice.ORIGINAL_LOOKS:
 		check(Choice.portrait(look) != null, "portrait loads: " + look)
 		var rig := Rig.new()
 		rig.setup(look, "player")
@@ -85,14 +85,11 @@ func run_checks() -> void:
 				check(rig.weapon_art.get_parent() == rig.wrist and unified_arm != null and unified_arm.get_index() > rig.knife_elbow.get_index(), "weapon remains behind the coherent gripping hand " + look + "/" + weapon)
 			else:
 				check(rig.weapon_art.get_parent() == rig.wrist and rig.weapon_art.get_index() < rig.wrist.get_node("HandArt").get_index(), "weapon behind gripping hand " + look + "/" + weapon)
-		rig.set_moving(true)
+		rig.set_moving(false) # isolate attack lean from the opposing gait twist
 		rig.play_anim("attack", true)
 		rig._process(0.075)
-		if look in ["health_10", "health_30"]:
-			check(is_zero_approx(rig.knife_elbow.rotation) and absf(rig.knife_shoulder.rotation) > 0.04, "coherent hand and shoulder swing together " + look)
-		else:
-			check(absf(rig.knife_elbow.rotation) > 0.15 and absf(rig.knife_shoulder.rotation) > 0.04, "elbow and shoulder swing " + look)
-		check(absf(rig.ankle_flex_a) > 7.0 and absf(rig.ankle_flex_b) > 5.0, "ankles flex in attack " + look)
+		check(is_zero_approx(rig.knife_elbow.rotation) and absf(rig.knife_shoulder.rotation) > 0.04, "whole upper body turns without bending the arm " + look)
+		check(rig.leg_a.visible and rig.leg_b.visible and rig.pose16 != null, "both feet remain visible under the shared controller " + look)
 		rig.queue_free()
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == before, "all 200 selections leave original save bytes unchanged")
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost" and is_equal_approx(gs.player_speed(), speed) and gs.player_damage() == damage and is_equal_approx(gs.max_health(), health) and is_equal_approx(gs.attack_cooldown(), cooldown), "legacy combat bonuses/stats unchanged by 200 choices")
@@ -104,7 +101,7 @@ func run_checks() -> void:
 	home._open_assassins()
 	await process_frame
 	var look_grid := home.find_child("TenCharacterGrid",true,false)
-	check(look_grid != null and look_grid.get_child_count() == 10, "home displays only the ten chosen character cards")
+	check(look_grid != null and look_grid.get_child_count() == 12, "home displays the original ten plus two free characters")
 	check(home.find_child("LookCard_shadow",true,false) != null and home.find_child("LookCard_standard",true,false) != null, "character cards include shadow and standard")
 	home._on_look_pressed("speed_30")
 	await process_frame
@@ -147,10 +144,12 @@ func run_checks() -> void:
 		level.attack_cd = 0.0
 		var kills: int = level.kills
 		level._auto_attack()
+		check(level.kills == kills, "melee does not kill before its impact")
+		level._advance_melee16(0.40)
 		player._process(0.075)
 		check(level.kills == kills + 1, "selected weapon performs existing melee kill")
 		check(level.bullets.is_empty(), "player melee does not throw or shoot")
-		check(absf(player.knife_elbow.rotation) > 0.15 and absf(player.ankle_flex_a) > 7.0, "kill animates elbow and ankle")
+		check(is_zero_approx(player.knife_elbow.rotation) and absf(player.knife_shoulder.rotation) > 0.04, "kill turns the upper body while the arm stays rigid")
 	check(gs.keys_collected == 1 and gs.key_levels_claimed.get("3", false), "synthetic key progress retained")
 	print("TEN CHARACTER SELECTION: ",checks," checks; ",failures," failures")
 	quit(1 if failures else 0)

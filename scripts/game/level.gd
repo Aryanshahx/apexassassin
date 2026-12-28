@@ -166,6 +166,13 @@ var poison_timer := 0.0
 var poison_damage := 0.0
 var shock_slow_left := 0.0
 var attack_cd := 0.0
+# A melee strike is wind-up/impact/recovery, not an instant hidden kill.
+# State is attempt-local; it is never written to the player's save.
+const PLAYER_TURN_RATE16 := 1080.0 * PI / 180.0
+const MELEE_IMPACT16 := 0.15
+var attack_target16 := -1
+var attack_started16 := false
+var attack_elapsed16 := 0.0
 var hunt_target := -1
 var repath := 0.0
 var player_rig: Node2D
@@ -981,6 +988,7 @@ func _on_ads_changed() -> void:
 		call_deferred("_show_locker")
 
 func _show_locker() -> void:
+	if GameState.locker_deferred16: return
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(locker_ui) or hud == null:
 		return
 	if is_instance_valid(overlay) and overlay.name in ["VictoryScreen", "DefeatScreen"] and not _outcome_locker_pending15: return
@@ -994,6 +1002,12 @@ func _show_locker() -> void:
 	locker_ui.z_index = 101
 	hud.add_child(locker_ui)
 	locker_ui.completed.connect(_locker_finished)
+	locker_ui.postponed.connect(_locker_postponed16)
+
+func _locker_postponed16() -> void:
+	locker_ui = null
+	_refresh_wallet()
+	if _outcome_locker_pending15: _return_home15()
 
 func _locker_finished() -> void:
 	locker_ui = null
@@ -1474,6 +1488,8 @@ func _physics_process(delta: float) -> void:
 	# when the player enters the beam at point-blank range.
 	_update_guards(delta)
 	if finished: return
+	_advance_melee16(delta)
+	if finished: return
 	_auto_attack()
 	if finished: return
 	_update_bullets(delta)
@@ -1497,44 +1513,49 @@ func _update_hunt() -> void:
 
 func _move_player(delta: float) -> void:
 	var speed: float = _player_speed()
-	var budget := speed * delta
 	var before := player_pos
-	while player_path.size() > 0 and budget > 0.0:
+	# During aim and the hit wind-up the feet are planted: turning the body and
+	# walking sideways cannot occur at the same time.
+	var time_left := maxf(0.0, delta) if attack_target16 < 0 else 0.0
+	while player_path.size() > 0 and time_left > 0.000001 and speed > 0.0:
 		var target: Vector2 = player_path[0]
 		var d := player_pos.distance_to(target)
 		if d <= 0.001:
 			player_path.remove_at(0)
-		else:
-			var step := minf(d, budget)
-			var next := player_pos + (target - player_pos) / d * step
-			# Never walk through solid cover even if a stale path is supplied.
-			if not _los(player_pos, next):
-				player_path.clear()
-				break
-			player_pos = next
-			budget -= step
-			if d <= step + 0.001:
-				player_path.remove_at(0)
+			continue
+		var desired := (target - player_pos).angle()
+		var difference := angle_difference(player_face, desired)
+		var turn_time := absf(difference) / PLAYER_TURN_RATE16
+		var used_turn := minf(turn_time, time_left)
+		if turn_time > 0.000001:
+			player_face = wrapf(player_face + signf(difference) * used_turn * PLAYER_TURN_RATE16, -PI, PI)
+		time_left -= used_turn
+		if used_turn + 0.000001 < turn_time: break
+		player_face = desired
+		var step := minf(d, speed * time_left)
+		if step <= 0.000001: break
+		var next := player_pos + (target - player_pos) / d * step
+		# Never walk through solid cover even if a stale path is supplied.
+		if not _los(player_pos, next):
+			player_path.clear()
+			break
+		player_pos = next
+		time_left -= step / speed
+		if d <= step + 0.001: player_path.remove_at(0)
 	var displacement := player_pos - before
 	var moved := displacement.length_squared() > 0.0001
 	player_velocity = displacement / delta if moved and delta > 0.00001 else Vector2.ZERO
 	if moved:
 		_grass_boundary_events(before, player_pos)
 		_update_bloody_steps(before, player_pos)
-		if is_instance_valid(map_grass):
-			map_grass.disturb(player_pos, displacement)
-		# Smooth facing across route corners instead of snapping to every grid turn.
-		player_face = lerp_angle(player_face, displacement.angle(), 1.0 - exp(-16.0 * delta))
+		if is_instance_valid(map_grass): map_grass.disturb(player_pos, displacement)
 	player_rig.position = player_pos
 	player_rig.rotation = player_face + PI / 2
 	if player_health_anchor:
 		player_health_anchor.position = player_pos + Vector2(-HEALTH_BAR_SIZE.x * 0.5, -76)
-	player_rig.set_moving(moved)
+	player_rig.set_motion(player_velocity.length(), speed)
 	_set_footsteps_active(moved)
-	if invuln > 0 and int(invuln * 12) % 2 == 0:
-		player_rig.modulate = Color(1, 0.5, 0.5)
-	else:
-		player_rig.modulate = Color.WHITE
+
 
 func _grass_boundary_events(from: Vector2, to: Vector2) -> void:
 	# Sample the path, so even a long frame crossing a complete patch produces
@@ -1790,39 +1811,74 @@ func _draw_route() -> void:
 	if arrow.size() == 3:
 		draw_colored_polygon(arrow, Color(1.0, 0.67, 0.08, 0.98))
 
+func _cancel_melee16() -> void:
+	attack_target16 = -1
+	attack_started16 = false
+	attack_elapsed16 = 0.0
+
 func _auto_attack() -> void:
-	if attack_cd > 0:
+	if attack_cd > 0.0 or attack_target16 >= 0 or finished:
 		return
 	var best := -1
 	var best_d := GameState.attack_range()
 	for i in range(guards.size()):
 		var g: Dictionary = guards[i]
-		if not g.alive:
-			continue
+		if not g.alive: continue
 		var d: float = player_pos.distance_to(g.pos)
 		if d < best_d and _los(player_pos, g.pos):
 			best_d = d
 			best = i
-	if best < 0:
+	if best < 0: return
+	attack_target16 = best
+	attack_started16 = false
+	attack_elapsed16 = 0.0
+	# Starting at zero time cannot turn faster than the per-frame rate.
+	_advance_melee16(0.0)
+
+func _advance_melee16(delta: float) -> void:
+	if attack_target16 < 0: return
+	if finished or attack_target16 >= guards.size() or not guards[attack_target16].alive:
+		_cancel_melee16()
 		return
-	var g: Dictionary = guards[best]
-	attack_cd = GameState.attack_cooldown()
-	# Every enemy falls to one melee attack; the existing backstab condition
-	# still controls the silent bonus and nearby witnesses still react.
+	var g: Dictionary = guards[attack_target16]
+	if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos, g.pos):
+		_cancel_melee16()
+		return
+	var time_left := maxf(0.0, delta)
+	if not attack_started16:
+		var aim: float = (g.pos - player_pos).angle()
+		var difference := angle_difference(player_face, aim)
+		var turn_time := absf(difference) / PLAYER_TURN_RATE16
+		var used := minf(turn_time, time_left)
+		if turn_time > 0.000001:
+			player_face = wrapf(player_face + signf(difference) * used * PLAYER_TURN_RATE16, -PI, PI)
+		player_rig.rotation = player_face + PI / 2
+		time_left -= used
+		if used + 0.000001 < turn_time: return
+		player_face = aim
+		player_rig.rotation = player_face + PI / 2
+		attack_started16 = true
+		attack_elapsed16 = 0.0
+		attack_cd = GameState.attack_cooldown()
+		player_rig.set_moving(false)
+		player_rig.play_anim("attack", true)
+	# The animation and this impact use the same configurable speed factor.
+	attack_elapsed16 += time_left * player_rig.attack_speed16
+	if attack_elapsed16 + 0.000001 < MELEE_IMPACT16: return
+	var index := attack_target16
+	_cancel_melee16()  # Clear before signals/win transitions can re-enter.
+	if index >= guards.size() or not g.alive: return
+	if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos, g.pos): return
+	# Keep the existing one-hit and silent-backstab rules and all loot saves.
 	var to_player: Vector2 = (player_pos - g.pos).normalized()
 	var facing := Vector2.from_angle(g.face)
 	var from_behind := facing.dot(to_player) < -0.25
 	var unaware: bool = g.state != GState.ALERT
-	player_face = (g.pos - player_pos).angle()
-	player_rig.rotation = player_face + PI / 2
-	player_rig.play_anim("attack", true)
-	# The real MP3 supplied by the player is installed on their Pi.
 	Sfx.play("stab")
 	GameState.vibrate(18)
-	if from_behind and unaware:
-		backstabs += 1
+	if from_behind and unaware: backstabs += 1
 	g.hp = 0
-	_kill_guard(best, from_behind and unaware)
+	_kill_guard(index, from_behind and unaware)
 
 func _kill_guard(index: int, silent := false) -> void:
 	var g: Dictionary = guards[index]
@@ -2877,6 +2933,7 @@ func _damage_player(amount: float, poison_tick := false) -> bool:
 	damage_taken += 1
 	invuln = 0.35
 	_update_player_health_bar()
+	_cancel_melee16()
 	player_rig.play_anim("hurt", true)
 	effects.append({"pos": player_pos, "t": 0.3, "max": 0.3, "kind": "poison_hurt" if poison_tick else "hurt"})
 	Sfx.play("hurt")
@@ -3404,6 +3461,7 @@ func _exit_tree() -> void:
 
 func _win() -> void:
 	if finished or total <= 0 or kills < total: return
+	_cancel_melee16()
 	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true
@@ -3450,7 +3508,10 @@ func _show_win15() -> void:
 func _victory_finished15() -> void:
 	if _outcome_locker_pending15: return
 	_outcome_locker_pending15 = true
-	if GameState.locker_ready():
+	# A board postponed earlier in this session must not trap a subsequent
+	# victory behind an intentionally suppressed locker overlay. It remains
+	# saved and is still reopenable from the Home key control.
+	if GameState.locker_ready() and not GameState.locker_deferred16:
 		if Ads.can_present_ad_key_locker(): call_deferred("_show_locker")
 	else:
 		_return_home15()
@@ -3477,6 +3538,7 @@ func _retry_completion_save() -> void:
 
 func _lose() -> void:
 	if finished: return
+	_cancel_melee16()
 	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true

@@ -33,7 +33,7 @@ func _run() -> void:
 	check(gs.cash == 500 and gs.gems == 3000 and gs.keys_collected == 1 and gs.mission1_claimed, "old progress and money load")
 	check(bool(gs.mission_claims.get("kills_100")) and bool(gs.mission_claims.get("levels_25")) and bool(gs.mission_claims.get("future")), "removed and unknown mission claim records are preserved")
 	check(gs.MISSION_MILESTONES.size() == 2 and gs.MISSION_MILESTONES[0].id == "levels_10" and gs.MISSION_MILESTONES[1].id == "stars_10", "only the two requested extra milestones remain")
-	check(Choice.LOOKS.size() == 10 and Choice.SUPERIOR_LOOKS.size() == 10, "original ten and ten Superior characters are separate")
+	check(Choice.LOOKS.size() == 12 and Choice.SUPERIOR_LOOKS.size() == 10, "twelve Standard and ten Superior characters are separate")
 	var expected := [
 		["crimson_blade",1.10,1.0], ["frost_tech",1.0,1.10], ["gold_knight",1.15,1.0], ["yellow_goggles",1.0,1.15],
 		["green_ghillie",1.20,1.0], ["blue_swat",1.0,1.20], ["purple_reaper",1.25,1.0], ["red_samurai",1.0,1.25],

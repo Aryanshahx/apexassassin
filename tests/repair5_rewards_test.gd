@@ -69,7 +69,7 @@ func _run() -> void:
 	var ui = Locker.new(); root.add_child(ui); await process_frame; await process_frame
 	check(ui.stage.get_node_or_null("SpecialRewardsReference") == null and ui.buttons.size() == 9, "screen is made of nine real controls, not a pasted reference board")
 	check(ui.feature_art.texture.resource_path == Choice.portrait_path(target) and ui.feature_name.text == str(Choice.LOOK_LABELS[target]).to_upper(), "featured name and supplied portrait match the fixed prize ID")
-	check(ui.feature_note.text.contains("one of nine") and ui.remaining.text.begins_with("3"), "screen accurately describes the hidden prize and three picks")
+	check(ui.feature_note.text == "Hidden in one locker" and ui.remaining.text.begins_with("3"), "screen accurately describes the hidden prize and three picks")
 	for button: Button in ui.buttons:
 		check(button.visible and not button.disabled and button.get_node_or_null("LockerArtwork") != null and bool(button.get_meta("apex_suppress_ui_tap",false)), "each distinct locker is a usable touch button with individual artwork")
 	# All catalogue names and portraits fit the designed hero panel, not just one.
@@ -98,7 +98,7 @@ func _run() -> void:
 	await tap(ui.buttons[slot])
 	var awarded: Dictionary = gs.locker_board.opened[1]
 	check(gs.is_superior_unlocked(target) and str(awarded.kind) == "character" and str(awarded.character_id) == target, "touch awards the precise Superior ID through the real entitlement")
-	check(ui.buttons[slot].get_node("RevealedPrize/Artwork").texture.resource_path == Choice.portrait_path(target) and ui.status.text.contains(str(Choice.LOOK_LABELS[target]).to_upper()), "revealed card shows exactly the awarded character")
+	check(ui.buttons[slot].get_node("RevealedPrize/Artwork").texture.resource_path == Choice.portrait_path(target) and ui.buttons[slot].get_node("RevealedPrize/Caption").text == str(Choice.LOOK_LABELS[target]).to_upper(), "revealed card shows exactly the awarded character")
 	check(Choice.read_selection() == {"look":"standard","weapon":"hammer"} and gs.selected_assassin == "v72_elite", "winning never silently changes either equipped selection")
 	ui.queue_free(); await process_frame; gs.load_game()
 	check(gs.is_superior_unlocked(target) and str(gs.locker_board.opened[1].character_id) == target and gs.gems == 311 + amount, "won Superior ID and diamond balance survive restart")
@@ -128,7 +128,7 @@ func _run() -> void:
 	gs.save_game()
 	check(gs.buy_superior("green_ghillie",240) and gs.gems == 60, "preselected target can be bought while a board waits")
 	ui = Locker.new(); root.add_child(ui); await process_frame
-	check(ui.feature_note.text.contains("Already owned"), "duplicate handling is disclosed before the choice")
+	check(ui.feature_note.text.contains("Diamonds replace a duplicate"), "duplicate handling is disclosed before the choice")
 	var replacement: Dictionary = gs.open_locker(4)
 	check(str(replacement.kind) == "diamonds" and int(replacement.amount) == 80 and str(replacement.replacement_for) == "green_ghillie" and gs.gems == 140, "old queued board retains its original diamond replacement value")
 	gs.load_game(); ui._refresh()

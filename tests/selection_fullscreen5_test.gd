@@ -120,11 +120,13 @@ func _run() -> void:
 				inspect_name(name_label, 26, category + "/" + id)
 				var badge := card.find_child("SelectedLookBadge", true, false) as Control
 				if badge == null: badge = card.find_child("StandardLock" if category == "standard" else "SuperiorLock", true, false) as Control
-				check(badge != null and not badge.get_global_rect().intersects(name_label.get_global_rect()), category + "/" + id + " name stays clear of badge")
+				check((badge == null and Choice.FREE_ADDED_LOOKS.has(id)) or (badge != null and not badge.get_global_rect().intersects(name_label.get_global_rect())), category + "/" + id + " shows no unnecessary lock and name stays clear of any badge")
 				var button := card.get_node("EquipLook") as Button
-				if id != "standard":
+				if id != "standard" and not Choice.FREE_ADDED_LOOKS.has(id):
 					var cost := int(Choice.STANDARD_COSTS[id] if category == "standard" else Choice.SUPERIOR_COSTS[id])
 					inspect_price(button, cost, "cash" if category == "standard" else "diamonds", category + "/" + id)
+				elif Choice.FREE_ADDED_LOOKS.has(id):
+					check(button.text == "Equip" and button.get_node_or_null("CompactPrice") == null, category + "/" + id + " is immediately equippable without a price")
 		home._open_knives(); await process_frame; await process_frame; await process_frame
 		inspect_frame(home, screen, false)
 		await inspect_mock_safe_area(home, screen, "weapon")

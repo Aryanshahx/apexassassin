@@ -120,6 +120,8 @@ var last_wheel_result := {}
 var keys_collected := 0
 var key_levels_claimed := {}
 var locker_board := {}
+# Presentation-only postponement; never serialized or used to alter a board.
+var locker_deferred16 := false
 # Additive fields keep all earlier schema-4 progress and locker boards intact.
 # The stock belongs to the player, not an individual level.
 const PEAK_SKILL_PRICES := {"grenade": 100, "smoke": 75}
@@ -494,6 +496,9 @@ func buy_weapon(id: String, currency: String, amount: int) -> bool:
 	return true
 
 func is_standard_unlocked(id: String) -> bool:
+	# Free additions are available even to an old save with an explicit owned
+	# dictionary. This read does not alter or rewrite that dictionary.
+	if id in ["tidal_ronin", "piper"]: return true
 	return bool(standard_unlocks.get(id, false))
 
 func buy_standard(id: String, cost: int) -> bool:

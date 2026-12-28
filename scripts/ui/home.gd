@@ -169,6 +169,7 @@ func _on_ad_key_locker_ready() -> void:
 	call_deferred("_show_pending_locker")
 
 func _show_pending_locker() -> void:
+	if GameState.locker_deferred16: return
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
 	if is_instance_valid(outcome_recovery15) or not GameState.pending_victory15.is_empty(): return
@@ -179,6 +180,18 @@ func _show_pending_locker() -> void:
 	active_locker = LockerRewards.new()
 	add_child(active_locker)
 	active_locker.completed.connect(_locker_completed)
+	active_locker.postponed.connect(_locker_postponed16)
+
+func _locker_postponed16() -> void:
+	active_locker = null
+	_refresh_values()
+
+func _reopen_locker_from_keys16() -> void:
+	if GameState.locker_ready():
+		GameState.locker_deferred16 = false
+		_show_pending_locker()
+	else:
+		_open_resource_info("Keys")
 
 func _locker_completed() -> void:
 	active_locker = null
@@ -392,6 +405,15 @@ func _build_resources() -> void:
 	var keys := _resource_pill("Keys", Vector2(372, 20), preload("res://assets/ui/v72/key.png"))
 	keys_label = keys.get_meta("value_label")
 	keys_label.name = "KeysValue"
+	# Tap the key/count portion (the separate + still opens Shop) to resume a
+	# postponed board. This never creates, clears or rerolls a saved board.
+	var resume := Button.new()
+	resume.name = "OpenPendingLockerButton"
+	resume.tooltip_text = "Keys and saved locker rewards"
+	resume.position = Vector2(0, 0); resume.size = Vector2(124, 98)
+	for state in ["normal", "hover", "pressed", "focus"]: resume.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	resume.pressed.connect(_reopen_locker_from_keys16)
+	keys.add_child(resume)
 	_refresh_values()
 	var setting := Button.new()
 	setting.name = "SettingsButton"
@@ -1364,8 +1386,9 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
-	icon.display_zoom = 1.38
-	icon.display_offset = Vector2(0, 6)
+	icon.display_zoom = 1.08 if FiveLooks.FREE_ADDED_LOOKS.has(id) else 1.18
+	icon.display_offset = Vector2.ZERO
+	icon.preview_idle = true
 	icon.configure(id, FiveLooks.read_selection().weapon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1518,8 +1541,18 @@ func _equip_look(id: String) -> void:
 		_refresh_card()
 		_open_assassins(character_category)
 		_restore_collection_position(collection_scroll, position_before)
+		_bounce_look_preview16(id)
 	else:
 		_purchase_notice("CharacterEquipSaveError", "Could not equip character", "Your owned characters are unchanged. Please try equipping it again.")
+
+func _bounce_look_preview16(id: String) -> void:
+	# Container layout finishes on the next frame; bounce only the chosen card.
+	await get_tree().process_frame
+	if not is_instance_valid(overlay): return
+	var card := overlay.find_child("LookCard_" + id, true, false)
+	if card == null: return
+	var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
+	if is_instance_valid(preview): preview.play_selection_bounce()
 
 func _on_assassin_changed() -> void:
 	_refresh_values()
@@ -1558,7 +1591,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var kind := String(item[0])
 		var panel := Panel.new()
 		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
-		panel.custom_minimum_size = Vector2(0, 270)
+		panel.custom_minimum_size = Vector2(0, 252)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.add_theme_stylebox_override("panel", _reference_style("peak_card_grenade.png" if kind == "grenade" else "peak_card_smoke.png"))
 		row.add_child(panel)
@@ -1591,7 +1624,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		upgrade.text = "UPGRADE"
 		upgrade.anchor_right = 1.0
 		upgrade.offset_left = 10; upgrade.offset_right = -126; upgrade.offset_top = 148; upgrade.offset_bottom = 244
-		_selection_action(upgrade, false)
+		_thin_skill_action16(upgrade)
 		upgrade.add_theme_font_size_override("font_size", 21)
 		upgrade.tooltip_text = "Open %s carry and area upgrades" % kind
 		upgrade.pressed.connect(_open_peak_upgrade.bind(kind))
@@ -1602,20 +1635,29 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		refill.text = "+ %d" % amount
 		refill.anchor_left = 1.0; refill.anchor_right = 1.0
 		refill.offset_left = -118; refill.offset_right = -10; refill.offset_top = 148; refill.offset_bottom = 244
-		_selection_action(refill, false)
+		_thin_skill_action16(refill)
 		refill.add_theme_font_size_override("font_size", 18)
 		_selection_price_icon(refill, "cash", "Refill +1 %s for %d cash" % [kind, amount])
 		refill.disabled = GameState.cash < amount or count >= GameState.PEAK_SKILL_STOCK_LIMIT
 		if refill.disabled: refill.modulate = Color(0.7, 0.7, 0.7)
 		refill.pressed.connect(_buy_peak_skill.bind(kind))
 		panel.add_child(refill)
-		var refill_hint := _reference_label(15, 2, Color("d9f3ff"))
-		refill_hint.name = "RefillHint"
-		refill_hint.text = "REFILL +1"
-		refill_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		refill_hint.anchor_left = 1.0; refill_hint.anchor_right = 1.0
-		refill_hint.offset_left = -118; refill_hint.offset_right = -10; refill_hint.offset_top = 244; refill_hint.offset_bottom = 268
-		panel.add_child(refill_hint)
+
+func _thin_skill_action16(button: Button) -> void:
+	# Draw the same 53-unit-high face as weapon buttons while preserving the
+	# old 96-unit touch box (important on small phones). The face is decorative;
+	# the real Button remains the only action and receives all touches.
+	_selection_action(button, false)
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var face := Panel.new()
+	face.name = "ThinButtonFace"
+	face.show_behind_parent = true
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.anchor_right = 1.0
+	face.offset_top = 21.5; face.offset_bottom = 74.5
+	face.add_theme_stylebox_override("panel", _reference_style("button_gold.png"))
+	button.add_child(face)
 
 func _layout_peak_upgrade(safe: Rect2) -> void:
 	if not is_instance_valid(peak_upgrade_stage): return

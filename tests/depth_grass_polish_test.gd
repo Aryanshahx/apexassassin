@@ -116,16 +116,18 @@ func _run() -> void:
 
 	for id in Choice.ALL_LOOKS:
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id,"player"); actor.set_process(false)
-		var superior: bool = Choice.SUPERIOR_LOOKS.has(id)
-		check(actor.leg_a.visible == superior and actor.leg_b.visible == superior and actor.ankle_a.visible == superior and actor.ankle_b.visible == superior, id + " starts with the appropriate idle legs")
+		var foot_a: Vector2 = actor.leg_a.position; var foot_b: Vector2 = actor.leg_b.position
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, id + " starts with both feet visible")
 		actor.set_moving(true); actor._process(0.11)
-		var expected_legs: bool = true
-		check(actor.leg_a.visible == expected_legs and actor.leg_b.visible == expected_legs and actor.ankle_a.visible == expected_legs and actor.ankle_b.visible == expected_legs, id + " uses appropriate moving leg visibility")
-		check(not is_zero_approx(actor.knife_shoulder.rotation) and not is_zero_approx(actor.free_shoulder.rotation), id + " still animates both shoulders")
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible and actor.leg_a.position.distance_to(foot_a) > 0.1, id + " animates both visible feet")
+		if Rig.PARTS16.has(id):
+			check(actor.part_body16 != null and is_equal_approx(actor.part_body16.rotation,actor.wrist.rotation), id + " turns its complete body and weapon together")
+		else:
+			check(is_equal_approx(actor.knife_shoulder.rotation-actor.pose16.upper_rotations[1], actor.free_shoulder.rotation-actor.pose16.upper_rotations[2]) and is_zero_approx(actor.knife_elbow.rotation), id + " turns both rigid arms with the body")
 		actor.set_knife("leviathan")
 		check(actor.weapon_art.get_parent() == actor.wrist and actor.weapon_art.texture != null, id + " still holds an independent weapon")
-		actor.set_moving(false)
-		check(actor.leg_a.visible == superior and actor.leg_b.visible == superior and actor.ankle_a.visible == superior and actor.ankle_b.visible == superior, id + " restores the appropriate idle legs when stopped")
+		actor.set_moving(false); actor._process(0.2)
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.leg_a.position.is_equal_approx(foot_a) and actor.leg_b.position.is_equal_approx(foot_b), id + " returns both feet to their idle positions")
 		actor.free()
 	for id in Choice.SUPERIOR_LOOKS:
 		var path := "res://assets/characters/superior-roster-v2/%s.webp" % id

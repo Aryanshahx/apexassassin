@@ -135,6 +135,8 @@ func _run() -> void:
 	var gems_before: int = gs.gems
 	stop_audio(sfx)
 	lv._auto_attack()
+	check(witness.alive, "stab does not kill before the impact")
+	lv._advance_melee16(0.4)
 	check(stab is AudioStream and is_playing(sfx, stab), "a real stab triggers the selected stab MP3")
 	check(not witness.alive and not witness.rig.visible and lv.blood_splats.size() == 1, "kill removes the body and creates one blood splatter")
 	check(lv.effects.size() == 2 and lv.loot_particles.size() == 4, "kill shows the restored money and diamond collection effects")

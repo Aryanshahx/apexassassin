@@ -152,7 +152,8 @@ func _run() -> void:
 			rig.set_knife(weapon)
 			var a: Array = Meta.WEAPON_GRIP[weapon]
 			var anchor := Vector2(float(a[0]), float(a[1]))
-			check(rig.weapon_art.get_parent() == rig.wrist and rig.weapon_art.texture.resource_path.ends_with("/" + weapon + "-grip.png") and (rig.weapon_art.position + anchor).is_equal_approx(rig.weapon_fist - rig.wrist_anchor), look + "/" + weapon + " follows its real fist")
+			var fist := Vector2.ZERO if Rig.PARTS16.has(look) else rig.weapon_fist - rig.wrist_anchor
+			check(rig.weapon_art.get_parent() == rig.wrist and rig.weapon_art.texture.resource_path.ends_with("/" + weapon + "-grip.png") and rig.weapon_art.to_global(anchor).distance_to(rig.wrist.to_global(fist)) < 0.04, look + "/" + weapon + " follows its real fist")
 		if Choice.SUPERIOR_LOOKS.has(look):
 			check(rig.superior_knife_arm != rig.superior_free_arm and rig.superior_knife_arm != null and rig.superior_free_arm != null, look + " retains independently animated arms")
 		rig.free()

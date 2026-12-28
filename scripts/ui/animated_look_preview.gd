@@ -11,6 +11,9 @@ var weapon := "energy_sword"
 # the home-stage scale or any gameplay rig.
 var display_zoom := 1.0
 var display_offset := Vector2.ZERO
+# Character-collection cards show the real equipped rig at rest.
+var preview_idle := false
+var _bounce: Tween
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -27,7 +30,7 @@ func configure(look_id: String, weapon_id: String) -> void:
 func _update_actor() -> void:
 	if rig != null and is_instance_valid(rig) and rig.current_look == appearance:
 		rig.set_knife(weapon)
-		rig.set_moving(true)
+		rig.set_moving(not preview_idle)
 		_layout_actor()
 		return
 	if rig != null and is_instance_valid(rig):
@@ -38,7 +41,7 @@ func _update_actor() -> void:
 	add_child(rig)
 	rig.setup(appearance, "player")
 	rig.set_knife(weapon)
-	rig.set_moving(true)
+	rig.set_moving(not preview_idle)
 	_layout_actor()
 
 func _layout_actor() -> void:
@@ -52,5 +55,17 @@ func _layout_actor() -> void:
 	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
 	var fit := 0.90 if superior else 1.0
 	var lift := dim * 0.025 if superior else 0.0
-	rig.position = size * 0.5 + Vector2(0, dim * 0.17 - lift) + display_offset
+	if preview_idle:
+		rig.position = size * 0.5 + Vector2(0, dim * 0.15) + display_offset
+	else:
+		rig.position = size * 0.5 + Vector2(0, dim * 0.17 - lift) + display_offset
 	rig.scale = Vector2.ONE * (dim / 60.0) * display_zoom * fit
+
+func play_selection_bounce() -> void:
+	if not is_instance_valid(rig): return
+	if _bounce != null and _bounce.is_running(): _bounce.kill()
+	var neutral: Vector2 = rig.scale
+	rig.scale = neutral * 0.96
+	_bounce = create_tween().set_ignore_time_scale(true)
+	_bounce.tween_property(rig, "scale", neutral * 1.04, 0.09).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_bounce.tween_property(rig, "scale", neutral, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

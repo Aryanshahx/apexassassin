@@ -184,8 +184,9 @@ func _run() -> void:
 	var stalled := false
 	for frame in range(300):
 		var old: Vector2 = lv.player_pos
+		var old_face: float = lv.player_face
 		lv._move_player(1.0 / 60.0)
-		if not lv.player_path.is_empty() and lv.player_pos.distance_to(old) < 0.0001:
+		if not lv.player_path.is_empty() and lv.player_pos.distance_to(old) < 0.0001 and absf(angle_difference(old_face, lv.player_face)) < 0.000001:
 			stalled = true
 		if lv.player_path.is_empty():
 			break
@@ -219,6 +220,7 @@ func _run() -> void:
 				hunt_wall_violation = true
 			lv.attack_cd = maxf(0.0, lv.attack_cd - 1.0 / 60.0)
 			lv._auto_attack()
+			lv._advance_melee16(1.0 / 60.0)
 		else:
 			break
 	check(not hunt_wall_violation and not source.alive and lv.kills == 1, "moving-enemy hunt replans and completes the normal melee attack")

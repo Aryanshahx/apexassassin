@@ -19,8 +19,10 @@ func follow(lv: Node2D, destination: Vector2) -> bool:
 		if not lv._los(before, waypoint):
 			return false
 		before = waypoint
+	var stationary_frames := 0
 	for frame in range(500):
 		before = lv.player_pos
+		var before_angle: float = lv.player_face
 		var old_route: PackedVector2Array = lv.player_path.duplicate()
 		lv._move_player(1.0/30.0)
 		# A single frame may cross a waypoint and turn. Validate both real
@@ -35,8 +37,15 @@ func follow(lv: Node2D, destination: Vector2) -> bool:
 			return false
 		if lv.player_path.is_empty():
 			return lv.player_pos.distance_to(end) < 0.05
+		var turn := absf(angle_difference(before_angle, lv.player_face))
+		if turn > lv.PLAYER_TURN_RATE16 / 30.0 + 0.001: return false
 		if lv.player_pos.distance_squared_to(before) < 0.00001:
-			return false
+			# Turning in place is deliberate: reject a non-turning stall or a
+			# stall longer than a full 180 degree turn, rather than side-walking.
+			stationary_frames += 1
+			if (turn < 0.000001 and removed == 0) or stationary_frames > 7: return false
+		else:
+			stationary_frames = 0
 	return false
 func _run() -> void:
 	var gs = root.get_node("GameState")
@@ -72,7 +81,7 @@ func _run() -> void:
 				all_ok = false
 				print("ROUTE FAILURE level=",n," start=",start," goal=",goal," stopped=",lv.player_pos)
 			routes += 1
-		check(all_ok, "level %d follows highlighted off-centre paths without stopping or crossing cover" % n)
+		check(all_ok, "level %d follows highlighted off-centre paths with bounded turns and without stalls or crossing cover" % n)
 	# A wall cuts across one grid cell: its centre is solid even though the
 	# start and destination are open. The player must route around the corner.
 	lv.data = {"width": 8, "height": 8}

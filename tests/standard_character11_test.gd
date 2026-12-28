@@ -61,20 +61,22 @@ func _run() -> void:
 	check(actor.visual.get_node("ReferenceBody").texture.resource_path.ends_with("/red-scarf-preview/test-v2-cropped-torso.png"), "original torso in rig")
 	check(actor.knife_shoulder.get_node("Art").texture.resource_path.ends_with("/test-v3-knife-upper.png") and actor.free_shoulder.get_node("Art").texture.resource_path.ends_with("/test-v2-cropped-free-arm.png"), "original arms are separate")
 	check(actor.leg_art_a.texture.resource_path.ends_with("/test-v2-leg.png") and actor.ankle_a.get_node("FootArt").texture.resource_path.ends_with("/test-v2-foot.png"), "original articulated legs and feet")
-	check(not actor.leg_a.visible and not actor.leg_b.visible and not actor.ankle_a.visible and not actor.ankle_b.visible, "idle hides running legs as in original rig")
+	check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, "idle keeps both original feet stationary behind the body")
 	check(actor.knife_elbow.get_parent()==actor.knife_shoulder and actor.wrist.get_parent()==actor.knife_elbow, "elbow and wrist remain articulated")
 	var hand: Sprite2D = actor.wrist.get_node("HandArt")
 	check(hand.texture.resource_path.ends_with("/five-look-draft/red_scarf/hand.png") and actor.weapon_art.get_index() < hand.get_index(), "weapon handle lies behind original glove")
 	var hand_local := actor.weapon_fist - vec(Meta.RED_HAND_ORIGIN)
 	check(hand.texture.get_image().get_pixelv(Vector2i(hand_local)).a > 0.99, "original glove is opaque at the actual grip")
+	var rest_a: Vector2 = actor.leg_a.position
+	var rest_b: Vector2 = actor.leg_b.position
 	actor.set_moving(true)
 	var last_a := 0.0
 	var has_stride := false
 	for frame in range(20):
 		actor._process(0.05)
-		if frame > 0 and not is_equal_approx(actor.leg_a.rotation,last_a): has_stride=true
-		last_a=actor.leg_a.rotation
-		check(is_equal_approx(actor.target_a.x + actor.target_b.x, 2000.0), "opposing original steps in walk %d" % frame)
+		if frame > 0 and not is_equal_approx(actor.leg_a.position.x,last_a): has_stride=true
+		last_a=actor.leg_a.position.x
+		check(is_equal_approx(actor.leg_a.position.x-rest_a.x, -(actor.leg_b.position.x-rest_b.x)), "opposing rigid original steps in walk %d" % frame)
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, "both original legs and feet animate in walk %d" % frame)
 		for weapon in Choice.WEAPONS:
 			actor.set_knife(weapon)
@@ -84,7 +86,7 @@ func _run() -> void:
 			check(handle_global.distance_to(expected_global)<0.04 and hand.to_local(handle_global).distance_to(hand_local)<0.04, "%s handle follows bent fist frame %d" % [weapon,frame])
 	check(has_stride,"boots actually animate across the walk cycle")
 	actor.play_anim("attack",true);actor._process(0.075)
-	check(absf(actor.knife_elbow.rotation)>0.15 and absf(actor.knife_shoulder.rotation)>0.04, "real Standard shoulder and elbow attack")
+	check(is_zero_approx(actor.knife_elbow.rotation) and absf(actor.knife_shoulder.rotation)>0.04, "Standard attack rotates the upper body without bending the arm")
 	check(actor.weapon_art.get_parent()==actor.wrist and hand.get_parent()==actor.wrist, "attack keeps weapon attached to original wrist")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH)==original_save and gs.standard_unlocks==original_unlocks and gs.cash==1701 and gs.gems==37 and gs.keys_collected==2, "rendering and 400 weapon/pose combinations do not mutate save or ownership")
 	actor.free()

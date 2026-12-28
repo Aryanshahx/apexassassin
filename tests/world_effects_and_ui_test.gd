@@ -69,20 +69,24 @@ func _run() -> void:
 	gs.haptics_enabled = false
 	sfx.enabled = true
 
-	# Every character has connected, opposite shoulder motion while walking.
+	# Every selectable Standard uses the same rigid upper-body and foot gait.
 	for look in Choice.LOOKS:
 		var actor := Rig.new()
 		actor.setup(look, "player")
 		root.add_child(actor)
 		actor.set_process(false)
+		var a: Vector2 = actor.leg_a.position; var b: Vector2 = actor.leg_b.position
 		actor.set_moving(true)
 		actor._process(1.0 / 12.0)
-		check(absf(actor.knife_shoulder.rotation) > 0.05 and absf(actor.free_shoulder.rotation) > 0.05, look + " moves both shoulders while walking")
-		check(actor.knife_shoulder.rotation * actor.free_shoulder.rotation < 0.0, look + " shoulders swing in opposite directions")
-		check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.weapon_art.get_parent() == actor.wrist, look + " retains connected elbow, fist and weapon")
+		check(actor.leg_a.position.distance_to(a) > 1.0 and actor.leg_b.position.distance_to(b) > 1.0, look + " moves both feet while walking")
+		check((actor.leg_a.position-a).is_equal_approx(-(actor.leg_b.position-b)), look + " feet alternate in opposite directions")
+		if Rig.PARTS16.has(look):
+			check(actor.part_body16 != null and actor.weapon_art.get_parent() == actor.wrist and is_equal_approx(actor.wrist.rotation,actor.part_body16.rotation), look + " retains its complete body and hand-anchored weapon")
+		else:
+			check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.weapon_art.get_parent() == actor.wrist and is_zero_approx(actor.knife_elbow.rotation), look + " retains connected rigid arm, fist and weapon")
 		actor.set_moving(false)
-		actor._process(0.02)
-		check(absf(actor.knife_shoulder.rotation) < 0.001 and absf(actor.free_shoulder.rotation) < 0.001, look + " shoulders settle when standing")
+		actor._process(0.2)
+		check(actor.leg_a.position.is_equal_approx(a) and actor.leg_b.position.is_equal_approx(b), look + " feet settle when standing")
 		actor.free()
 
 	# Real swipe events begin on portrait buttons, not only on empty padding.

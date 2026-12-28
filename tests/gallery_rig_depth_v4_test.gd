@@ -93,7 +93,7 @@ func _run() -> void:
 	var walking := rotations(standard)
 	standard.play_anim("attack",true); standard._process(0.075)
 	var attacking := rotations(standard)
-	check(absf(walking[1]) > 0.001 and absf(attacking[1]) > 0.15, "Standard actually bends its elbow for comparison")
+	check(is_zero_approx(walking[1]) and is_zero_approx(attacking[1]) and not is_equal_approx(walking[0],attacking[0]), "Standard rotates its upper body without artificially bending its elbow")
 	var weapon_combinations := 0
 	for id in Choice.SUPERIOR_LOOKS:
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id,"player"); actor.set_process(false)

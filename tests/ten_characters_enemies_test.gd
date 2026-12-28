@@ -105,7 +105,7 @@ func _run() -> void:
 	check(witness.mark.visible and witness.mark.text == "?", "red alert marker remains available")
 	# Collision geometry and gameplay stats are unchanged; rendered torso size is
 	# corrected using the actual source bounds rather than weapon length.
-	for look in Choice.LOOKS:
+	for look in Choice.ORIGINAL_LOOKS:
 		var player = Player.new()
 		root.add_child(player)
 		player.setup(look, "player")
@@ -155,18 +155,18 @@ func _run() -> void:
 	home._open_assassins()
 	await process_frame
 	var grid := home.find_child("TenCharacterGrid", true, false)
-	check(grid != null and grid.get_child_count() == 10, "character selection has ten looks")
+	check(grid != null and grid.get_child_count() == 12, "character selection has twelve Standard looks")
 	if grid != null:
 		for card in grid.get_children():
 			var look_id := String(card.name).trim_prefix("LookCard_")
 			var bonus = card.find_child("CharacterBonus", true, false)
 			check(bonus != null and bonus.text == Choice.bonus_label(look_id), look_id + " shows the real character bonus")
 			var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
-			check(preview != null and preview.rig.current_weapon == "hammer" and preview.rig.moving, card.name + " shows equipped weapon with continuous run")
+			check(preview != null and preview.rig.current_weapon == "hammer" and not preview.rig.moving and preview.preview_idle, card.name + " shows equipped weapon with animated idle")
 			if preview != null:
-				var before: float = preview.rig.walk_time
+				var before: float = preview.rig.pose16.breath_time
 				preview.rig._process(0.2)
-				check(preview.rig.walk_time > before, card.name + " running gait advances")
+				check(not is_equal_approx(preview.rig.pose16.breath_time, before), card.name + " idle breathing advances")
 				for weapon in Choice.WEAPONS:
 					preview.rig.set_knife(weapon)
 					check(Rect2(Vector2.ZERO, preview.size).encloses(_sprite_bounds(preview, preview.rig.weapon_art)), card.name + " displays all of " + weapon)

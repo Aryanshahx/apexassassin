@@ -4,12 +4,16 @@ extends RefCounted
 const SAVE_PATH := "user://apex_ten_character_v1.json"
 const TEMP_PATH := "user://apex_ten_character_v1.json.tmp"
 const LEGACY_SELECTION_PATH := "user://apex_five_look_draft_v1.json"
-const LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_20", "health_20", "speed_30", "health_30", "speed_40", "health_40"]
+const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_20", "health_20", "speed_30", "health_30", "speed_40", "health_40"]
+# These two supplied characters are free for every account; old prices and
+# existing ownership records remain exactly as they were.
+const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
+const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk"]
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
 # Existing owners retain every look. New players unlock Standard looks with
 # cash; Superior prices are deliberately higher than the previous 20–60.
-const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400}
+const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400, "tidal_ronin": 0, "piper": 0}
 const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360}
 # A queued old locker must retain the replacement reward promised at creation.
 const LEGACY_SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
@@ -45,6 +49,7 @@ const LOOK_LABELS := {
 	"standard": "Standard", "shadow": "Shadow", "speed_10": "Violet Runner", "health_10": "Golden Guard",
 	"speed_20": "Wrapped Runner", "health_20": "Fox Guard", "speed_30": "Electric Runner", "health_30": "Flame Guard",
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
+	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
 	# IDs stay tied to the original save slots; only the visible names/art change.
 	"crimson_blade": "Mummy", "frost_tech": "Flame Fighter", "gold_knight": "Hazmat", "yellow_goggles": "Blue Brute",
 	"green_ghillie": "Neon Robot", "blue_swat": "Purple Assassin", "purple_reaper": "Hooded Clown", "red_samurai": "Jester", "neon_cyber": "Zombie", "warrior_monk": "Golden Fighter"
@@ -69,6 +74,8 @@ static func bonus_label(look: String) -> String:
 	return "NO BONUS"
 
 static func portrait_path(look: String) -> String:
+	if FREE_ADDED_LOOKS.has(look):
+		return "res://assets/characters/procedural16/%s/Preview.png" % look
 	if SUPERIOR_LOOKS.has(look):
 		return "res://assets/characters/superior-roster-v2/%s.webp" % look
 	if look == "standard":
@@ -97,7 +104,7 @@ static func _legacy_selection_exists() -> bool:
 	return (not old.is_empty() and (int(old.get("schema", 1)) <= 1 or bool(old.get("legacy_standard_access", false)))) or not _read_json(LEGACY_SELECTION_PATH).is_empty()
 
 static func _saved_standard_unlocked(id: String) -> bool:
-	if id == "standard":
+	if id == "standard" or FREE_ADDED_LOOKS.has(id):
 		return true
 	if not LOOKS.has(id):
 		return false

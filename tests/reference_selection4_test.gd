@@ -67,10 +67,10 @@ func _run() -> void:
 		for id in roster:
 			var card := home.find_child("LookCard_" + id,true,false) as Panel
 			var preview = card.find_child("RunningCharacterWithEquippedWeapon",true,false)
-			check(preview != null and preview.rig.current_look == id and preview.rig.current_weapon == "energy_sword" and preview.rig.moving and preview.clip_contents, id + " is the live moving game rig, not a reference portrait")
-			var before: float = preview.rig.walk_time
+			check(preview != null and preview.rig.current_look == id and preview.rig.current_weapon == "energy_sword" and not preview.rig.moving and preview.preview_idle and preview.clip_contents, id + " is the live idle game rig, not a reference portrait")
+			var before: float = preview.rig.pose16.breath_time
 			preview.rig._process(0.18)
-			check(preview.rig.walk_time > before, id + " running animation advances")
+			check(not is_equal_approx(preview.rig.pose16.breath_time, before), id + " idle breathing animation advances")
 			var name_label := card.get_node("CharacterName") as Label
 			var name_font := name_label.get_theme_font("font")
 			var name_size := name_label.get_theme_font_size("font_size")

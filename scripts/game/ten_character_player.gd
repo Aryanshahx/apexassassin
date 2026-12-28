@@ -1,12 +1,10 @@
 extends Node2D
-## Ten reference-guided characters; Standard keeps the approved red-scarf rig.
-## Standard keeps its approved articulated gait. Superior uses cleaned,
-## independently moving arms derived from the supplied character portraits.
-## All Superior looks also have costume-coordinated legs and restored hands.
-## Each arm stays one continuous layer while the elbow/hand bend smoothly;
-## independently selected melee weapons follow the actual gripping fist.
+## One assembly wrapper for the existing roster and the supplied new parts.
+## Every appearance is posed by the same transform-only controller. Legacy
+## pieces retain their neutral geometry; arms are not animated independently.
 
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
+const ProceduralPose16 := preload("res://scripts/game/procedural_pose16.gd")
 const Meta := preload("res://scripts/game/ten_character_art_meta.gd")
 const SuperiorJointShader := preload("res://scripts/game/superior_joint_art.gdshader")
 const RepairMeta := preload("res://scripts/game/character_repair_meta.gd")
@@ -67,6 +65,18 @@ var target_a := Vector2.ZERO
 var target_b := Vector2.ZERO
 var ankle_flex_a := 0.0
 var ankle_flex_b := 0.0
+var pose16
+var part_body16: Node2D
+var part_head16: Node2D
+var part_left16: Node2D
+var part_right16: Node2D
+var attack_speed16 := 1.0
+# Source-pixel pivots and attachments come from the supplied ZIP metadata.
+# Each entry can be tuned without writing another animation script.
+const PARTS16 := {
+	"tidal_ronin": {"folder": "tidal_ronin", "body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164), "foot_pivot": Vector2(192, 83), "left_foot": Vector2(74, -122), "right_foot": Vector2(74, 56), "foot_scale": 0.8, "weapon_anchor": Vector2(285, -155), "character_scale": 55.0 / 1000.0, "body_length": 520.0},
+	"piper": {"folder": "piper", "body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164), "foot_pivot": Vector2(192, 83), "left_foot": Vector2(74, -122), "right_foot": Vector2(74, 56), "foot_scale": 0.8, "weapon_anchor": Vector2(285, -155), "character_scale": 55.0 / 1000.0, "body_length": 520.0},
+}
 
 func _v(a: Array) -> Vector2:
 	return Vector2(float(a[0]), float(a[1]))
@@ -77,10 +87,17 @@ func setup(kind: String, _role: String = "player") -> void:
 	current_look = kind if Choice.ALL_LOOKS.has(kind) else "standard"
 	visual = Node2D.new()
 	visual.name = "TenCharacterVisual"
-	# Source art faces left; rest direction in the level is up.
-	visual.rotation = PI / 2.0
-	visual.scale = Vector2.ONE * (55.0 / 1514.0)
+	# Legacy art faces left; the supplied art faces right. Both rest facing up
+	# under the same world-facing transform, without flipping either artwork.
+	var uses_supplied := PARTS16.has(current_look)
+	visual.rotation = -PI / 2.0 if uses_supplied else PI / 2.0
+	visual.scale = Vector2.ONE * (float(PARTS16[current_look].character_scale) if uses_supplied else 55.0 / 1514.0)
 	add_child(visual)
+	if uses_supplied:
+		_setup_parts16(PARTS16[current_look])
+		set_knife(current_weapon)
+		_configure_pose16()
+		return
 	leg_a = _leg_pivot("LegA")
 	leg_b = _leg_pivot("LegB")
 	leg_art_a = leg_a.get_node("LegArt")
@@ -105,6 +122,53 @@ func setup(kind: String, _role: String = "player") -> void:
 		_set_leg(leg_b, leg_art_b, ankle_b, hip_b, Vector2(1270.0, 425.0), 0.0)
 	set_knife(current_weapon)
 	_update_leg_visibility()
+	_configure_pose16()
+
+func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
+	var part := Sprite2D.new()
+	part.name = node_name
+	part.centered = false
+	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	part.texture = texture
+	part.offset = -pivot
+	visual.add_child(part)
+	return part
+
+func _setup_parts16(config: Dictionary) -> void:
+	var folder := "res://assets/characters/procedural16/" + String(config.folder) + "/"
+	var foot: Texture2D = load(folder + "Foot.png")
+	var left := _part16("LeftFoot", foot, config.foot_pivot)
+	var right := _part16("RightFoot", foot, config.foot_pivot)
+	left.position = config.left_foot; right.position = config.right_foot
+	left.scale = Vector2.ONE * float(config.foot_scale)
+	right.scale = Vector2.ONE * float(config.foot_scale)
+	part_left16 = left; part_right16 = right
+	leg_a = left; leg_b = right; ankle_a = left; ankle_b = right
+	leg_art_a = left; leg_art_b = right
+	# The weapon is one rigid child of the hand anchor. Draw it before the
+	# body so its grip is covered by the fist; rotating it is not mirroring.
+	wrist = Node2D.new()
+	wrist.name = "Weapon"
+	wrist.position = config.weapon_anchor
+	visual.add_child(wrist)
+	weapon_art = Sprite2D.new()
+	weapon_art.name = "SelectedMeleeWeapon"
+	weapon_art.centered = false
+	weapon_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	weapon_art.rotation = PI
+	wrist.add_child(weapon_art)
+	part_body16 = _part16("Body", load(folder + "Body.png"), config.body_pivot)
+	part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)
+	head_pivot = part_head16
+
+func _configure_pose16() -> void:
+	pose16 = ProceduralPose16.new()
+	if PARTS16.has(current_look):
+		pose16.configure(visual, [wrist, part_body16, part_head16], part_head16, [part_left16], [part_right16], {"body_length": float(PARTS16[current_look].body_length), "forward": 1.0})
+	else:
+		var torso := visual.get_node("ReferenceBody") as Node2D
+		pose16.configure(visual, [torso, knife_shoulder, free_shoulder, head_pivot], head_pivot, [leg_a, ankle_a], [leg_b, ankle_b], {"body_length": 900.0, "forward": -1.0})
+	pose16.set_attack_speed(attack_speed16)
 
 func _setup_red_scarf() -> void:
 	centre = Vector2(970.0,390.0)
@@ -378,7 +442,10 @@ func _set_leg(pivot: Node2D, art: Sprite2D, ankle: Node2D, hip: Vector2, target:
 	var direction := delta.angle()
 	pivot.position = hip - centre
 	pivot.rotation = direction
-	art.scale = Vector2(maxf(0.01, delta.length() / 346.0), 1.55)
+	# Static uniform scaling respects the original art's proportions. The
+	# shared animator translates the leg/foot as a rigid pair, never stretches.
+	art.scale = Vector2.ONE * clampf(delta.length() / 346.0, 0.65, 1.25)
+	(ankle.get_node("FootArt") as Sprite2D).scale = Vector2.ONE
 	ankle.position = target - centre
 	ankle.rotation = direction + deg_to_rad(flex_degrees)
 
@@ -388,7 +455,12 @@ func set_knife(id: String) -> void:
 		return
 	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")
 	var grip: Array = Meta.WEAPON_GRIP[current_weapon]
-	weapon_art.position = weapon_fist - wrist_anchor - _v(grip)
+	if PARTS16.has(current_look):
+		# Rotate the original left-pointing weapon 180 degrees, positioning its
+		# actual grip pixel at the new right-facing hand anchor. No mirroring.
+		weapon_art.position = -_v(grip).rotated(PI)
+	else:
+		weapon_art.position = weapon_fist - wrist_anchor - _v(grip)
 	if current_weapon in ["magic_staff", "shadow_blade"]:
 		if not is_instance_valid(weapon_aura):
 			weapon_aura = WeaponAura.new()
@@ -401,102 +473,56 @@ func set_knife(id: String) -> void:
 		weapon_aura = null
 
 func _update_leg_visibility() -> void:
-	# Superior feet stay present through idle, motion, attack, hurt and death;
-	# Standard and the older looks retain their previous running-only behavior.
-	var visible_now := Choice.SUPERIOR_LOOKS.has(current_look) or (moving and not dead)
-	for limb in [leg_a, leg_b, ankle_a, ankle_b]:
-		if is_instance_valid(limb): limb.visible = visible_now
+	# Feet remain behind the body and stay present in idle, movement and death.
+	if is_instance_valid(leg_a): leg_a.visible = true
+	if is_instance_valid(leg_b): leg_b.visible = true
+	if is_instance_valid(ankle_a): ankle_a.visible = true
+	if is_instance_valid(ankle_b): ankle_b.visible = true
 
 func set_moving(value: bool) -> void:
-	moving = value
-	_update_leg_visibility()
+	set_motion(1.0 if value else 0.0, 1.0)
+
+func set_motion(actual_speed: float, maximum_speed: float) -> void:
+	moving = actual_speed > 0.01 and not dead
+	if pose16 != null: pose16.set_motion(actual_speed if moving else 0.0, maximum_speed)
 	if not dead and state in ["idle", "run"]:
 		state = "run" if moving else "idle"
 
+func set_attack_speed(value: float) -> void:
+	attack_speed16 = clampf(value, 0.25, 4.0)
+	if pose16 != null: pose16.set_attack_speed(attack_speed16)
+
 func play_anim(next: String, force: bool = false) -> bool:
-	if dead and next != "death":
-		return false
-	if next == state and not force:
-		return true
-	if next == "attack":
-		held_gait = cos(walk_time * TAU * 1.5) if moving else 1.0
+	if dead and next != "death": return false
+	if next == state and not force: return true
 	state = next
 	elapsed = 0.0
 	return true
 
 func die() -> void:
 	dead = true
-	_update_leg_visibility()
+	moving = false
+	if pose16 != null: pose16.set_motion(0.0, 1.0)
 	state = "death"
 	elapsed = 0.0
 
 func revive() -> void:
-	# Restore this same rig; do not rebuild the level or any enemy/item state.
+	# Restore this same rig in place, without changing the saved attempt.
 	dead = false
 	moving = false
 	state = "idle"
 	elapsed = 0.0
-	if is_instance_valid(visual):
-		visual.rotation = PI / 2.0
-		visual.modulate = Color.WHITE
-		visual.position = Vector2.ZERO
+	if pose16 != null: pose16.reset()
 	_update_leg_visibility()
 
 func _process(delta: float) -> void:
-	if visual == null or delta < 0.0:
-		return
+	if visual == null or pose16 == null or delta < 0.0: return
 	elapsed += delta
-	if moving and not dead:
-		walk_time += delta
-	var gait := cos(walk_time * TAU * 1.5) if moving and not dead else 1.0
-	var wave := 0.0
-	var cycle := 0.0
-	var attack_active := state == "attack" and not dead
-	if attack_active:
-		var progress := clampf(elapsed / 0.30, 0.0, 1.0)
-		if progress >= 1.0:
-			state = "run" if moving else "idle"
-			elapsed = 0.0
-			attack_active = false
-		else:
-			gait = held_gait
-			wave = sin(PI * progress)
-			cycle = sin(TAU * progress)
-	if state == "hurt" and elapsed >= 0.28:
+	pose16.advance(delta, state, elapsed)
+	walk_time = pose16.stride_phase / TAU
+	if state == "attack" and elapsed * attack_speed16 >= 0.30:
 		state = "run" if moving else "idle"
 		elapsed = 0.0
-	# Opposite shoulder swings during every character's walking gait. The arm,
-	# elbow, hand and weapon stay parented to their original shoulder pivots.
-	var shoulder_gait := sin(walk_time * TAU * 1.5) if moving and not attack_active and not dead else 0.0
-	knife_shoulder.rotation = deg_to_rad(-3.0 * cycle + 4.8 * shoulder_gait)
-	knife_elbow.rotation = 0.0 if current_look in ["health_10", "health_30"] else deg_to_rad(-15.0 * cycle + 7.0 * wave + 2.0 * shoulder_gait)
-	free_shoulder.rotation = deg_to_rad(2.5 * cycle - 5.0 * shoulder_gait)
-	wrist.rotation = deg_to_rad(-4.5 * wave - 1.0 * shoulder_gait)
-	free_pivot.rotation = deg_to_rad(-3.0 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else deg_to_rad(2.0 * wave)
-	# Superior follows the same joint angles as Standard. Its neutral free arm
-	# has an eight-degree separation because the original fists shared a handle.
-	if superior_material != null:
-		free_shoulder.rotation += deg_to_rad(-8.0)
-		_update_superior_deformation()
-	head_pivot.rotation = deg_to_rad(2.5 * sin(walk_time * TAU * 1.5)) if moving and not attack_active and not dead else 0.0
-	ankle_flex_a = 10.0 * wave
-	ankle_flex_b = -8.0 * wave
-	if Choice.SUPERIOR_LOOKS.has(current_look):
-		# Follow Standard's same opposing gait phase without its extra smoothing.
-		# Superior's differently shaped torso needs a shorter stride so the
-		# complete costume legs do not stretch far outside the character.
-		var stride := 170.0 * gait if moving and not dead else 0.0
-		target_a = Vector2(1100.0 - stride - 18.0 * wave, 235.0)
-		target_b = Vector2(1100.0 + stride + 12.0 * wave, 545.0)
-	else:
-		target_a = Vector2(1000.0 - 270.0 * gait - 18.0 * wave, 355.0)
-		target_b = Vector2(1000.0 + 270.0 * gait + 12.0 * wave, 425.0)
-	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, ankle_flex_a)
-	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, ankle_flex_b)
-	visual.position.y = -0.7 * absf(sin(walk_time * TAU * 1.5)) if moving and not dead else 0.0
-	# A restrained fall, played on the existing articulated rig. Returning to
-	# idle on revive restores the original facing and untouched gait geometry.
-	if dead:
-		var fall := clampf(elapsed / 0.45, 0.0, 1.0)
-		visual.rotation = PI / 2.0 + 0.48 * sin(fall * PI * 0.5)
-		visual.modulate = Color(1.0 - 0.22 * fall, 1.0 - 0.22 * fall, 1.0 - 0.22 * fall, 1.0)
+	elif state == "hurt" and elapsed >= 0.15:
+		state = "run" if moving else "idle"
+		elapsed = 0.0

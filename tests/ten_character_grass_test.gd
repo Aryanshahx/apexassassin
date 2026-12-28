@@ -40,7 +40,7 @@ func _run() -> void:
 	var migrated := Choice.read_selection()
 	check(migrated.look == "standard" and migrated.weapon == "hammer", "new roster defaults to approved Standard and migrates the existing weapon")
 	check(_read(Choice.LEGACY_SELECTION_PATH) == sentinel, "migration does not modify the legacy selection file")
-	check(Choice.LOOKS.size() == 10 and Choice.WEAPONS.size() == 20, "ten characters and twenty interchangeable weapons")
+	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 20, "twelve Standard characters and twenty interchangeable weapons")
 	check(not Choice.save_selection("missing", "thor"), "invalid character is not persisted")
 	check(not Choice.save_selection("standard", "missing"), "invalid weapon is not persisted")
 	check(not FileAccess.file_exists(Choice.SAVE_PATH), "invalid input does not create a selection file")
@@ -143,8 +143,8 @@ func _run() -> void:
 	# Grass is floor-only, so the normal movement path continues across it.
 	var old_position: Vector2 = lv.player_pos
 	lv.player_path = PackedVector2Array([old_position + Vector2(20, 0)])
-	lv._move_player(0.05)
-	check(lv.player_pos.distance_to(old_position) > 0.0, "player can traverse grass normally")
+	for frame in range(5): lv._move_player(0.05) # may turn first instead of side-walking
+	check(lv.player_pos.distance_to(old_position) > 0.0, "player can traverse grass normally after a bounded turn")
 	lv.player_pos = origin + Vector2(300, 0)
 	g.face = 0.0
 	lv._update_guards(0.05)

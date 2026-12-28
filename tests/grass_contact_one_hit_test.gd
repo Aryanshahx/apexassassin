@@ -189,6 +189,7 @@ func _run() -> void:
 	lv.blocking_rects.clear()
 	lv.player_pos = origin
 	var original_rig: Node2D = lv.player_rig
+	lv.total = 10000000 # synthetic matrix must stay in one attempt
 	var combinations := 0
 	for look in Choice.LOOKS:
 		var rig := Player.new()
@@ -209,8 +210,11 @@ func _run() -> void:
 				g.alive = true
 				g.rig.visible = true
 				lv.attack_cd = 0.0
+				lv.player_face = 0.0
+				lv._cancel_melee16()
 				var before: int = lv.kills
 				lv._auto_attack()
+				if lv.attack_target16 >= 0 and lv.attack_started16: lv._advance_melee16(0.15)
 				check(not g.alive and g.hp == 0 and lv.kills == before + 1, "%s/%s one-hits high-HP %s from the front" % [look, weapon, kind])
 				combinations += 1
 		rig.queue_free()
@@ -225,9 +229,12 @@ func _run() -> void:
 	g.rig.visible = true
 	g.elite = false
 	lv.attack_cd = 0.0
+	lv.player_face = 0.0
+	lv._cancel_melee16()
 	var old_backstabs: int = lv.backstabs
 	var old_money: int = lv.money_collected
 	lv._auto_attack()
+	lv._advance_melee16(0.15)
 	check(not g.alive and lv.backstabs == old_backstabs + 1 and lv.money_collected == old_money + lv.MONEY_STANDARD + lv.MONEY_SILENT_BONUS, "backstab still awards its existing silent bonus")
 	g.alive = true
 	g.hp = 9999

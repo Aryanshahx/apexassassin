@@ -149,6 +149,9 @@ func _run() -> void:
 	lv.total = 99
 	var hp_before_contact: float = lv.player_hp
 	lv._physics_process(1.0 / 60.0)
-	check(not spotter.alive and lv.bullets.is_empty() and is_equal_approx(lv.player_hp, hp_before_contact), "point-blank auto-melee can land during the spotter's reaction delay")
+	check(spotter.alive and lv.attack_target16 >= 0, "point-blank melee begins a timed attack rather than an instant kill")
+	for frame in range(20):
+		if spotter.alive: lv._physics_process(1.0 / 60.0)
+	check(not spotter.alive and lv.bullets.is_empty() and is_equal_approx(lv.player_hp, hp_before_contact), "point-blank timed melee can land during the spotter's reaction delay")
 	print("COMBAT %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

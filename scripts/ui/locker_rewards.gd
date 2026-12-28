@@ -1,49 +1,43 @@
 extends Control
-## Nine genuine buttons over a rebuilt locker screen. Every prize,
-## including its exact character ID, is saved before the card is revealed.
+## Reference-styled presentation of the existing, already-saved three-key
+## board. The nine cards, target, amounts, balances and picks are all live.
 signal completed
+signal postponed
+
 const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const DIAMOND_TEX := preload("res://assets/ui/gem.png")
 const KEY_TEX := preload("res://assets/ui/v72/key.png")
+const USED_KEY_TEX := preload("res://assets/ui/locker16/key_used.png")
+const CHEST_TEX := preload("res://assets/ui/locker16/chest.png")
+const GIFT_TEX := preload("res://assets/ui/home_reference10/gift.png")
+const CLOSE_TEX := preload("res://assets/ui/reference_selection4/close_red.png")
 const SECRET_TEX := preload("res://assets/actors/v72/players/elite.png")
-# Match the blue collection screens while keeping every locker interactive.
 const VAULT_BG := preload("res://assets/ui/reference_selection4/blue_skull_background.png")
 const Choice := preload("res://scripts/game/ten_character_selection.gd")
 const DESIGN := Vector2(720, 1280)
 
-# Decorative frame only: the nine rewards remain individual live controls.
-class VaultTrim extends Control:
+class FeatureRays extends Control:
 	func _draw() -> void:
-		var edge := Color(0.20, 0.80, 1.0, 0.35)
-		draw_line(Vector2(26, 135), Vector2(694, 135), edge, 2.0)
-		draw_line(Vector2(43, 1137), Vector2(677, 1137), edge, 2.0)
-		for x in [28.0, 692.0]:
-			draw_circle(Vector2(x, 136), 4.0, Color("75eaff"))
-			draw_circle(Vector2(x, 1137), 4.0, Color("75eaff"))
+		var center := Vector2(132, 102)
+		for i in range(16):
+			var a := TAU * float(i) / 16.0
+			var b := a + 0.19
+			var points := PackedVector2Array([center, center + Vector2.from_angle(a) * 300.0, center + Vector2.from_angle(b) * 300.0])
+			draw_colored_polygon(points, Color(0.10, 0.65, 1.0, 0.12))
 
-# Each locker is drawn independently inside its own actual Button.
-class LockerGlyph extends Control:
+class HeadingLines extends Control:
 	func _draw() -> void:
-		draw_rect(Rect2(15, 6, 100, 86), Color("001b51"))
-		draw_rect(Rect2(20, 9, 90, 78), Color("2ba7e5"))
-		draw_rect(Rect2(25, 14, 80, 68), Color("075495"))
-		draw_rect(Rect2(30, 18, 70, 59), Color("0966ad"))
-		draw_rect(Rect2(31, 19, 8, 57), Color(0.35, 0.78, 1.0, 0.22))
-		for y in [25.0, 34.0, 43.0]:
-			draw_line(Vector2(46, y), Vector2(72, y), Color("004277"), 3.0)
-		draw_rect(Rect2(83, 39, 11, 23), Color("ffca4b"))
-		draw_rect(Rect2(86, 42, 5, 17), Color("8c5a17"))
-		draw_circle(Vector2(24, 13), 2.0, Color("b0f4ff"))
-		draw_circle(Vector2(106, 13), 2.0, Color("b0f4ff"))
-		draw_circle(Vector2(24, 83), 2.0, Color("044576"))
-		draw_circle(Vector2(106, 83), 2.0, Color("044576"))
+		draw_line(Vector2(10, 25), Vector2(90, 25), Color("ffd82b"), 6.0, true)
+		draw_line(Vector2(590, 25), Vector2(670, 25), Color("ffd82b"), 6.0, true)
 
 var stage: Control
 var remaining: Label
 var status: Label
+var diamonds_saved: Label
 var feature_art: TextureRect
 var feature_label: Label
 var feature_name: Label
+var feature_bonus: Label
 var feature_note: Label
 var buttons: Array[Button] = []
 var used_key_overlays: Array[Control] = []
@@ -59,145 +53,175 @@ func _ready() -> void:
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.modulate = Color(0.75, 0.88, 1.0)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	var tint := ColorRect.new()
-	tint.name = "VaultTint"
-	tint.color = Color(0.0, 0.035, 0.16, 0.34)
-	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(tint)
 	stage = Control.new()
 	stage.name = "LockerStage"
 	stage.size = DESIGN
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
-	var trim := VaultTrim.new()
-	trim.name = "TacticalVaultTrim"
-	trim.size = DESIGN
-	trim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage.add_child(trim)
 
 	var header := Panel.new()
 	header.name = "LockerHeader"
-	header.position = Vector2(34, 22); header.size = Vector2(652, 80)
+	header.position = Vector2(70, 35); header.size = Vector2(525, 81)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_theme_stylebox_override("panel", _box(Color("075fc6"), Color("26d9ff"), 20, 4, 5))
+	header.add_theme_stylebox_override("panel", _box(Color("0755b6"), Color("29d5ff"), 22, 6, 5))
 	stage.add_child(header)
-	var title := _label(47, 4)
+	var title := _label(39, 4)
 	title.name = "VaultTitle"
-	title.text = "LOCKER REWARDS"
-	title.position = Vector2(18, 5); title.size = Vector2(616, 67)
+	title.text = "SPECIAL REWARDS"
+	title.position = Vector2(90, 5); title.size = Vector2(420, 70)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.clip_text = true
 	header.add_child(title)
-	var subtitle := _label(22, 2)
-	subtitle.name = "LockerSubtitle"
-	subtitle.text = "THREE KEYS  •  NINE LOCKERS"
-	subtitle.position = Vector2(30, 105); subtitle.size = Vector2(660, 28)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_color_override("font_color", Color("d3f5ff"))
-	stage.add_child(subtitle)
+	var gift := _art("HeaderGift", Vector2(75, 14), Vector2(112, 106))
+	gift.texture = GIFT_TEX
+	stage.add_child(gift)
+	var close := Button.new()
+	close.name = "CloseLocker"
+	close.tooltip_text = "Close and keep your remaining picks"
+	close.position = Vector2(600, 35); close.size = Vector2(75, 75)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var art := StyleBoxTexture.new()
+		art.texture = CLOSE_TEX
+		close.add_theme_stylebox_override(state, art)
+	close.pressed.connect(_close_board)
+	stage.add_child(close)
 
-	# The feature is the exact saved target, or diamonds when no character
-	# remains. It never invents or rerolls a prize for a partially opened board.
+	# The saved board determines this feature; no reward is invented or rerolled.
 	var feature := Panel.new()
 	feature.name = "FeaturedReward"
-	feature.position = Vector2(44, 148); feature.size = Vector2(632, 202)
+	feature.position = Vector2(40, 139); feature.size = Vector2(640, 198)
+	feature.clip_contents = true
 	feature.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	feature.add_theme_stylebox_override("panel", _box(Color("063576"), Color("25c9ff"), 23, 4, 5))
+	feature.add_theme_stylebox_override("panel", _box(Color("063c9a"), Color("27d7ff"), 28, 6, 5))
 	stage.add_child(feature)
-	var art_back := Panel.new()
-	art_back.position = Vector2(14, 13); art_back.size = Vector2(186, 176)
-	art_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art_back.add_theme_stylebox_override("panel", _box(Color("0a2458"), Color("4289cc"), 18, 2))
-	feature.add_child(art_back)
-	feature_art = _art("FeaturedArtwork", Vector2(20, 16), Vector2(174, 169))
+	var rays := FeatureRays.new()
+	rays.name = "FeatureRays"
+	rays.size = feature.size
+	rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feature.add_child(rays)
+	feature_art = _art("FeaturedArtwork", Vector2(15, 10), Vector2(245, 177))
 	feature.add_child(feature_art)
-	feature_label = _label(21, 2)
+	var badge := Panel.new()
+	badge.name = "FeatureBadge"
+	badge.position = Vector2(265, 19); badge.size = Vector2(352, 39)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", _box(Color("ffce21"), Color("8a4b04"), 14, 3, 2))
+	feature.add_child(badge)
+	feature_label = _label(23, 0)
 	feature_label.name = "FeaturedLabel"
-	feature_label.position = Vector2(218, 17); feature_label.size = Vector2(390, 31)
-	feature_label.add_theme_color_override("font_color", Color("7be5ff"))
-	feature.add_child(feature_label)
-	feature_name = _label(37, 3)
+	feature_label.position = Vector2(8, 1); feature_label.size = Vector2(336, 35)
+	feature_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	feature_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	feature_label.add_theme_color_override("font_color", Color("161326"))
+	feature_label.clip_text = true
+	badge.add_child(feature_label)
+	feature_name = _label(37, 4)
 	feature_name.name = "FeaturedName"
-	feature_name.position = Vector2(217, 49); feature_name.size = Vector2(396, 50)
-	feature_name.add_theme_color_override("font_color", Color("fff0a4"))
+	feature_name.position = Vector2(268, 62); feature_name.size = Vector2(350, 47)
+	feature_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	feature_name.clip_text = true
 	feature.add_child(feature_name)
-	feature_note = _label(20, 1)
+	feature_bonus = _label(26, 3)
+	feature_bonus.name = "FeaturedBonus"
+	feature_bonus.position = Vector2(270, 108); feature_bonus.size = Vector2(340, 33)
+	feature_bonus.add_theme_color_override("font_color", Color("a4ff32"))
+	feature_bonus.clip_text = true
+	feature.add_child(feature_bonus)
+	feature_note = _label(20, 2)
 	feature_note.name = "FeaturedNote"
-	feature_note.position = Vector2(220, 105); feature_note.size = Vector2(386, 80)
+	feature_note.position = Vector2(271, 142); feature_note.size = Vector2(342, 48)
 	feature_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	feature_note.add_theme_color_override("font_color", Color("def5ff"))
+	feature_note.clip_text = true
 	feature.add_child(feature_note)
 
-	var heading := _label(30, 3)
+	var lines := HeadingLines.new()
+	lines.position = Vector2(20, 350); lines.size = Vector2(680, 52)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(lines)
+	var heading := _label(32, 4)
 	heading.name = "ChooseLockersHeading"
 	heading.text = "CHOOSE YOUR LOCKERS"
-	heading.position = Vector2(40, 362); heading.size = Vector2(640, 44)
+	heading.position = Vector2(110, 349); heading.size = Vector2(500, 52)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	heading.clip_text = true
 	stage.add_child(heading)
 	for index in range(9):
 		var card := Button.new()
 		card.name = "Locker%d" % index
 		card.tooltip_text = "Open locker %d" % (index + 1)
-		card.position = Vector2(45 + (index % 3) * 215, 414 + int(index / 3) * 175)
-		card.size = Vector2(200, 155)
+		card.position = Vector2(30 + (index % 3) * 221, 409 + int(index / 3) * 174)
+		card.size = Vector2(218, 161)
 		card.focus_mode = Control.FOCUS_ALL
 		card.clip_contents = true
 		card.set_meta("apex_suppress_ui_tap", true)
-		card.add_theme_stylebox_override("normal", _box(Color("0752a4"), Color("30d1ff"), 19, 4, 5))
-		card.add_theme_stylebox_override("disabled", _box(Color("062b6b"), Color("32659a"), 19, 3, 2))
-		card.add_theme_stylebox_override("hover", _box(Color("117bcb"), Color("b8f6ff"), 19, 4, 6))
-		card.add_theme_stylebox_override("pressed", _box(Color("0b4492"), Color("ffe070"), 19, 4, 2))
-		card.add_theme_stylebox_override("focus", _box(Color(0,0,0,0), Color("e1faff"), 19, 3))
+		card.add_theme_stylebox_override("normal", _box(Color("084cbd"), Color("2fd4ff"), 22, 6, 4))
+		card.add_theme_stylebox_override("disabled", _box(Color("0847ad"), Color("198de0"), 22, 5, 3))
+		card.add_theme_stylebox_override("hover", _box(Color("116bd3"), Color("b8f6ff"), 22, 6, 5))
+		card.add_theme_stylebox_override("pressed", _box(Color("073d9b"), Color("ffe070"), 22, 6, 2))
+		card.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), Color.WHITE, 22, 3))
 		card.pressed.connect(_pick.bind(index))
 		stage.add_child(card)
 		buttons.append(card)
 
-	remaining = _label(29, 3)
+	var footer := Panel.new()
+	footer.name = "PicksPanel"
+	footer.position = Vector2(35, 950); footer.size = Vector2(650, 284)
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer.add_theme_stylebox_override("panel", _box(Color("062d8c"), Color("27d7ff"), 30, 6, 5))
+	stage.add_child(footer)
+	remaining = _label(34, 4)
 	remaining.name = "RemainingPicks"
-	remaining.position = Vector2(35, 947); remaining.size = Vector2(650, 45)
+	remaining.position = Vector2(30, 6); remaining.size = Vector2(590, 48)
 	remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	remaining.add_theme_color_override("font_color", Color("ffe17a"))
-	stage.add_child(remaining)
+	remaining.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	footer.add_child(remaining)
 	for i in range(3):
-		var key := _art("Key%d" % i, Vector2(244 + i * 78, 993), Vector2(60, 87))
-		stage.add_child(key)
+		var position := Vector2(203 + i * 95, 58)
+		var key := _art("Key%d" % i, position, Vector2(68, 82))
 		key.texture = KEY_TEX
-		var used := Panel.new()
-		used.name = "UsedKey%d" % i
-		used.position = Vector2(240 + i * 78, 991); used.size = Vector2(68, 92)
-		used.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		used.add_theme_stylebox_override("panel", _box(Color(0.01, 0.04, 0.14, 0.78), Color(0,0,0,0), 12, 0))
-		var used_label := _label(16, 1)
-		used_label.text = "USED"
-		used_label.position = Vector2(0, 59); used_label.size = Vector2(68, 25)
-		used_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		used.add_child(used_label)
-		stage.add_child(used)
+		key.pivot_offset = key.size * 0.5
+		key.rotation = deg_to_rad(-135.0)
+		footer.add_child(key)
+		var used := _art("UsedKey%d" % i, position, Vector2(68, 82))
+		used.texture = USED_KEY_TEX
+		used.pivot_offset = used.size * 0.5
+		used.rotation = deg_to_rad(-135.0)
+		used.visible = false
+		footer.add_child(used)
 		used_key_overlays.append(used)
-	status = _label(24, 2)
+	var diamond := _art("SavedDiamondArtwork", Vector2(116, 151), Vector2(70, 65))
+	diamond.texture = DIAMOND_TEX
+	footer.add_child(diamond)
+	diamonds_saved = _label(29, 3)
+	diamonds_saved.name = "DiamondsSaved"
+	diamonds_saved.position = Vector2(188, 154); diamonds_saved.size = Vector2(415, 55)
+	diamonds_saved.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	diamonds_saved.add_theme_color_override("font_color", Color("ffe82d"))
+	diamonds_saved.clip_text = true
+	footer.add_child(diamonds_saved)
+	status = _label(19, 2)
 	status.name = "PrizeMessage"
-	status.position = Vector2(30, 1087); status.size = Vector2(660, 54)
+	status.position = Vector2(20, 216); status.size = Vector2(610, 48)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_color_override("font_color", Color("e1f5ff"))
-	stage.add_child(status)
+	footer.add_child(status)
 	done = Button.new()
 	done.name = "ContinueButton"
 	done.text = "CONTINUE  ›"
-	done.position = Vector2(188, 1155); done.size = Vector2(344, 78)
+	done.position = Vector2(165, 214); done.size = Vector2(320, 58)
 	done.add_theme_font_override("font", FONT)
-	done.add_theme_font_size_override("font_size", 34)
+	done.add_theme_font_size_override("font_size", 27)
 	done.add_theme_color_override("font_color", Color("352204"))
-	done.add_theme_stylebox_override("normal", _box(Color("ffc548"), Color("fff2a9"), 20, 4, 7))
-	done.add_theme_stylebox_override("hover", _box(Color("ffe187"), Color.WHITE, 20, 4, 7))
-	done.add_theme_stylebox_override("pressed", _box(Color("d39e37"), Color("ffe59b"), 20, 4, 2))
+	done.add_theme_stylebox_override("normal", _box(Color("ffc548"), Color("fff2a9"), 17, 4, 4))
+	done.add_theme_stylebox_override("hover", _box(Color("ffe187"), Color.WHITE, 17, 4, 4))
+	done.add_theme_stylebox_override("pressed", _box(Color("d39e37"), Color("ffe59b"), 17, 4, 2))
 	done.pressed.connect(_finish)
-	stage.add_child(done)
+	footer.add_child(done)
 	get_viewport().size_changed.connect(_fit)
 	ScreenUtil.watch(self, _fit)
 	_fit()
@@ -209,7 +233,7 @@ func _box(fill: Color, border: Color, radius: int, width: int, shadow := 0) -> S
 	box.border_color = border
 	box.set_border_width_all(width)
 	box.set_corner_radius_all(radius)
-	box.shadow_color = Color(0, 0, 0, 0.42)
+	box.shadow_color = Color(0.0, 0.02, 0.15, 0.9)
 	box.shadow_size = shadow
 	box.shadow_offset = Vector2(0, 4)
 	return box
@@ -219,7 +243,7 @@ func _label(size: int, outline: int) -> Label:
 	label.add_theme_font_override("font", FONT)
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_constant_override("outline_size", outline)
-	label.add_theme_color_override("font_outline_color", Color("101e1b"))
+	label.add_theme_color_override("font_outline_color", Color("0c1028"))
 	label.add_theme_color_override("font_color", Color.WHITE)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
@@ -236,14 +260,16 @@ func _art(node_name: String, where: Vector2, dimensions: Vector2) -> TextureRect
 
 func _fit() -> void:
 	var safe := ScreenUtil.safe_rect(get_viewport())
+	_layout_in_safe_rect(safe)
+
+func _layout_in_safe_rect(safe: Rect2) -> void:
 	var s := minf(safe.size.x / DESIGN.x, safe.size.y / DESIGN.y)
 	stage.scale = Vector2.ONE * s
 	stage.position = safe.position + (safe.size - DESIGN * s) * 0.5
 
 func _opened_prize(index: int) -> Dictionary:
 	for prize in GameState.locker_board.get("opened", []):
-		if int(prize.index) == index:
-			return prize
+		if int(prize.index) == index: return prize
 	return {}
 
 func _reward_id(prize: Dictionary) -> String:
@@ -261,32 +287,40 @@ func _refresh_feature() -> void:
 	var board: Dictionary = GameState.locker_board
 	var legacy := int(board.get("reward_version", 1)) < 2
 	var target := GameState.VAULT_CHARACTER if legacy else String(board.get("character_id", ""))
+	feature_bonus.text = ""
 	if int(board.get("character_slot", -1)) < 0 or (not legacy and not Choice.SUPERIOR_LOOKS.has(target)):
 		feature_art.texture = DIAMOND_TEX
 		feature_label.text = "DIAMOND VAULT"
 		feature_name.text = "DIAMONDS"
-		feature_note.text = "Every locker contains diamonds.\nAll Superior characters are owned." if not legacy else "Every locker contains diamonds."
+		feature_note.text = "Every locker contains diamonds."
 		return
 	feature_art.texture = _character_art(target)
 	feature_label.text = "CLASSIC REWARD" if legacy else "FEATURED SUPERIOR"
 	feature_name.text = _character_name(target).to_upper()
+	if not legacy: feature_bonus.text = Choice.bonus_label(target)
 	var already_revealed := false
 	for prize in board.get("opened", []):
 		if String(prize.kind) == "character" and _reward_id(prize) == target: already_revealed = true
 	if already_revealed:
-		feature_note.text = "Unlocked and saved.\n" + ("Find this character in Superior." if not legacy else "Your Elite reward is preserved.")
+		feature_note.text = "Unlocked and saved."
 	elif (not legacy and GameState.is_superior_unlocked(target)) or (legacy and GameState.is_unlocked(target)):
-		feature_note.text = "Already owned.\nDiamonds replace a duplicate."
+		feature_note.text = "Owned. Diamonds replace a duplicate."
 	else:
-		feature_note.text = (Choice.bonus_label(target) + "  •  " if not legacy else "") + "Hidden in one of nine lockers."
+		feature_note.text = "Hidden in one locker"
 
 func _refresh() -> void:
 	if not GameState.locker_ready(): return
 	_refresh_feature()
 	var opened: int = GameState.locker_board.opened.size()
-	remaining.text = "%d OF 3 PICKS REMAINING" % (3 - opened) if opened < 3 else "ALL REWARDS SECURED"
+	var left := 3 - opened
+	remaining.text = "%d PICK%s LEFT" % [left, "" if left == 1 else "S"] if left > 0 else "ALL REWARDS SECURED"
 	done.visible = opened >= 3
-	status.text = "Choose a locker to reveal your reward" if opened < 3 else "Your rewards are saved"
+	status.visible = opened < 3
+	status.text = ""
+	var saved_diamonds := 0
+	for prize in GameState.locker_board.opened:
+		if String(prize.kind) == "diamonds": saved_diamonds += int(prize.amount)
+	diamonds_saved.text = "%d DIAMONDS SAVED" % saved_diamonds
 	for i in range(used_key_overlays.size()): used_key_overlays[i].visible = i < opened
 	for i in range(buttons.size()):
 		var card := buttons[i]
@@ -296,50 +330,43 @@ func _refresh() -> void:
 		var prize := _opened_prize(i)
 		card.disabled = not prize.is_empty() or opened >= 3
 		if prize.is_empty():
-			var glyph := LockerGlyph.new()
-			glyph.name = "LockerArtwork"
-			glyph.position = Vector2(35, 12)
-			glyph.size = Vector2(130, 95)
-			glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if opened >= 3: glyph.modulate = Color(0.50, 0.62, 0.76)
-			card.add_child(glyph)
-			var lock_text := _label(19, 1)
-			lock_text.name = "Caption"
-			lock_text.text = "LOCKED" if opened >= 3 else "TAP TO OPEN"
-			lock_text.position = Vector2(6, 112)
-			lock_text.size = Vector2(188, 31)
-			lock_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			lock_text.add_theme_color_override("font_color", Color("9bb7d4") if opened >= 3 else Color("e4f5ff"))
-			card.add_child(lock_text)
+			var art := _art("LockerArtwork", Vector2(30, 17), Vector2(158, 100))
+			art.texture = CHEST_TEX
+			if opened >= 3: art.modulate = Color(0.58, 0.66, 0.78)
+			card.add_child(art)
+			var caption := _label(20, 3)
+			caption.name = "Caption"
+			caption.text = "LOCKED" if opened >= 3 else "TAP TO OPEN"
+			caption.position = Vector2(4, 118); caption.size = Vector2(210, 31)
+			caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			caption.clip_text = true
+			if opened >= 3: caption.add_theme_color_override("font_color", Color("9fb8d7"))
+			card.add_child(caption)
 			continue
 		var reveal := Panel.new()
 		reveal.name = "RevealedPrize"
-		reveal.position = Vector2(4, 4)
-		reveal.size = card.size - Vector2(8, 8)
+		reveal.position = Vector2(3, 3); reveal.size = card.size - Vector2(6, 6)
 		reveal.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		reveal.add_theme_stylebox_override("panel", _box(Color("075e91"), Color("ffd35d"), 18, 3))
+		reveal.add_theme_stylebox_override("panel", _box(Color("0751a9"), Color("94ff3d"), 19, 6, 2))
 		card.add_child(reveal)
-		var artwork := _art("Artwork", Vector2(42, 8), Vector2(108, 91))
-		var caption := _label(20, 1)
+		var artwork := _art("Artwork", Vector2(52, 9), Vector2(102, 86))
+		var caption := _label(23, 3)
 		caption.name = "Caption"
-		caption.position = Vector2(4, 102)
-		caption.size = Vector2(184, 27)
+		caption.position = Vector2(3, 95); caption.size = Vector2(206, 32)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var sub := _label(15, 1)
-		sub.position = Vector2(4, 126)
-		sub.size = Vector2(184, 19)
+		caption.clip_text = true
+		var sub := _label(15, 2)
+		sub.name = "SavedCaption"
+		sub.position = Vector2(4, 127); sub.size = Vector2(204, 22)
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if String(prize.kind) == "character":
-			var id := _reward_id(prize)
-			artwork.texture = _character_art(id)
-			caption.text = _character_name(id).to_upper()
-			caption.add_theme_color_override("font_color", Color("ffe19a"))
-			sub.text = "UNLOCKED"
+			artwork.texture = _character_art(_reward_id(prize))
+			caption.text = _character_name(_reward_id(prize)).to_upper()
+			sub.text = "UNLOCKED ✓"
 		else:
 			artwork.texture = DIAMOND_TEX
-			caption.text = "+%d DIAMONDS" % int(prize.amount)
-			caption.add_theme_color_override("font_color", Color("91edf4"))
-			sub.text = "OWNED BONUS" if prize.has("replacement_for") else "SAVED"
+			caption.text = "+%d" % int(prize.amount)
+			sub.text = "OWNED BONUS ✓" if prize.has("replacement_for") else "SAVED ✓"
 		reveal.add_child(artwork)
 		reveal.add_child(caption)
 		reveal.add_child(sub)
@@ -352,21 +379,27 @@ func _pick(index: int) -> void:
 		return
 	Sfx.play("unlockkey", -3.0)
 	_refresh()
-	if String(prize.kind) == "character":
-		status.text = _character_name(_reward_id(prize)).to_upper() + " UNLOCKED!"
-	elif prize.has("replacement_for"):
-		status.text = "ALREADY OWNED  •  +%d DIAMONDS" % int(prize.amount)
-	else:
-		status.text = "+%d DIAMONDS SAVED" % int(prize.amount)
 	var card := buttons[index]
 	card.pivot_offset = card.size * 0.5
-	card.scale = Vector2.ONE * 0.91
-	var tween := create_tween()
-	tween.tween_property(card, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	card.scale = Vector2.ONE * 0.93
+	var tween := create_tween().set_ignore_time_scale(true)
+	tween.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _close_board() -> void:
+	if GameState.locker_ready() and GameState.locker_board.opened.size() >= 3:
+		_finish()
+		return
+	# The board and its unopened picks are already saved. Only defer reopening
+	# for this app session; the Home key control reopens it explicitly.
+	GameState.locker_deferred16 = true
+	postponed.emit()
+	queue_free()
 
 func _finish() -> void:
 	if GameState.finish_locker_board():
+		GameState.locker_deferred16 = false
 		completed.emit()
 		queue_free()
 	else:
+		status.visible = true
 		status.text = "Could not save your progress. Please try Continue again."

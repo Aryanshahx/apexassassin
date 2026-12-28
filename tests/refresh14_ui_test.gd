@@ -187,7 +187,7 @@ func run() -> void:
 	var saved_board: Dictionary = gs.locker_board.duplicate(true)
 	ui.queue_free(); await frames(); gs.load_game()
 	ui = Locker.new(); root.add_child(ui); await frames()
-	check(gs.locker_board == saved_board and ui.buttons[0].disabled and not ui.done.visible and ui.remaining.text.contains("2 OF 3"), "partial board resumes without changing its rewards")
+	check(gs.locker_board == saved_board and ui.buttons[0].disabled and not ui.done.visible and ui.remaining.text.begins_with("2 PICK"), "partial board resumes without changing its rewards")
 	await tap(ui.buttons[4]); check(gs.is_superior_unlocked("crimson_blade") and gs.locker_board.opened.size() == 2, "saved character slot unlocks the actual featured Superior")
 	await tap(ui.buttons[2]); check(gs.gems == 42 and gs.locker_board.opened.size() == 3 and ui.done.visible and ui.buttons.all(func(b): return b.disabled), "third choice saves its original reward and stops further picks")
 	saved = FileAccess.get_file_as_string(gs.SAVE_PATH)
@@ -203,7 +203,7 @@ func run() -> void:
 	gs.unlocked_assassins = {"ronin":true,"legacy_custom":true}
 	gs.locker_board = {"character_slot":4,"amounts":[5,6,7,8,9,10,11,12,13],"opened":[{"index":0,"kind":"diamonds","amount":5}],"eligible":true}
 	gs.save_game(); gs.load_game(); ui = Locker.new(); root.add_child(ui); await frames()
-	check(ui.feature_name.text == "ELITE" and ui.buttons[0].disabled and ui.remaining.text.contains("2 OF 3"), "saved legacy board resumes with original Elite and one paid choice")
+	check(ui.feature_name.text == "ELITE" and ui.buttons[0].disabled and ui.remaining.text.begins_with("2 PICK"), "saved legacy board resumes with original Elite and one paid choice")
 	await tap(ui.buttons[4]); gs.load_game()
 	check(gs.is_unlocked(gs.VAULT_CHARACTER) and bool(gs.unlocked_assassins.get("legacy_custom",false)) and gs.locker_board.opened.size() == 2, "legacy touch awards Elite and preserves unrelated unlocks")
 	ui.queue_free(); await frames(); home.queue_free(); await frames()
@@ -211,10 +211,10 @@ func run() -> void:
 	# Verify both feet follow the same opposing running phase for every Superior.
 	for id in Choice.SUPERIOR_LOOKS:
 		var actor = Rig.new(); root.add_child(actor); actor.setup(id, "player"); actor.set_process(false); actor.set_moving(true)
-		actor.walk_time = 0.0; actor._process(0.0)
-		var a_first: Vector2 = actor.target_a; var b_first: Vector2 = actor.target_b
-		actor.walk_time = 1.0 / 3.0; actor._process(0.0)
-		var a_opposite: Vector2 = actor.target_a; var b_opposite: Vector2 = actor.target_b
+		actor.pose16.gait_blend = 1.0; actor.pose16.stride_phase = PI * 0.5; actor._process(0.0)
+		var a_first: Vector2 = actor.leg_a.position; var b_first: Vector2 = actor.leg_b.position
+		actor.pose16.stride_phase = PI * 1.5; actor._process(0.0)
+		var a_opposite: Vector2 = actor.leg_a.position; var b_opposite: Vector2 = actor.leg_b.position
 		check(a_first.x < a_opposite.x and b_first.x > b_opposite.x and is_equal_approx(a_opposite.x-a_first.x,b_first.x-b_opposite.x), id + " has an equal opposing alternating gait")
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, id + " uses both costume-coordinated legs")
 		actor.free()
