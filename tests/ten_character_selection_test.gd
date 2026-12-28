@@ -101,7 +101,7 @@ func run_checks() -> void:
 	home._open_assassins()
 	await process_frame
 	var look_grid := home.find_child("TenCharacterGrid",true,false)
-	check(look_grid != null and look_grid.get_child_count() == 4 and home.find_child("LookCard_speed_30",true,false) == null, "home displays only the four current costumes")
+	check(look_grid != null and look_grid.get_child_count() == 10 and home.find_child("LookCard_speed_30",true,false) != null, "home displays ten Standard costumes including Rivet")
 	check(home.find_child("LookCard_shadow",true,false) != null and home.find_child("LookCard_standard",true,false) != null, "character cards include shadow and standard")
 	home._on_look_pressed("piper")
 	await process_frame
@@ -143,8 +143,9 @@ func run_checks() -> void:
 		guard.hp = 1
 		level.attack_cd = 0.0
 		var kills: int = level.kills
+		level.player_face = 0.0
 		level._auto_attack()
-		check(level.kills == kills, "melee does not kill before its impact")
+		check(level.kills == kills + 1, "aligned front strike lands immediately")
 		level._advance_melee16(0.40)
 		player._process(0.075)
 		check(level.kills == kills + 1, "selected weapon performs existing melee kill")

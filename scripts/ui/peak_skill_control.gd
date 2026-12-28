@@ -9,7 +9,7 @@ const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
 const SMOKE := preload("res://assets/ui/reference_selection4/smoke_reference.png")
 const LOGO := preload("res://assets/ui/peak_skills_logo.svg")
-const CONTROL_SIZE := Vector2(250, 286)
+const CONTROL_SIZE := Vector2(240, 244)
 const NO_POINTER := -999
 const MOUSE_POINTER := -2
 
@@ -30,7 +30,7 @@ func _ready() -> void:
 	size = CONTROL_SIZE
 	main_button = Button.new()
 	main_button.name = "PeakSkillsButton"
-	main_button.position = Vector2(0, 168)
+	main_button.position = Vector2(0, 126)
 	main_button.size = Vector2(118, 118)
 	main_button.focus_mode = Control.FOCUS_NONE
 	main_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -48,8 +48,8 @@ func _ready() -> void:
 	main_logo.size = Vector2(78, 78)
 	main_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_button.add_child(main_logo)
-	grenade_button = _choice("grenade", GRENADE, Vector2(0, 16))
-	smoke_button = _choice("smoke", SMOKE, Vector2(128, 16))
+	grenade_button = _choice("grenade", GRENADE, Vector2(0, 2))
+	smoke_button = _choice("smoke", SMOKE, Vector2(128, 2))
 	refresh()
 
 func _style(button: Button, color: Color, selected_now: bool, empty: bool = false) -> void:
@@ -77,13 +77,13 @@ func _choice(kind: String, texture: Texture2D, pos: Vector2) -> Button:
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = texture
-	icon.position = Vector2(28, 8)
+	icon.position = Vector2(28, 13)
 	icon.size = Vector2(56, 56)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(icon)
 	var label := Label.new()
 	label.name = "ChoiceLabel"
-	label.position = Vector2(2, 67)
+	label.position = Vector2(2, 68)
 	label.clip_text = true
 	label.size = Vector2(108, 30)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -142,6 +142,17 @@ func _hover(screen_point: Vector2) -> void:
 	if next != selected:
 		selected = next
 		refresh()
+		if not selected.is_empty():
+			Sfx.play("skill_select", -13.0)
+			var icon := (grenade_button if selected == "grenade" else smoke_button).get_node("ChoiceIcon") as TextureRect
+			icon.pivot_offset = icon.size * 0.5
+			if icon.has_meta("pulse"):
+				var previous: Tween = icon.get_meta("pulse")
+				if previous.is_valid(): previous.kill()
+			var pulse := icon.create_tween()
+			icon.set_meta("pulse", pulse)
+			pulse.tween_property(icon, "scale", Vector2.ONE * 1.09, 0.07)
+			pulse.tween_property(icon, "scale", Vector2.ONE, 0.10)
 
 func _release(screen_point: Vector2) -> void:
 	var kind := _choice_at(screen_point)

@@ -8,9 +8,13 @@ const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 # These two supplied characters are free for every account; old prices and
 # existing ownership records remain exactly as they were.
 const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
-# Keep historic IDs for ownership and saved stat bonuses. Only these four
-# cards can be selected. Ember Scout and Briar inherit starter and Shadow slots.
-const ACTIVE_STANDARDS := ["standard", "shadow", "tidal_ronin", "piper"]
+# Free access is independent from permanent ownership and paid locker rewards.
+static var free_roster := true
+const SCOUTS := {
+	"speed_10": "pilot", "health_10": "frog", "speed_20": "cherry",
+	"health_20": "wizard", "speed_30": "hardhat", "health_30": "panda"
+}
+const ACTIVE_STANDARDS := ["standard", "shadow", "speed_10", "health_10", "speed_20", "health_20", "speed_30", "health_30", "tidal_ronin", "piper"]
 const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk", "reef", "hollow", "bamboo", "hornet", "marsh", "astral", "relay", "crag"]
@@ -50,8 +54,8 @@ const WEAPON_PRICES := {
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
 const LOOK_LABELS := {
-	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Violet Runner", "health_10": "Golden Guard",
-	"speed_20": "Wrapped Runner", "health_20": "Fox Guard", "speed_30": "Electric Runner", "health_30": "Flame Guard",
+	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
+	"speed_20": "Cherry", "health_20": "Merlin", "speed_30": "Rivet", "health_30": "Patches",
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
 	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
 	# IDs stay tied to the original save slots; only the visible names/art change.
@@ -103,6 +107,7 @@ static func visible_slot(look: String) -> String:
 	return look if ACTIVE_STANDARDS.has(look) or SUPERIOR_LOOKS.has(look) else "standard"
 
 static func portrait_path(look: String) -> String:
+	if SCOUTS.has(look): return "res://assets/characters/scouts/%s.png" % SCOUTS[look]
 	if NEW_SKINS.has(look):
 		return "res://assets/characters/procedural16/%s/Preview.png" % NEW_SKINS[look]
 	if FREE_ADDED_LOOKS.has(look):
@@ -153,6 +158,7 @@ static func resolve_weapon(id: String) -> String:
 	return String(LEGACY_WEAPON_MAP.get(id, DEFAULT_WEAPON))
 
 static func _can_equip_look(id: String) -> bool:
+	if free_roster and (ACTIVE_STANDARDS.has(id) or SUPERIOR_LOOKS.has(id)): return true
 	if SUPERIOR_LOOKS.has(id):
 		return _saved_superior_unlocked(id)
 	return LOOKS.has(id) and _saved_standard_unlocked(id)

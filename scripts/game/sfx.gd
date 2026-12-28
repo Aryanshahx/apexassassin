@@ -31,6 +31,11 @@ func _ready() -> void:
 			streams[effect] = load(path)
 	# Tiny locally generated cues do not replace or overwrite the player's audio.
 	# They use the same sound switch and pooled voices as every existing effect.
+	streams["blade_air"] = _air(0.115, 0.48)
+	streams["throw_air"] = _air(0.21, 0.15)
+	streams["stealth_hit"] = _tone(132.0, 0.10)
+	streams["streak_claim"] = _tone(940.0, 0.16, true)
+	streams["skill_select"] = _tone(520.0, 0.05, true)
 	streams["outcome_tick"] = _tone(680.0, 0.035)
 	streams["revive_power"] = _tone(440.0, 0.22, true)
 	get_tree().node_added.connect(_register_button)
@@ -41,6 +46,24 @@ func _ready() -> void:
 	var background_music := BackgroundMusicScript.new()
 	background_music.name = "BackgroundMusic"
 	add_child(background_music)
+
+# Generate once at startup. A local RNG keeps the gameplay seed untouched.
+func _air(seconds: float, cutoff: float) -> AudioStreamWAV:
+	var stream := AudioStreamWAV.new()
+	stream.mix_rate = 22050
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	var count := roundi(seconds * stream.mix_rate)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 734
+	var air := 0.0
+	for i in count:
+		var t := float(i) / count
+		air = lerpf(air, noise.randf_range(-1.0, 1.0), cutoff * (1.0 - 0.75 * t))
+		pcm.encode_s16(i * 2, roundi(air * 28500.0 * sin(PI * t)))
+	stream.data = pcm
+	return stream
 
 func _tone(frequency: float, seconds: float, rising: bool = false) -> AudioStreamWAV:
 	var rate := 22050

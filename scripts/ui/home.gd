@@ -1,5 +1,6 @@
 extends Control
 
+const ActionSkin := preload("res://scripts/ui/action_skin.gd")
 const FONT := preload("res://assets/fonts/Baloo2.ttf")
 const REFERENCE_FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const REFERENCE_ART := "res://assets/ui/reference_selection4/"
@@ -793,9 +794,7 @@ func _build_start() -> void:
 	b.name = "StartGameButton"
 	start_button = b
 	b.size = Vector2(496, 140)
-	b.add_theme_stylebox_override("normal", _raised_box(Color("ffca45"), Color("94550c"), 27, 6))
-	b.add_theme_stylebox_override("hover", _raised_box(Color("ffdc72"), Color("a8620d"), 27, 6))
-	b.add_theme_stylebox_override("pressed", _raised_box(Color("eaaa2e"), Color("74420b"), 27, 6))
+	ActionSkin.apply(b, Color("ffca38"), 33)
 	b.pressed.connect(func(): GameState.start_level(GameState.current_level))
 	b.clip_contents = true
 	b.pivot_offset = b.size * 0.5
@@ -815,21 +814,28 @@ func _build_start() -> void:
 	shine.material = material
 	b.add_child(shine)
 	shine.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var title := _font(58, 0)
+	var title := _reference_label(53, 0)
 	title.name = "StartGameTitle"
 	title.text = "START GAME"
 	title.add_theme_color_override("font_color", Color("281b0d"))
-	title.position = Vector2(0, 3)
-	title.size = Vector2(496, 76)
+	title.position = Vector2(0, 7)
+	title.size = Vector2(496, 72)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(title)
-	var lv := _font(28, 0)
+	var badge := Panel.new()
+	badge.position = Vector2(90, 79)
+	badge.size = Vector2(316, 39)
+	badge.add_theme_stylebox_override("panel", _box(Color("ad5708"), Color("ffdf73"), 18, 2))
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(badge)
+	var lv := _reference_label(23, 0)
 	lv.name = "CurrentLevelLabel"
 	lv.text = "BONUS AFTER LEVEL %d" % GameState.pending_bonus_level if GameState.pending_bonus_level > 0 else "LEVEL %d" % GameState.current_level
-	lv.add_theme_color_override("font_color", Color("754419"))
-	lv.position = Vector2(0, 87)
-	lv.size = Vector2(496, 40)
+	lv.position = badge.position
+	lv.size = badge.size
+	lv.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(lv)
@@ -1374,7 +1380,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
 	var superior := FiveLooks.SUPERIOR_LOOKS.has(id)
-	var locked := (not GameState.is_superior_unlocked(id)) if superior else (not GameState.is_standard_unlocked(id))
+	var locked := not FiveLooks.free_roster and not (GameState.is_superior_unlocked(id) if superior else GameState.is_standard_unlocked(id))
 	card.add_theme_stylebox_override("panel", _reference_style("character_card_selected.png" if selected else "character_card.png"))
 	var picture := Button.new()
 	picture.name = "PortraitButton"
@@ -1440,10 +1446,10 @@ func _on_look_pressed(id: String) -> void:
 	if not FiveLooks.ACTIVE_STANDARDS.has(id) and not FiveLooks.SUPERIOR_LOOKS.has(id): return
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
-	if FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):
+	if not FiveLooks.free_roster and FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):
 		_confirm_superior(id)
 		return
-	if FiveLooks.LOOKS.has(id) and not GameState.is_standard_unlocked(id):
+	if not FiveLooks.free_roster and FiveLooks.LOOKS.has(id) and not GameState.is_standard_unlocked(id):
 		_confirm_standard(id)
 		return
 	_equip_look(id)
@@ -1592,14 +1598,14 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var kind := String(item[0])
 		var panel := Panel.new()
 		panel.name = "GrenadeSkillCard" if kind == "grenade" else "SmokeSkillCard"
-		panel.custom_minimum_size = Vector2(0, 252)
+		panel.custom_minimum_size = Vector2(0, 196)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", _reference_style("peak_card_grenade.png" if kind == "grenade" else "peak_card_smoke.png"))
+		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		panel.add_theme_stylebox_override("panel", _raised_box(Color("0845a8"), Color("39c7ff"), 21, 3))
 		row.add_child(panel)
 		var icon := _reference_image(String(item[2]), "SkillArtwork")
-		icon.anchor_left = 0.5; icon.anchor_right = 0.5
-		icon.offset_left = -48; icon.offset_right = 48
-		icon.offset_top = 5; icon.offset_bottom = 88
+		icon.position = Vector2(12, 14)
+		icon.size = Vector2(80, 80)
 		panel.add_child(icon)
 		var label := _reference_label(20, 3)
 		label.name = "PeakSkillName"
@@ -1607,7 +1613,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.anchor_right = 1.0
-		label.offset_left = 5; label.offset_right = -5; label.offset_top = 86; label.offset_bottom = 116
+		label.offset_left = 91; label.offset_right = -6; label.offset_top = 20; label.offset_bottom = 51
 		panel.add_child(label)
 		var count := GameState.peak_skill_count(kind)
 		var capacity := GameState.peak_upgrade_level(kind, "capacity")
@@ -1616,7 +1622,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		stock.text = "READY %d/%d   RESERVE %d" % [mini(count, capacity), capacity, maxi(0, count - capacity)]
 		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		stock.anchor_right = 1.0
-		stock.offset_left = 2; stock.offset_right = -2; stock.offset_top = 118; stock.offset_bottom = 145
+		stock.offset_left = 91; stock.offset_right = -6; stock.offset_top = 56; stock.offset_bottom = 82
 		stock.clip_text = true
 		panel.add_child(stock)
 		# One large upgrade action plus a separately priced, right-hand refill.
@@ -1624,7 +1630,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		upgrade.name = "OpenGrenadeUpgrade" if kind == "grenade" else "OpenSmokeUpgrade"
 		upgrade.text = "UPGRADE"
 		upgrade.anchor_right = 1.0
-		upgrade.offset_left = 10; upgrade.offset_right = -126; upgrade.offset_top = 148; upgrade.offset_bottom = 244
+		upgrade.offset_left = 10; upgrade.offset_right = -126; upgrade.offset_top = 96; upgrade.offset_bottom = 192
 		_thin_skill_action16(upgrade)
 		upgrade.add_theme_font_size_override("font_size", 21)
 		upgrade.tooltip_text = "Open %s carry and area upgrades" % kind
@@ -1635,7 +1641,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		var amount := int(GameState.PEAK_SKILL_PRICES[kind])
 		refill.text = "+ %d" % amount
 		refill.anchor_left = 1.0; refill.anchor_right = 1.0
-		refill.offset_left = -118; refill.offset_right = -10; refill.offset_top = 148; refill.offset_bottom = 244
+		refill.offset_left = -118; refill.offset_right = -10; refill.offset_top = 96; refill.offset_bottom = 192
 		_thin_skill_action16(refill)
 		refill.add_theme_font_size_override("font_size", 18)
 		_selection_price_icon(refill, "cash", "Refill +1 %s for %d cash" % [kind, amount])
@@ -1949,24 +1955,40 @@ func _equip_weapon(id: String) -> void:
 func _open_win_streak() -> void:
 	var content := _reference_screen_base("Win Streak")
 	overlay.name = "WinStreakOverlay"
-	var intro := _reference_label(23, 3, Color("d4f5ff"))
-	intro.name = "WinStreakIntro"
-	intro.text = "WIN LEVELS IN A ROW  •  YOUR EARNED PRIZES ARE SAFE"
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(intro)
-	streak_status = _reference_label(29, 4, Color("ffe255"))
+	var summary := Panel.new()
+	summary.name = "StreakSummary"
+	summary.custom_minimum_size = Vector2(0, 122)
+	summary.add_theme_stylebox_override("panel", _raised_box(Color("073278"), Color("36bfff"), 23, 3))
+	content.add_child(summary)
+	var flame := TextureRect.new()
+	flame.texture = STREAK_FIRE
+	flame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	flame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	flame.position = Vector2(15, 10)
+	flame.size = Vector2(90, 99)
+	flame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	summary.add_child(flame)
+	streak_status = _reference_label(31, 3, Color("ffe575"))
 	streak_status.name = "WinStreakStatus"
-	streak_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	streak_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	streak_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	streak_status.custom_minimum_size = Vector2(0, 72)
-	content.add_child(streak_status)
-	var explanation := _reference_label(19, 2, Color("d9f4ff"))
-	explanation.name = "WinStreakExplanation"
-	explanation.text = "TAP A GLOWING NUMBER TO CLAIM  •  SAVED EVEN AFTER A LOSS"
-	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(explanation)
+	streak_status.anchor_right = 1.0
+	streak_status.offset_left = 118; streak_status.offset_right = -12
+	streak_status.offset_top = 4; streak_status.offset_bottom = 82
+	summary.add_child(streak_status)
+	var bar := HBoxContainer.new()
+	bar.name = "CycleProgress"
+	bar.anchor_right = 1.0
+	bar.offset_left = 118; bar.offset_right = -24
+	bar.offset_top = 84; bar.offset_bottom = 99
+	bar.add_theme_constant_override("separation", 6)
+	summary.add_child(bar)
+	var phase: int = GameState.streak_cycle_win()
+	for i in GameState.WIN_STREAK_CYCLE:
+		var pip := Panel.new()
+		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pip.add_theme_stylebox_override("panel", _box(Color("ffce3b") if i < phase else Color("1455a0"), Color("032157"), 6, 1))
+		bar.add_child(pip)
 	var road_frame := PanelContainer.new()
 	road_frame.name = "WinStreakRoadFrame"
 	road_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1981,12 +2003,12 @@ func _open_win_streak() -> void:
 	road_margin.add_child(road_content)
 	var road_title := _reference_label(30, 4, Color("ffe169"))
 	road_title.name = "WinStreakRoadTitle"
-	road_title.text = "THE ROAD TO 30"
+	road_title.text = "30 WINS  •  9 KEYS"
 	road_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	road_content.add_child(road_title)
 	var road_subtitle := _reference_label(18, 2, Color("c8edff"))
 	road_subtitle.name = "WinStreakRoadSubtitle"
-	road_subtitle.text = "Rewards repeat every 7 wins  •  30 wins earns 9 keys"
+	road_subtitle.text = "Tap green rewards to collect. Earned prizes survive a loss."
 	road_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	road_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	road_content.add_child(road_subtitle)
@@ -2001,8 +2023,22 @@ func _sync_streak_badge() -> void:
 
 func _refresh_streak_screen(message: String = "") -> void:
 	if not is_instance_valid(streak_status): return
-	var phase: int = GameState.streak_cycle_win()
-	streak_status.text = message if not message.is_empty() else ("CURRENT STREAK: %d WINS  •  CYCLE %d / 7" % [GameState.win_streak, phase])
+	var wins: int = GameState.win_streak
+	var phase: int = wins % GameState.WIN_STREAK_CYCLE
+	var gap := 7
+	var next_label := ""
+	for milestone in GameState.WIN_STREAK_MILESTONES:
+		if int(milestone.wins) <= phase: continue
+		gap = int(milestone.wins) - phase
+		var unit := "cash" if milestone.kind == "cash" else ("gems" if milestone.kind == "diamonds" else "key")
+		next_label = "%d %s" % [int(milestone.amount), unit]
+		break
+	if wins < 30 and wins + gap >= 30:
+		gap = 30 - wins
+		next_label = "9 keys"
+	var caption := "%d %s   •   %s in %d more" % [wins, "WIN" if wins == 1 else "WINS", next_label, gap]
+	streak_status.text = message if not message.is_empty() else caption
+	streak_status.add_theme_font_size_override("font_size", 29 if streak_status.text.length() <= 34 else 21)
 	if is_instance_valid(streak_road):
 		var counts := {}; var available := {}
 		for win in range(1, 31):
@@ -2028,7 +2064,8 @@ func _claim_streak_node(win: int) -> void:
 	var kind := String(reward.kind)
 	var label := "KEYS" if kind == "key" else ("CASH" if kind == "cash" else "DIAMONDS")
 	_refresh_streak_screen("+%d %s COLLECTED!" % [int(reward.amount), label])
-	Sfx.play("upgrade")
+	streak_road.celebrate(win)
+	Sfx.play("streak_claim", -6.0)
 
 func _process(_delta: float) -> void:
 	# This also covers a balance change made by another system while a menu is

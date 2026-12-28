@@ -263,6 +263,10 @@ var pause_btn: Button
 var target_icon: TextureRect
 var gem_icon: TextureRect
 var money_icon: TextureRect
+var strike_flash := 0.0
+var strike_point := Vector2.ZERO
+var strike_angle := 0.0
+var strike_silent := false
 var peak_control: Control
 var peak_visual: Node2D
 var peak_aim_help: Label
@@ -459,7 +463,7 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	if is_instance_valid(peak_control):
 		var skill_scale := minf(s, safe.size.y / 420.0)
 		peak_control.scale = Vector2.ONE * skill_scale
-		peak_control.position = Vector2(safe.position.x + 16.0 * skill_scale, safe.end.y - (286.0 + 16.0) * skill_scale)
+		peak_control.position = Vector2(safe.position.x + 16.0 * skill_scale, safe.end.y - (peak_control.size.y + 16.0) * skill_scale)
 	if is_instance_valid(peak_aim_help):
 		peak_aim_help.scale = Vector2.ONE * s
 		peak_aim_help.position = Vector2(safe.position.x + 150.0 * s, safe.end.y - 102.0 * s)
@@ -1872,9 +1876,13 @@ func _advance_melee16(delta: float) -> void:
 		attack_cd = GameState.attack_cooldown()
 		player_rig.set_moving(false)
 		player_rig.play_anim("attack", true)
+		Sfx.play("blade_air", -11.0)
 	# The animation and this impact use the same configurable speed factor.
 	attack_elapsed16 += time_left * player_rig.attack_speed16
-	if attack_elapsed16 + 0.000001 < MELEE_IMPACT16: return
+	# Face-to-face contact lands on the first aligned frame. The swing
+	# continues visually. A rear strike retains its timed impact.
+	var frontal := not rear_strike16 and Vector2.from_angle(g.face).dot(player_pos - Vector2(g.pos)) >= 0.0
+	if not frontal and attack_elapsed16 + 0.000001 < MELEE_IMPACT16: return
 	var index := attack_target16
 	var started_behind := rear_strike16
 	_cancel_melee16()  # Clear before signals/win transitions can re-enter.
@@ -1883,7 +1891,12 @@ func _advance_melee16(delta: float) -> void:
 	# Keep the existing one-hit and silent-backstab rules and all loot saves.
 	var from_behind := started_behind or _behind_guard(g)
 	var unaware: bool = g.state != GState.ALERT
+	strike_point = g.pos
+	strike_angle = (strike_point - player_pos).angle()
+	strike_silent = from_behind and unaware
+	strike_flash = 0.18
 	Sfx.play("stab")
+	if strike_silent: Sfx.play("stealth_hit", -9.0)
 	GameState.vibrate(18)
 	if from_behind and unaware: backstabs += 1
 	g.hp = 0
@@ -2954,8 +2967,11 @@ func _damage_player(amount: float, poison_tick := false) -> bool:
 	damage_taken += 1
 	invuln = 0.35
 	_update_player_health_bar()
-	_cancel_melee16()
-	player_rig.play_anim("hurt", true)
+	# Nonlethal contact still costs HP. Do not restart a committed swing
+	# when an alert guard fires during the 150 ms before impact.
+	if player_hp <= 0.0 or not attack_started16:
+		_cancel_melee16()
+		player_rig.play_anim("hurt", true)
 	effects.append({"pos": player_pos, "t": 0.3, "max": 0.3, "kind": "poison_hurt" if poison_tick else "hurt"})
 	Sfx.play("hurt")
 	GameState.vibrate(60)
@@ -3044,6 +3060,7 @@ func _update_loot_particles(delta: float) -> void:
 			loot_particles.remove_at(i)
 
 func _update_effects(delta: float) -> void:
+	strike_flash = maxf(0.0, strike_flash - delta)
 	# Blood is level-permanent; only transient, non-kill effects expire.
 	for i in range(effects.size() - 1, -1, -1):
 		effects[i].t -= delta
@@ -3212,6 +3229,7 @@ func _use_peak_skill(kind: String) -> void:
 	# Freeze the area at release so visuals, blast damage and sight agree even
 	# if some other UI changes the upgrade while a projectile is in flight.
 	var effect_radius := peak_skill_radius(kind)
+	Sfx.play("throw_air", -9.0)
 	if kind == "grenade":
 		# Destination is the nearest enemy's position at release; enemies can
 		# still move during the flight, and existing blast/cover rules apply.
@@ -3325,6 +3343,15 @@ func _draw() -> void:
 		var thickness := 5.0 if ability in ["bomber", "boss"] else 3.0
 		draw_line(b.pos - b.vel.normalized() * 14, b.pos, colour, thickness)
 		draw_circle(b.pos, thickness, colour)
+	# A tight fan of glints at the actual hit point, independent of loot.
+	if strike_flash > 0.0:
+		var fade := strike_flash / 0.18
+		var ink := Color("72fff0") if strike_silent else Color("ffdb74")
+		ink.a = fade
+		for ray in 5:
+			var axis := Vector2.from_angle(strike_angle + (ray - 2) * 0.63)
+			var tip := strike_point + axis * (10.0 + (1.0 - fade) * (32.0 if ray % 2 == 0 else 22.0))
+			draw_line(tip - axis * (14.0 * fade), tip, ink, 1.0 + 3.0 * fade, true)
 	# Effects.
 	for e in effects:
 		if not bool(e.get("loot_text_visible", true)): continue

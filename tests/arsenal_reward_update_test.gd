@@ -52,6 +52,8 @@ func swipe(at: Vector2, delta: Vector2) -> void:
 	await process_frame
 
 func _run() -> void:
+	# This isolated fixture exercises permanent purchases with free access off.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing to run outside a declared disposable data root")

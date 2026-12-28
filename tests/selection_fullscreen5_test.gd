@@ -88,6 +88,8 @@ func inspect_mock_safe_area(home: Control, screen: Vector2i, category: String) -
 	await process_frame; await process_frame; await process_frame
 
 func _run() -> void:
+	# This isolated fixture exercises permanent purchases with free access off.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing fullscreen selection test outside disposable user data"); quit(1); return

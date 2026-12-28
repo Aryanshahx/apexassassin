@@ -155,7 +155,7 @@ func _run() -> void:
 	home._open_assassins()
 	await process_frame
 	var grid := home.find_child("TenCharacterGrid", true, false)
-	check(grid != null and grid.get_child_count() == 4, "character selection has four active Standard looks")
+	check(grid != null and grid.get_child_count() == Choice.ACTIVE_STANDARDS.size(), "all active Standard looks are available")
 	if grid != null:
 		for card in grid.get_children():
 			var look_id := String(card.name).trim_prefix("LookCard_")

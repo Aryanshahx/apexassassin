@@ -51,6 +51,8 @@ func dismiss(node: Node) -> void:
 	if is_instance_valid(node): node.emit_signal("confirmed")
 
 func _run() -> void:
+	# This isolated fixture exercises permanent purchases with free access off.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing test outside declared disposable data root"); quit(1); return

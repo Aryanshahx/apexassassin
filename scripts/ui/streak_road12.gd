@@ -9,7 +9,7 @@ const DIAMOND := preload("res://assets/ui/shop/shop_foreground_diamond.png")
 const KEY := preload("res://assets/ui/v72/key.png")
 const LAST_WIN := 30
 const COLUMNS := 5
-const ROW_HEIGHT := 137.0
+const ROW_HEIGHT := 133.0
 const HIT_SIZE := 108.0
 var current_streak := 0
 var cycle_length := 7
@@ -18,6 +18,14 @@ var pending: Dictionary = {}
 var claimable: Dictionary = {}
 var clock := 0.0
 var hit_targets: Dictionary = {}
+var burst_win := -1
+var burst_age := 1.0
+var _paint_wait := 0.0
+
+func celebrate(win: int) -> void:
+	burst_win = win
+	burst_age = 0.0
+	queue_redraw()
 
 func configure(value: int, rewards: Array, cycle: int, counts: Dictionary = {}, available: Dictionary = {}) -> void:
 	current_streak = maxi(0, value)
@@ -38,7 +46,7 @@ func reward_at(win: int) -> Dictionary:
 
 func _ready() -> void:
 	name = "WinStreakRoad"
-	custom_minimum_size = Vector2(0, 1014)
+	custom_minimum_size = Vector2(0, ROW_HEIGHT * 6.0)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	resized.connect(_layout_hit_targets)
@@ -75,56 +83,92 @@ func _node_selected(win: int) -> void:
 func _process(delta: float) -> void:
 	if delta < 0.0 or not is_visible_in_tree(): return
 	clock = fposmod(clock + delta, 1000.0)
-	queue_redraw()
+	burst_age += delta
+	_paint_wait -= delta
+	if _paint_wait <= 0.0:
+		_paint_wait = 1.0 / 30.0
+		queue_redraw()
 
 func point_for(win: int) -> Vector2:
-	var row := win / COLUMNS
-	var column := win % COLUMNS
-	if row % 2 == 1: column = COLUMNS - 1 - column
-	if win == LAST_WIN: column = 2
-	var edge := 52.0
-	var usable := maxf(1.0, size.x - edge * 2.0)
-	return Vector2(edge + usable * float(column) / float(COLUMNS - 1), 76.0 + float(row) * ROW_HEIGHT)
+	if win == 0: return Vector2(12, 12)
+	var row := (win - 1) / COLUMNS
+	var col := (win - 1) % COLUMNS
+	if row % 2 == 1: col = COLUMNS - 1 - col
+	var edge := 60.0
+	return Vector2(edge + (size.x - 2.0 * edge) * col / (COLUMNS - 1), (row + 0.5) * ROW_HEIGHT)
 
 func _text(text: String, center: Vector2, width: float, font_size: int, color: Color, outline: int = 3) -> void:
 	var baseline := Vector2(center.x - width * 0.5, center.y + float(font_size) * 0.35)
 	draw_string_outline(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, outline, Color("082046"))
 	draw_string(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
 
+# Cache the few tile styles instead of allocating per milestone per frame.
+var _tiles := {}
+func _tile(edge: Color, fill: Color) -> StyleBoxFlat:
+	var key := edge.to_rgba32()
+	if not _tiles.has(key):
+		var style := StyleBoxFlat.new()
+		style.bg_color = fill
+		style.border_color = edge
+		style.set_corner_radius_all(20)
+		style.set_border_width_all(3)
+		style.shadow_color = Color("00163e")
+		style.shadow_offset = Vector2(0, 4)
+		style.shadow_size = 1
+		_tiles[key] = style
+	return _tiles[key]
+
 func _draw() -> void:
 	var reached := mini(current_streak, LAST_WIN)
-	for n in range(LAST_WIN):
-		var a := point_for(n); var b := point_for(n + 1)
-		draw_line(a + Vector2(0, 4), b + Vector2(0, 4), Color("001c52"), 21.0, true)
-		draw_line(a, b, Color("ffbe31") if n < reached else Color("29649d"), 12.0, true)
-		draw_line(a, b, Color("fff1a5") if n < reached else Color("5a9dcc"), 3.0, true)
-	for n in range(LAST_WIN + 1):
-		var center := point_for(n)
+	var pulse := 0.5 + 0.5 * sin(clock * 4.2)
+	for n in range(1, LAST_WIN):
+		var a := point_for(n)
+		var b := point_for(n + 1)
+		draw_line(a, b, Color("021e53"), 15, true)
+		draw_line(a, b, Color("ffca44") if n < reached else Color("2165ae"), 8, true)
+	for n in range(1, LAST_WIN + 1):
+		var pos := point_for(n)
 		var reward := reward_at(n)
 		var count := int(pending.get(str(n), 0))
-		var complete := n <= reached
+		var ready := count > 0 and bool(claimable.get(str(n), false))
+		var here := n == reached
+		var passed := n <= reached
+		var gold := Color("ffda59")
+		if reward.is_empty():
+			if here: draw_circle(pos, 31 + pulse * 4, Color(1, 0.8, 0.2, 0.22), true, -1, true)
+			draw_circle(pos + Vector2(0, 3), 24, Color("001843"), true, -1, true)
+			draw_circle(pos, 24, gold if passed else Color("4287ca"), true, -1, true)
+			draw_circle(pos, 20, Color("c77409") if passed else Color("123f83"), true, -1, true)
+			_text(str(n), pos, 46, 22, Color.WHITE, 2)
+			continue
+		var edge := Color("96ff8a") if ready else (gold if passed or count > 0 else Color("4b9ee7"))
+		var fill := Color("087854") if ready else (Color("164797") if edge == gold else Color("103c80"))
+		if n == LAST_WIN and not ready:
+			edge = Color("ffb842")
+			fill = Color("643184")
+		var tile := Rect2(pos - Vector2(51, 55), Vector2(102, 110))
+		if ready or here:
+			draw_style_box(_tile(Color("94ff7366") if ready else Color("ffda5955"), Color("092753")), tile.grow(3 + 3 * pulse))
+		draw_style_box(_tile(edge, fill), tile)
+		var target: Button = hit_targets[n]
+		if target.has_focus() or target.is_pressed():
+			draw_arc(pos, 58, 0, TAU, 40, Color.WHITE, 2, true)
+		_text(str(n), pos + Vector2(0, -38), 90, 22, Color.WHITE, 2)
+		var kind := String(reward.kind)
+		var icon: Texture2D = CASH if kind == "cash" else (DIAMOND if kind == "diamonds" else KEY)
+		var icon_size := icon.get_size() * (47.0 / maxf(icon.get_width(), icon.get_height()))
+		var lift := 4.0 * pulse if ready else 0.0
+		draw_texture_rect(icon, Rect2(pos - icon_size * 0.5 - Vector2(0, lift), icon_size), false)
+		var suffix := "CASH" if kind == "cash" else ("GEMS" if kind == "diamonds" else ("KEYS" if int(reward.amount) != 1 else "KEY"))
+		_text("%d %s" % [int(reward.amount), suffix], pos + Vector2(0, 36), 98, 17, gold if n == LAST_WIN else Color.WHITE, 2)
 		if count > 0:
-			var glow := 33.0 + 2.0 * sin(clock * 3.4)
-			draw_circle(center, glow, Color(0.36, 1.0, 0.35, 0.24), true, -1.0, true)
-			draw_arc(center, 29.0, 0.0, TAU, 36, Color("92ff6c") if bool(claimable.get(str(n), false)) else Color("ffd45e"), 3.0, true)
-		elif n == reached:
-			draw_circle(center, 31.0, Color(1.0, 0.67, 0.10, 0.20), true, -1.0, true)
-		draw_circle(center + Vector2(0, 4), 25.0, Color("001b49"), true, -1.0, true)
-		draw_circle(center, 25.0, Color("ffde62") if complete or count > 0 else Color("71bdec"), true, -1.0, true)
-		draw_circle(center, 20.0, Color("b95e08") if complete or count > 0 else Color("124780"), true, -1.0, true)
-		_text(str(n), center, 46, 22, Color.WHITE)
-		if count > 1:
-			_text("x%d" % count, center + Vector2(31, -23), 54, 15, Color("e8ff9c"), 2)
-		if not reward.is_empty():
-			var kind := String(reward.kind)
-			var icon: Texture2D = CASH if kind == "cash" else (DIAMOND if kind == "diamonds" else KEY)
-			# Home's portrait-shaped key is also used on this road, without
-			# stretching it into a square.
-			var height := 50.0
-			var width := height * float(icon.get_width()) / maxf(1.0, float(icon.get_height()))
-			width = minf(width, 50.0)
-			draw_texture_rect(icon, Rect2(center + Vector2(-width * 0.5, -74), Vector2(width, height)), false, Color.WHITE if complete or count > 0 else Color(0.68, 0.75, 0.88))
-			var suffix := "CASH" if kind == "cash" else ("GEMS" if kind == "diamonds" else ("KEYS" if int(reward.amount) > 1 else "KEY"))
-			_text("%d %s" % [int(reward.amount), suffix], center + Vector2(0, 43), 104, 15, Color("ffed88") if complete or count > 0 else Color("c8e4ff"), 2)
-		elif n == 0:
-			_text("START", center + Vector2(0, 43), 95, 15, Color("bdeeff"), 2)
+			var badge := pos + Vector2(38, -42)
+			draw_circle(badge, 15, Color("062548"), true, -1, true)
+			draw_circle(badge, 13, Color("32ba5c") if ready else Color("d97916"), true, -1, true)
+			_text("!" if count == 1 else ("9+" if count > 9 else str(count)), badge, 28, 15, Color.WHITE, 1)
+	if burst_age < 0.45:
+		var t := burst_age / 0.45
+		for i in 10:
+			var dir := Vector2.from_angle(TAU * i / 10)
+			var p := point_for(burst_win) + dir * (26 + 44 * t)
+			draw_circle(p, 4 * (1 - t), Color(1, 0.95, 0.48, 1 - t))

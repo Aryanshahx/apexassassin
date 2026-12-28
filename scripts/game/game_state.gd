@@ -503,6 +503,7 @@ func is_standard_unlocked(id: String) -> bool:
 
 func buy_standard(id: String, cost: int) -> bool:
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if catalogue.free_roster: return false
 	if not catalogue.LOOKS.has(id) or int(catalogue.STANDARD_COSTS[id]) != cost or cost <= 0 or is_standard_unlocked(id) or cash < cost:
 		return false
 	cash -= cost
@@ -520,6 +521,7 @@ func buy_superior(id: String, cost: int) -> bool:
 	# The caller supplies the published price; validate it against one canonical
 	# catalogue so no arbitrary/negative cost can bypass the diamond balance.
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if catalogue.free_roster: return false
 	if not catalogue.SUPERIOR_LOOKS.has(id) or int(catalogue.SUPERIOR_COSTS[id]) != cost or is_superior_unlocked(id) or gems < cost:
 		return false
 	gems -= cost

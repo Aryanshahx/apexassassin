@@ -5,14 +5,15 @@ signal victory_finished
 signal revive_requested(attempt: int, paid: bool)
 signal home_requested
 
+const ActionSkin := preload("res://scripts/ui/action_skin.gd")
 const DESIGN := Vector2(720, 1280)
 const FONT := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const BG := preload("res://assets/ui/reference_selection4/blue_skull_background.png")
 const RIBBON_WIN := preload("res://assets/ui/outcome15/ribbon_green.svg")
 const RIBBON_LOSS := preload("res://assets/ui/outcome15/ribbon_red.svg")
-const GREEN_BUTTON := preload("res://assets/ui/reference_selection4/button_green.png")
-const GOLD_BUTTON := preload("res://assets/ui/reference_selection4/button_gold.png")
-const BLUE_BUTTON := preload("res://assets/ui/reference_selection4/button_blue9.png")
+const GREEN_BUTTON := Color("17c677")
+const GOLD_BUTTON := Color("ffca38")
+const BLUE_BUTTON := Color("167edf")
 const CASH := preload("res://assets/ui/shop_settings9/cash_foreground.png")
 const DIAMOND := preload("res://assets/ui/shop_settings9/diamond_foreground.png")
 const KEY := preload("res://assets/ui/v72/key.png")
@@ -291,16 +292,7 @@ func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, valu
 	plus_text.add_theme_color_override("font_color", Color("063878"))
 	return [box, label]
 
-func _button_style(texture: Texture2D) -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = texture
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 5
-	return style
-
-func _button(parent: Control, node_name: String, text: String, pos: Vector2, extent: Vector2, texture: Texture2D, callback: Callable, font_size: int) -> Button:
+func _button(parent: Control, node_name: String, text: String, pos: Vector2, extent: Vector2, fill: Color, callback: Callable, font_size: int) -> Button:
 	# Pulse a parent independently of the real button's 94% press animation.
 	var pulse_group := Control.new()
 	pulse_group.name = node_name + "Pulse"
@@ -321,20 +313,22 @@ func _button(parent: Control, node_name: String, text: String, pos: Vector2, ext
 	button.set_meta("apex_press_scale", 0.94)
 	button.add_theme_font_override("font", FONT)
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_constant_override("outline_size", 6)
+	button.add_theme_constant_override("outline_size", 4)
 	button.add_theme_color_override("font_outline_color", Color("06132c"))
 	for item in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
 		button.add_theme_color_override(item, Color.WHITE)
-	for item in ["normal", "hover", "pressed", "disabled"]:
-		button.add_theme_stylebox_override(item, _button_style(texture))
-	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	ActionSkin.apply(button, fill)
+	if fill == GOLD_BUTTON:
+		button.add_theme_constant_override("outline_size", 0)
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color", "font_focus_color", "font_hover_pressed_color"]:
+			button.add_theme_color_override(key, Color("412200"))
 	button.pressed.connect(callback)
 	pulse_group.add_child(button)
 	return button
 
 func _icon_margin(button: Button) -> void:
 	for key in ["normal", "hover", "pressed", "disabled"]:
-		var style := button.get_theme_stylebox(key) as StyleBoxTexture
+		var style := button.get_theme_stylebox(key) as StyleBoxFlat
 		if style != null: style.content_margin_left = 85.0
 
 func _shine(button: Button) -> void:
@@ -443,7 +437,7 @@ func _build_win(cash_icon: Texture2D) -> void:
 	pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(pointer)
 	primary_action = _button(stage, "RewardedCollect", "COLLECT 2x", Vector2(26, 1023), Vector2(668, 118), GOLD_BUTTON, _on_collect_ad, 47)
-	_texture(primary_action, "PlayIcon", PLAY, Vector2(27, 23), Vector2(68, 68))
+	_texture(primary_action, "PlayIcon", PLAY, Vector2(29, 26), Vector2(58, 58))
 	ad_cash_icon = _texture(primary_action, "RewardCashIcon", cash_icon, Vector2(420, 26), Vector2(52, 59))
 	_icon_margin(primary_action)
 	_shine(primary_action)
@@ -473,11 +467,11 @@ func _build_loss(diamond_icon: Texture2D) -> void:
 	ring_number = _label(ring, "ReviveSeconds", "10", Vector2(50, 63), Vector2(272, 240), 162, 10)
 	ring_number.pivot_offset = ring_number.size * 0.5
 	primary_action = _button(stage, "DiamondRevive", str(GameState.REVIVE_DIAMOND_COST), Vector2(22, 1014), Vector2(331, 132), GREEN_BUTTON, _on_diamond_revive, 64)
-	_texture(primary_action, "DiamondIcon", diamond_icon, Vector2(40, 22), Vector2(80, 80))
+	_texture(primary_action, "DiamondIcon", diamond_icon, Vector2(45, 26), Vector2(72, 72))
 	_icon_margin(primary_action)
 	_shine(primary_action)
 	secondary_action = _button(stage, "RewardedRevive", "FREE", Vector2(367, 1014), Vector2(331, 132), GOLD_BUTTON, _on_free_revive, 61)
-	_texture(secondary_action, "PlayIcon", PLAY, Vector2(38, 30), Vector2(72, 72))
+	_texture(secondary_action, "PlayIcon", PLAY, Vector2(32, 30), Vector2(65, 65))
 	_icon_margin(secondary_action)
 	_shine(secondary_action)
 	no_thanks = Button.new()
@@ -487,10 +481,10 @@ func _build_loss(diamond_icon: Texture2D) -> void:
 	no_thanks.focus_mode = Control.FOCUS_ALL
 	no_thanks.set_meta("apex_press_scale", 0.94)
 	no_thanks.add_theme_font_override("font", FONT)
-	no_thanks.add_theme_font_size_override("font_size", 43)
-	no_thanks.add_theme_constant_override("outline_size", 6)
+	no_thanks.add_theme_font_size_override("font_size", 34)
+	no_thanks.add_theme_constant_override("outline_size", 3)
 	no_thanks.add_theme_color_override("font_outline_color", Color("06132c"))
-	for item in ["normal", "hover", "pressed", "disabled", "focus"]: no_thanks.add_theme_stylebox_override(item, StyleBoxEmpty.new())
+	ActionSkin.apply(no_thanks, Color("205298"), 22)
 	for item in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
 		no_thanks.add_theme_color_override(item, Color.WHITE)
 	no_thanks.pressed.connect(_request_final_defeat)
@@ -646,7 +640,7 @@ func _update_multiplier(index: int, tick: bool) -> void:
 		_last_section = index
 	var amount := int(data.get("base_cash", 0)) * selected_multiplier
 	var prefix := "COLLECT %dx" % selected_multiplier
-	var spacer := " ".repeat(8)
+	var spacer := " ".repeat(7)
 	primary_action.text = prefix + spacer + str(amount)
 	var fs := 47
 	while fs > 22 and FONT.get_string_size(primary_action.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > primary_action.size.x - 125.0: fs -= 1
@@ -654,6 +648,9 @@ func _update_multiplier(index: int, tick: bool) -> void:
 	var width := FONT.get_string_size(primary_action.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var gap_width := FONT.get_string_size(spacer, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var left := (primary_action.size.x + 85.0 - 8.0 - width) * 0.5
+	var icon_side := clampf(gap_width - 10.0, 22.0, 51.0)
+	ad_cash_icon.size = Vector2.ONE * icon_side
+	ad_cash_icon.position.y = (primary_action.size.y - 7.0 - icon_side) * 0.5
 	ad_cash_icon.position.x = left + FONT.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (gap_width - ad_cash_icon.size.x) * 0.5
 	ad_cash_icon.visible = true
 
@@ -834,8 +831,7 @@ func _request_final_defeat() -> void:
 		primary_action.pivot_offset = primary_action.size * 0.5
 		primary_action.add_theme_font_size_override("font_size", 46)
 		for child in primary_action.get_children(): child.visible = false
-		for item in ["normal", "hover", "pressed", "disabled"]:
-			primary_action.add_theme_stylebox_override(item, _button_style(GOLD_BUTTON))
+		ActionSkin.apply(primary_action, BLUE_BUTTON)
 		_set_message("Could not save defeat. Please retry.")
 		return
 	# Revive was declined, expired, or already used. Navigate only once,

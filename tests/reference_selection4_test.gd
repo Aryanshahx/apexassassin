@@ -83,6 +83,7 @@ func _run() -> void:
 			var bonus := card.get_node("CharacterBonus") as Label
 			check(bonus.text == Choice.bonus_label(id), id + " shows its live bonus")
 			var action := card.get_node("EquipLook") as Button
+			check(action.text in ["Equip", "Equipped"] and action.get_node_or_null("CompactPrice") == null, id + " has no price in free mode")
 			var action_width := action.get_theme_font("font").get_string_size(action.text,HORIZONTAL_ALIGNMENT_LEFT,-1,action.get_theme_font_size("font_size")).x
 			check(action_width <= action.size.x + 1.0, id + " displays the full action and price")
 			for phase in range(4):
@@ -97,7 +98,7 @@ func _run() -> void:
 		if category == "standard":
 			check(home.find_child("SelectedLookBadge",true,false) != null, "equipped character has the reference-style check badge")
 		else:
-			check(home.find_child("SuperiorLock",true,false) != null, "locked Superior has the reference-style lock")
+			check(home.find_child("SuperiorLock",true,false) == null, "free Superior cards have no locks")
 		home._close_overlay(); await process_frame
 	home._open_knives(); await process_frame; await process_frame; await process_frame
 	var weapon_title := home.find_child("GlossySelectionTitle",true,false) as TextureRect

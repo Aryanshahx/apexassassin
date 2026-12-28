@@ -53,13 +53,13 @@ func _layout_actor() -> void:
 	# Superior now includes actual feet. Leave room for their entire stride and
 	# long weapons, instead of cutting the bottom of the animated card.
 	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
-	var fit := 0.90 if superior else 1.0
+	var fit := 1.0
 	# Menu portraits have their own framing, independent of world size.
 	if not rig.costume.is_empty():
 		fit = 1.18
-	var lift := dim * 0.025 if superior else 0.0
+	var lift := dim * 0.01 if superior else 0.0
 	if preview_idle:
-		rig.position = size * 0.5 + Vector2(0, dim * 0.15) + display_offset
+		rig.position = size * 0.5 + Vector2(0, dim * (0.18 if superior else 0.15)) + display_offset
 	else:
 		rig.position = size * 0.5 + Vector2(0, dim * 0.17 - lift) + display_offset
 	rig.scale = Vector2.ONE * (dim / 60.0) * display_zoom * fit

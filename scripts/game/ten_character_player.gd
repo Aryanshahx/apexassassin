@@ -102,10 +102,14 @@ var costume: Dictionary = {}
 func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	var slot := Choice.visible_slot(kind)
-	if Choice.NEW_SKINS.has(slot):
-		var briar := slot == "shadow"
+	if slot == "speed_10":
 		costume = PARTS16["tidal_ronin"].duplicate()
-		costume.folder = Choice.NEW_SKINS[slot]
+	elif slot == "speed_20":
+		costume = PARTS16["piper"].duplicate()
+	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot):
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30"]
+		costume = PARTS16["tidal_ronin"].duplicate()
+		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
 		costume.elbow = Vector2(347, 607) if briar else Vector2(350, 611)
 		costume.weapon_anchor = Vector2(315, 73) if briar else Vector2(312, 28)
@@ -194,7 +198,20 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16 = KnifeArm.new()
 	part_body16.add_child(knife_arm16)
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow)
-	part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)
+	if Choice.SCOUTS.has(current_look):
+		# Keep each suit and its animated sleeve on the same palette.
+		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffeb92", "panda":"ffd5ca"}
+		var dye := Color(dyes[Choice.SCOUTS[current_look]])
+		part_body16.modulate = dye
+		left.modulate = dye
+		right.modulate = dye
+		var head_art := Choice.portrait(current_look)
+		var extent := head_art.get_size()
+		var anchor := 0.57 if current_look in ["speed_10", "health_20"] else 0.51
+		part_head16 = _part16("Head", head_art, extent * Vector2(anchor, 0.5))
+		part_head16.scale = Vector2.ONE * minf(420.0 / extent.x, 356.0 / extent.y)
+	else:
+		part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)
 	head_pivot = part_head16
 
 func _configure_pose16() -> void:
@@ -405,24 +422,20 @@ class Mantle extends Node2D:
 
 	func _draw() -> void:
 		var ink := Color("151522")
-		draw_set_transform(Vector2(-44, 0), 0.0, Vector2(0.79, 1.0))
-		draw_circle(Vector2.ZERO, 336, ink)
-		draw_circle(Vector2.ZERO, 322, trim.darkened(0.48))
-		draw_circle(Vector2.ZERO, 295, trim)
+		# A fitted jacket bridges both shoulders behind the portrait.
+		draw_set_transform(Vector2(-46, 0), 0.0, Vector2(0.76, 1.0))
+		draw_circle(Vector2.ZERO, 332, ink)
+		draw_circle(Vector2.ZERO, 316, trim.darkened(0.45))
+		draw_circle(Vector2.ZERO, 288, trim)
 		for side in [-1, 1]:
-			var point := Vector2(-60, 280 * side)
-			var corners := 3 + pattern % 6
-			var outline := PackedVector2Array()
-			for j in range(corners):
-				var a: float = TAU * j / corners + side * PI * 0.5
-				outline.append(point + Vector2.from_angle(a) * (80 + 10 * (pattern / 6)))
-			draw_colored_polygon(outline, trim)
-			outline.append(outline[0])
-			draw_polyline(outline, ink, 12, true)
-			draw_circle(point, 23, trim.lightened(0.6))
+			var p := Vector2(-44, side * 252)
+			draw_circle(p, 88, ink)
+			draw_circle(p, 74, trim.darkened(0.24))
+			draw_arc(p, 58, -2.75, -0.45, 12, trim.lightened(0.36), 14.0, true)
 
 func _setup_superior() -> void:
 	style_index = Choice.SUPERIOR_LOOKS.find(current_look)
+	visual.scale *= 1.13
 	var limb_id := Choice.limb_set(current_look)
 	centre = Vector2(970.0, 390.0)
 	hip_a = Vector2(1030.0, 335.0)
@@ -473,7 +486,7 @@ func _setup_superior() -> void:
 	mantle.equip()
 	# Downward-facing head artwork turns into the rig's local -X direction.
 	var face := Choice.portrait(current_look)
-	_body(face, centre, 528.0 / maxf(face.get_width(), face.get_height()))
+	_body(face, centre, 594.0 / maxf(face.get_width(), face.get_height()))
 	superior_body = visual.get_node("ReferenceBody") as Sprite2D
 	superior_body.centered = true
 	superior_body.rotation = PI * 0.5

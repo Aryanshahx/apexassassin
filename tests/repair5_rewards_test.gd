@@ -31,6 +31,8 @@ func clear_obstruction(path: String) -> void:
 	check(DirAccess.remove_absolute(path) == OK, "synthetic obstruction removed")
 
 func _run() -> void:
+	# This isolated fixture exercises permanent purchases with free access off.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	var userdir := OS.get_user_data_dir().simplify_path()
 	if sandbox in ["","/"] or not userdir.begins_with(sandbox + "/"):

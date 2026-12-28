@@ -48,12 +48,18 @@ func run() -> void:
 		arcs[str(samples)] = true
 	check(arcs.size() == 20, "each weapon has its own attack motion")
 	tester.free()
-	for slot in Choice.NEW_SKINS:
+	for free_id in Choice.ACTIVE_STANDARDS + Choice.SUPERIOR_LOOKS:
+		check(Choice.save_selection(free_id, "energy_sword") and Choice.read_selection().look == free_id, free_id + " free access persists")
+	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == main_before, "temporary access never changes permanent ownership")
+	for slot in Choice.NEW_SKINS.keys() + Choice.SCOUTS.keys():
 		var live := Rig.new()
 		root.add_child(live)
 		live.setup_equipped(slot)
 		live.set_process(false)
-		check(live.part_body16.texture.resource_path.ends_with("/" + str(Choice.NEW_SKINS[slot]) + "/Body.png"), slot + " uses its new costume")
+		if Choice.SCOUTS.has(slot):
+			check(live.part_head16.texture == Choice.portrait(slot), slot + " has its own scout artwork")
+		else:
+			check(live.part_body16.texture.resource_path.ends_with("/" + str(Choice.NEW_SKINS[slot]) + "/Body.png"), slot + " uses its new costume")
 		live.set_moving(true)
 		live._process(0.11)
 		check(live.pose16.stride_phase > 1.56 and live.pose16.stride_phase < 1.58, slot + " slower full-speed cycle")

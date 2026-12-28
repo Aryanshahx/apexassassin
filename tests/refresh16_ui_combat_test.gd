@@ -56,7 +56,7 @@ func run() -> void:
 	lv.guards.clear(); lv.guards.append(g)
 	lv.total = 99; lv.kills = 0; lv.finished = false
 	lv.player_pos = origin; lv.player_face = 0.0; lv.player_path.clear()
-	g.pos = origin + Vector2(40, 0); g.face = PI; g.state = lv.GState.ALERT; g.alive = true; g.hp = 9999; g.rig.visible = true
+	g.pos = origin + Vector2(40, 0); g.face = 0.0; g.state = lv.GState.ALERT; g.alive = true; g.hp = 9999; g.rig.visible = true
 	lv.attack_cd = 0.0; lv._cancel_melee16()
 	var cash_before: int = gs.cash
 	lv._auto_attack()
@@ -94,13 +94,18 @@ func run() -> void:
 	cash_before = gs.cash; lv._advance_melee16(0.2)
 	check(g.alive and lv.attack_target16 < 0 and gs.cash == cash_before, "new cover cancels a pending hit without credit")
 	lv.blocking_rects.clear()
-	# A hurt event interrupts the pending strike; death and revive keep the rig.
+	# A facing guard dies immediately, with the animation independent of damage.
+	g.face = PI; g.state = lv.GState.ALERT; g.pos = origin + Vector2(40, 0)
 	lv.player_face = 0.0; lv.attack_cd = 0.0; lv._auto_attack()
 	lv.invuln = 0.0; lv.player_hp = 100.0
-	check(lv._damage_player(1.0) and lv.attack_target16 < 0 and lv.player_rig.state == "hurt", "damage cancels wind-up and starts the shared hurt pose")
+	check(lv._damage_player(1.0) and lv.player_hp == 99.0 and not g.alive and lv.kills == 4, "front strike lands before the next damage tick")
+	lv._advance_melee16(0.16)
+	check(not g.alive and lv.kills == 4 and lv.strike_flash > 0.0 and not lv.strike_silent, "front impact kills the alert guard exactly once")
+	g.alive = true; g.hp = 9999; g.rig.visible = true; g.face = 0.0
+	lv.attack_cd = 0.0; lv._auto_attack()
 	lv.invuln = 0.0; lv.player_hp = 1.0
 	var same_rig: Node2D = lv.player_rig
-	check(lv._damage_player(2.0) and lv.finished and lv.player_rig.dead and lv.player_path.is_empty(), "death stops controls and enters the existing defeat flow")
+	check(lv._damage_player(2.0) and lv.finished and lv.attack_target16 < 0 and lv.player_rig.dead and lv.player_path.is_empty(), "death stops controls and enters the existing defeat flow")
 	lv._resume_from_revive15(lv.attempt_id15, false)
 	check(not lv.finished and lv.player_rig == same_rig and not lv.player_rig.dead and lv.revive_shield_left15 == 3.0, "revive restores the same attempt and three-second shield")
 	lv.queue_free(); current_scene = null; await frames()
@@ -125,7 +130,8 @@ func run() -> void:
 	home._buy_peak_skill("smoke"); await frames()
 	check(gs.cash == cash_before - 75 and gs.peak_skill_count("smoke") == stock + 1, "smoke refill still saves one for 75 cash")
 	home._open_assassins(); await frames()
-	for id in Choice.FREE_ADDED_LOOKS:
+	check(Choice.free_roster and not gs.buy_standard("shadow", 600), "free access blocks paid character transactions")
+	for id in Choice.ACTIVE_STANDARDS:
 		var card := home.find_child("LookCard_" + id, true, false)
 		var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
 		var action := card.find_child("EquipLook", true, false) as Button
@@ -136,6 +142,11 @@ func run() -> void:
 	var selected_card := home.find_child("LookCard_tidal_ronin", true, false)
 	var chosen_preview = selected_card.find_child("RunningCharacterWithEquippedWeapon", true, false)
 	check(chosen_preview._bounce != null, "a small bounce starts on the newly selected idle preview")
+	var wallet_before := [gs.cash, gs.gems]
+	var owned_before: Dictionary = gs.superior_unlocks.duplicate(true)
+	home._open_assassins("superior"); await frames()
+	home._on_look_pressed("crag"); await frames()
+	check(Choice.read_selection().look == "crag" and [gs.cash, gs.gems] == wallet_before and gs.superior_unlocks == owned_before, "free Superior selection preserves wallets and permanent unlocks")
 	home._close_overlay(); await frames()
 
 	# Fixed board values stand in for an already saved board; no reroll is allowed.
