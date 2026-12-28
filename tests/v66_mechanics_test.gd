@@ -238,7 +238,10 @@ func _run() -> void:
 		var paths: Array[float] = []
 		var cover_hits := 0
 		for g in lv.guards:
-			reset_guard(g, g.pos, lv.GState.ALERT)
+			# A real alarm supplies a last-known position even across grass.
+			reset_guard(g, g.pos, lv.GState.PATROL)
+			lv._alert_guard(g, lv.player_pos)
+			check(g.state == lv.GState.ALERT and g.last_seen == lv.player_pos, "level %d guard %d received the chase target" % [number, g.id])
 			starts.append(g.pos)
 			distances.append(g.pos.distance_to(lv.player_pos))
 			route_before.append(guard_route_length(lv, g.pos, lv.player_pos))
