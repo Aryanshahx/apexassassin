@@ -20,33 +20,7 @@ func same_pose(a: Array, b: Array) -> bool:
 	for i in range(a.size()):
 		if not is_equal_approx(float(a[i]),float(b[i])): return false
 	return true
-func detached_alpha_pixels(texture: Texture2D) -> int:
-	# Inspect EACH independently moving layer, not just their composite. A
-	# hidden orphan on the static torso becomes a floating hand as limbs move.
-	var image := texture.get_image()
-	if image == null: return -1
-	if image.is_compressed(): image.decompress()
-	var w := image.get_width(); var h := image.get_height()
-	var seen := PackedByteArray(); seen.resize(w*h)
-	var total := 0; var largest := 0
-	for y in range(h):
-		for x in range(w):
-			if image.get_pixel(x,y).a > 0.0:
-				seen[y*w+x] = 1; total += 1
-	for index in range(w*h):
-		if seen[index] != 1: continue
-		var queue := PackedInt32Array([index]); seen[index] = 2; var cursor := 0
-		while cursor < queue.size():
-			var current := queue[cursor]; cursor += 1
-			var x := int(current % w); var y := int(current / w)
-			for dy in range(-1,2):
-				for dx in range(-1,2):
-					var nx := x+dx; var ny := y+dy
-					if nx < 0 or ny < 0 or nx >= w or ny >= h: continue
-					var next := ny*w+nx
-					if seen[next] == 1: seen[next] = 2; queue.append(next)
-		largest = maxi(largest,queue.size())
-	return total-largest
+const SpriteIntegrity := preload("res://tests/sprite_integrity_test.gd")
 
 func layer_is_original_pixels(layer: Texture2D, source: Texture2D) -> bool:
 	var part := layer.get_image(); var original := source.get_image()
@@ -105,7 +79,7 @@ func _run() -> void:
 		check(body.texture.resource_path == Choice.portrait_path(id) and knife.texture.resource_path == new_folder + "knife.png" and free.texture.resource_path == new_folder + "free.png", id + " uses the new head and corresponding articulated arms")
 		check(knife != free and knife.material == actor.superior_material and free.material == actor.superior_free_material, id + " animates two distinct complete arms")
 		for layer in [body,knife,free]:
-			check(detached_alpha_pixels(layer.texture) == 0, id + " layer " + layer.name + " has no detached alpha pieces")
+			check(SpriteIntegrity.detached_alpha_pixels(layer.texture) == 0, id + " layer " + layer.name + " has no detached alpha pieces")
 		check(layer_is_original_pixels(body.texture,Choice.portrait(id)), id + " head matches its portrait")
 		check(padded_source_fidelity(knife.texture,load(folder+"knife.png"),false), id + " knife arm preserves its original pixels with padding")
 		check(padded_source_fidelity(free.texture,load(folder+"free.png"),true), id + " free arm preserves the source and adds a connected hand")
