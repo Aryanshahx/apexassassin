@@ -29,6 +29,21 @@ func run() -> void:
 	check(gs.save_game(), "synthetic account saved")
 	var main_before := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	check(Choice.ORIGINAL_LOOKS.size() == 10 and Choice.FREE_ADDED_LOOKS.size() == 2 and Choice.LOOKS.size() == 12 and Choice.SUPERIOR_LOOKS.size() == 10, "two free Standards extend the original roster without removing Superior characters")
+	for slot in Choice.NEW_SKINS:
+		var live := Rig.new()
+		root.add_child(live)
+		live.setup_equipped(slot)
+		live.set_process(false)
+		check(live.part_body16.texture.resource_path.ends_with("/" + str(Choice.NEW_SKINS[slot]) + "/Body.png"), slot + " uses its new costume")
+		live.set_moving(true)
+		live._process(0.11)
+		check(live.pose16.stride_phase > 1.56 and live.pose16.stride_phase < 1.58, slot + " slower full-speed cycle")
+		live.revive()
+		live.play_anim("attack", true)
+		live._process(0.15)
+		var arm := live.knife_arm16
+		check(arm.visible and arm.to_global(arm.polygon[arm.uv.find(arm.grip)]).distance_to(live.wrist.global_position) < 0.001, slot + " weapon follows the new glove")
+		live.free()
 	for id in Choice.FREE_ADDED_LOOKS:
 		check(gs.is_standard_unlocked(id) and Choice._saved_standard_unlocked(id), id + " is free even with an explicit old ownership dictionary")
 		check(int(Choice.STANDARD_COSTS[id]) == 0 and Choice.bonus_label(id) == "NO BONUS" and Choice.speed_multiplier(id) == 1.0 and Choice.health_multiplier(id) == 1.0, id + " has no price or invented stat bonuses")
@@ -57,7 +72,7 @@ func run() -> void:
 		actor.revive()
 		actor.set_motion(0.5, 1.0)
 		actor.pose16.stride_phase = 0.0
-		actor._process(0.45 * 0.25)
+		actor._process(0.66 * 0.25)
 		var left_offset: Vector2 = actor.leg_a.position - left_before
 		var right_offset: Vector2 = actor.leg_b.position - right_before
 		if Rig.PARTS16.has(id):
@@ -69,8 +84,8 @@ func run() -> void:
 		check(absf(torso.rotation - float(actor.pose16.upper_rotations[0 if not Rig.PARTS16.has(id) else 1])) <= deg_to_rad(4.01), id + " walking twist remains within four degrees")
 		actor.pose16.stride_phase = 0.0
 		actor.set_motion(1.0, 1.0)
-		actor._process(0.28 * 0.25)
-		check(approximately(actor.pose16.stride_phase, PI * 0.5, 0.001), id + " run quarter cycle takes 0.07 seconds")
+		actor._process(0.44 * 0.25)
+		check(approximately(actor.pose16.stride_phase, PI * 0.5, 0.001), id + " run quarter cycle takes 0.11 seconds")
 		if Rig.PARTS16.has(id):
 			var span := 669.0 if id == "piper" else 708.0
 			check(approximately(actor.visual.scale.x * span, 26.0), id + " normalized shoulder width")

@@ -128,7 +128,7 @@ func _run() -> void:
 	lv._update_guards(0.1)
 	check(not g.sees_player and g.last_seen.is_equal_approx(last_known), "already-alerted guard cannot live-track hidden motion")
 
-	# Collision works regardless of facing, and starts a real shot immediately.
+	# Grass and rear attacks suppress contact shots. Front contact still fires.
 	g.state = lv.GState.PATROL
 	g.sees_player = false
 	g.touching_player = false
@@ -141,9 +141,16 @@ func _run() -> void:
 	lv.bullets.clear()
 	check(lv._guard_touches_player(g), "actual body footprints overlap without a wall")
 	lv._update_guards(0.016)
-	check(g.sees_player and g.state == lv.GState.ALERT and g.shots_fired == 1 and lv.bullets.size() == 1, "body touch in grass immediately fires once even outside the cone")
+	check(not g.sees_player and g.shots_fired == 0 and not lv._fire(g), "grass conceals even at contact")
 	lv._update_stealth_hud()
-	check(lv.status_label.text == "SPOTTED!", "HUD does not claim hidden during actual contact")
+	check(lv.status_label.text == "HIDDEN IN GRASS", "HUD agrees with grass cover")
+	lv.grass_rects.clear()
+	g.face = PI
+	lv._update_guards(0.016)
+	check(not g.sees_player and lv.bullets.is_empty() and not lv._fire(g), "rear contact cannot trigger a reflex shot")
+	g.face = 0.0
+	lv._update_guards(0.016)
+	check(g.sees_player and g.shots_fired == 1 and lv.bullets.size() == 1, "front contact remains dangerous on open ground")
 	lv.player_hp = 2000.0
 	lv.invuln = 0.0
 	var damage: float = float(g.shot_damage)
@@ -153,7 +160,7 @@ func _run() -> void:
 	check(g.shots_fired == 1, "holding contact respects the enemy shot interval")
 	lv.player_pos = origin + Vector2(touch_radius + 5.0, 0)
 	lv._update_guards(0.02)
-	check(not g.sees_player and lv.in_grass(lv.player_pos), "leaving body contact restores grass concealment")
+	check(not g.touching_player and g.sees_player, "leaving contact on open ground retains sight")
 	lv.player_pos = origin + Vector2(touch_radius - 1.0, 0)
 	lv._update_guards(0.02)
 	check(g.shots_fired == 1, "separating and retouching cannot bypass shot cooldown")
@@ -175,6 +182,7 @@ func _run() -> void:
 	lv._update_guards(0.016)
 	check(g.state == lv.GState.PATROL and not g.sees_player and lv.bullets.is_empty(), "no contact alert or shot through a wall")
 	lv.blocking_rects.clear()
+	lv.grass_rects.append(Rect2(origin - Vector2(90, 90), Vector2(360, 200)))
 	# A projectile already in flight is not deleted just because grass hides us.
 	lv.player_pos = origin + Vector2(160, 0)
 	lv.player_hp = 2000.0
@@ -231,9 +239,13 @@ func _run() -> void:
 	lv.attack_cd = 0.0
 	lv.player_face = 0.0
 	lv._cancel_melee16()
+	g.shot_lock = 0.0; g.shoot = 0.0; g.sees_player = false
 	var old_backstabs: int = lv.backstabs
 	var old_money: int = lv.money_collected
 	lv._auto_attack()
+	var shots_before: int = g.shots_fired
+	lv._update_guards(0.10)
+	check(g.shots_fired == shots_before and not g.sees_player, "rear target cannot counterfire during wind-up")
 	lv._advance_melee16(0.15)
 	check(not g.alive and lv.backstabs == old_backstabs + 1 and lv.money_collected == old_money + lv.MONEY_STANDARD + lv.MONEY_SILENT_BONUS, "backstab still awards its existing silent bonus")
 	g.alive = true

@@ -171,6 +171,7 @@ var attack_cd := 0.0
 const PLAYER_TURN_RATE16 := 1080.0 * PI / 180.0
 const MELEE_IMPACT16 := 0.15
 var attack_target16 := -1
+var rear_strike16 := false
 var attack_started16 := false
 var attack_elapsed16 := 0.0
 var hunt_target := -1
@@ -1031,7 +1032,7 @@ func _build_player() -> void:
 	var appearance := FiveLookSelection.read_selection()
 	active_look = appearance.look
 	player_rig = FiveLookPlayerRig.new()
-	player_rig.setup(appearance.look, "player")
+	player_rig.setup_equipped(appearance.look)
 	player_rig.set_knife(appearance.weapon)
 	# Player art was smaller than the guards; enlarge only its visual rig.
 	player_rig.scale = Vector2.ONE * PLAYER_SCALE
@@ -1811,7 +1812,15 @@ func _draw_route() -> void:
 	if arrow.size() == 3:
 		draw_colored_polygon(arrow, Color(1.0, 0.67, 0.08, 0.98))
 
+func _behind_guard(g: Dictionary) -> bool:
+	var to_player: Vector2 = player_pos - g.pos
+	return Vector2.from_angle(g.face).dot(to_player.normalized()) < -0.25
+
+func _rear_target16(g: Dictionary) -> bool:
+	return rear_strike16 and attack_target16 >= 0 and attack_target16 < guards.size() and is_same(guards[attack_target16], g)
+
 func _cancel_melee16() -> void:
+	rear_strike16 = false
 	attack_target16 = -1
 	attack_started16 = false
 	attack_elapsed16 = 0.0
@@ -1830,6 +1839,7 @@ func _auto_attack() -> void:
 			best = i
 	if best < 0: return
 	attack_target16 = best
+	rear_strike16 = _behind_guard(guards[best])
 	attack_started16 = false
 	attack_elapsed16 = 0.0
 	# Starting at zero time cannot turn faster than the per-frame rate.
@@ -1866,13 +1876,12 @@ func _advance_melee16(delta: float) -> void:
 	attack_elapsed16 += time_left * player_rig.attack_speed16
 	if attack_elapsed16 + 0.000001 < MELEE_IMPACT16: return
 	var index := attack_target16
+	var started_behind := rear_strike16
 	_cancel_melee16()  # Clear before signals/win transitions can re-enter.
 	if index >= guards.size() or not g.alive: return
 	if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos, g.pos): return
 	# Keep the existing one-hit and silent-backstab rules and all loot saves.
-	var to_player: Vector2 = (player_pos - g.pos).normalized()
-	var facing := Vector2.from_angle(g.face)
-	var from_behind := facing.dot(to_player) < -0.25
+	var from_behind := started_behind or _behind_guard(g)
 	var unaware: bool = g.state != GState.ALERT
 	Sfx.play("stab")
 	GameState.vibrate(18)
@@ -2286,14 +2295,25 @@ func _update_guards(delta: float) -> void:
 		# Shot lock tracks actual shots independently of the ordinary sight
 		# reaction timer, even while vision is lost in the grass.
 		g.shot_lock = maxf(0.0, float(g.get("shot_lock", 0.0)) - delta)
-		var body_touch := _guard_touches_player(g)
+		# A rear approach cannot trigger a point-blank shot before the
+		# melee impact. Only the guard being stabbed loses its reaction.
+		if _rear_target16(g):
+			g.sees_player = false
+			g.touching_player = false
+			g.rig.set_aiming(false)
+			_sync_guard_marker(g)
+			continue
+		var rear_close: bool = _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range()
+		var exposed := not player_concealed and not rear_close and not _grass_between(g.pos, player_pos)
+		var body_touch := exposed and _guard_touches_player(g)
 		var first_body_touch := body_touch and not bool(g.get("touching_player", false))
 		g.touching_player = body_touch
 		var smoke_screen := _peak_smoke_blocks(g.pos, player_pos)
-		var cone_sees := not player_concealed and not smoke_screen and _can_see(g.pos, g.face, player_pos, g.vision)
+		var clear_view := exposed and not smoke_screen
+		var cone_sees := clear_view and _can_see(g.pos, g.face, player_pos, g.vision)
 		# An informed guard can turn toward and fire at a directly visible
 		# player outside its old cone; walls and vision range still block shots.
-		var informed_sees: bool = not player_concealed and not smoke_screen and g.state == GState.ALERT and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
+		var informed_sees: bool = clear_view and g.state == GState.ALERT and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
 		var sees: bool = cone_sees or informed_sees or body_touch
 		var first_contact: bool = sees and not g.sees_player
 		if sees:
@@ -2366,7 +2386,7 @@ func _update_guards(delta: float) -> void:
 						g.avoid_time = 0.0
 						g.yield_partner = -1
 						g.rig.set_aiming(false)
-					elif not player_concealed and not smoke_screen:
+					elif clear_view:
 						# Preserve the existing short live chase outside grass/smoke; inside,
 						# pursue only the last position actually known to the guard.
 						g.last_seen = player_pos
@@ -2507,10 +2527,11 @@ func _sniper_lead(g: Dictionary, target: Vector2, muzzle_offset: float) -> Vecto
 	return predicted - Vector2(g.pos)
 
 func _fire(g: Dictionary) -> bool:
-	# Defense in depth: grass only permits body contact, and cover always
-	# blocks shots. Projectiles already in flight continue as before.
-	var body_touch := _guard_touches_player(g)
-	if not _los(g.pos, player_pos) or ((in_grass(player_pos) or _peak_smoke_blocks(g.pos, player_pos)) and not body_touch):
+	# Do not let a direct fire request bypass concealment or rear melee.
+	if in_grass(player_pos) or _grass_between(g.pos, player_pos): return false
+	if _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range(): return false
+	if _rear_target16(g): return false
+	if not _los(g.pos, player_pos) or (_peak_smoke_blocks(g.pos, player_pos) and not _guard_touches_player(g)):
 		return false
 	var target: Vector2 = player_pos - g.pos
 	var tip_offset: float = absf(g.rig.muzzle.position.y) * g.rig.scale.x
@@ -3039,7 +3060,7 @@ func _update_stealth_hud() -> void:
 			touched = true
 	var status := "EXPOSED"
 	var colour := Color("ffd23f")
-	if in_grass(player_pos) and not touched:
+	if in_grass(player_pos):
 		status = "HIDDEN IN GRASS"
 		colour = Color("7CFC7C")
 	elif _peak_in_smoke(player_pos) and not touched:
@@ -3368,7 +3389,21 @@ func _wall_colour(r: Rect2) -> String:
 	var original_pos := r.get_center() - original_size * 0.5
 	return CONTAINER_KEYS[int(abs(original_pos.x * 7 + original_pos.y * 13)) % CONTAINER_KEYS.size()]
 
+# Foliage blocks vision only. Keep physical LOS for knives and projectiles.
+func _grass_between(origin: Vector2, target: Vector2) -> bool:
+	if grass_rects.is_empty(): return false
+	var patches: Array[Rect2] = []
+	for group in grass_groups:
+		patches.append(group.bounds)
+	if patches.is_empty(): patches = grass_rects
+	var distance := origin.distance_to(target)
+	if distance <= 0.001: return in_grass(origin)
+	return _raycast_distance(origin, (target - origin) / distance, distance, patches) < distance - 0.001
+
 func _draw_cone(g: Dictionary) -> void:
+	if in_grass(g.pos):
+		g.light_valid = false
+		return
 	var rays := 40
 	var vision: float = g.vision
 	# Reuse the collision-clipped local light mesh for only a few frames. Move
@@ -3380,6 +3415,10 @@ func _draw_cone(g: Dictionary) -> void:
 		for rect in blocking_rects:
 			if reach.intersects(rect, true):
 				nearby.append(rect)
+		for group in grass_groups:
+			var patch: Rect2 = group.bounds
+			if reach.intersects(patch, true):
+				nearby.append(patch)
 		var segments: Array[PackedVector2Array] = []
 		var points := PackedVector2Array([Vector2.ZERO])
 		for i in range(rays + 1):
@@ -3587,7 +3626,6 @@ func _show_loss_result() -> void:
 	result.setup_failure({"level": bonus_milestone if is_bonus_level else int(data.id),
 		"kills": kills, "total": total, "attempt": attempt_id15}, not revived_once15)
 	result.revive_requested.connect(_resume_from_revive15)
-	result.retry_requested.connect(_retry_level15)
 	result.home_requested.connect(_return_home15)
 	overlay = result
 	hud.add_child(result)
@@ -3640,10 +3678,6 @@ func _resume_from_revive15(attempt: int, paid: bool) -> void:
 	if paid: GameState.confirm_revive15(attempt)
 	_update_camera(1.0)
 	queue_redraw()
-
-func _retry_level15() -> void:
-	_restore_time_scale15()
-	if is_inside_tree(): get_tree().reload_current_scene()
 
 func _pause() -> void:
 	if overlay != null or finished:

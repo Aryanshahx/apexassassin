@@ -94,7 +94,7 @@ func _run() -> void:
 
 	# Real swipe events begin on portrait buttons, not only on empty padding.
 	root.size = Vector2i(360, 640)
-	gs.standard_unlocks["health_40"] = true # Synthetic owned look for the deliberate-equip test.
+	gs.standard_unlocks["piper"] = true # Synthetic owned look for the deliberate-equip test.
 	gs.save_game()
 	Choice.save_selection("standard", "aurora")
 	var home = load("res://scenes/home/home.tscn").instantiate()
@@ -109,8 +109,11 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var scroll = home.collection_scroll
+	# Simulate a taller collection to exercise swipes even if all four cards fit.
+	home.find_child("CharacterCollectionEndInset", true, false).custom_minimum_size.y = 1200
+	await process_frame; await process_frame
 	var portrait = home.find_child("LookCard_standard", true, false).get_node("PortraitButton")
-	check(scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page, "all ten characters exceed the scroll viewport")
+	check(scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page, "overflow fixture exceeds the scroll viewport")
 	var previous := Choice.read_selection()
 	var touch_point: Vector2 = root.get_stretch_transform() * portrait.get_global_rect().get_center()
 	var portrait_maximum := maxi(0, roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page))
@@ -119,7 +122,7 @@ func _run() -> void:
 	# Still require a genuine swipe on the portrait to move through that range.
 	check(portrait_maximum > 0 and scroll.scroll_vertical >= maxi(1, mini(100, portrait_maximum - 3)), "finger drag on portrait scrolls the actual character screen")
 	check(Choice.read_selection() == previous, "swiping a portrait does not select it")
-	home._on_look_pressed("health_40")
+	home._on_look_pressed("piper")
 	check(Choice.read_selection() == previous, "release of a drag cannot equip a different character")
 	var viewport_point: Vector2 = root.get_stretch_transform() * scroll.get_global_rect().get_center()
 	await _swipe(viewport_point, Vector2(0, -250))
@@ -129,12 +132,13 @@ func _run() -> void:
 	check(maximum > 0 and scroll.scroll_vertical >= maximum - 3, "touch swipe can reach the final character")
 	var position_at_bottom: int = scroll.scroll_vertical
 	await create_timer(0.32).timeout
-	home._on_look_pressed("health_40")
+	home._on_look_pressed("piper")
 	await process_frame
 	await process_frame
 	await process_frame
-	check(Choice.read_selection().look == "health_40", "a deliberate selection still equips a character")
-	check(home.collection_scroll.scroll_vertical >= position_at_bottom - 3, "equipping preserves the character screen's scroll position")
+	check(Choice.read_selection().look == "piper", "a deliberate selection still equips a character")
+	var new_bar = home.collection_scroll.get_v_scroll_bar()
+	check(home.collection_scroll.scroll_vertical >= minf(position_at_bottom, maxf(0, new_bar.max_value - new_bar.page)) - 3, "equipping preserves the character screen's scroll position")
 	home._close_overlay()
 
 	var splash = load("res://scenes/splash/splash.tscn").instantiate()

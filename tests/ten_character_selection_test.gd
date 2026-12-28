@@ -101,12 +101,12 @@ func run_checks() -> void:
 	home._open_assassins()
 	await process_frame
 	var look_grid := home.find_child("TenCharacterGrid",true,false)
-	check(look_grid != null and look_grid.get_child_count() == 12, "home displays the original ten plus two free characters")
+	check(look_grid != null and look_grid.get_child_count() == 4 and home.find_child("LookCard_speed_30",true,false) == null, "home displays only the four current costumes")
 	check(home.find_child("LookCard_shadow",true,false) != null and home.find_child("LookCard_standard",true,false) != null, "character cards include shadow and standard")
-	home._on_look_pressed("speed_30")
+	home._on_look_pressed("piper")
 	await process_frame
 	await process_frame
-	check(Choice.read_selection().look == "speed_30" and home.selected_name_label.text == "ELECTRIC RUNNER", "selecting look updates home and sidecar")
+	check(Choice.read_selection().look == "piper" and home.selected_name_label.text == "PIPER", "selecting look updates home and sidecar")
 	home._open_knives()
 	await process_frame
 	await process_frame
@@ -129,9 +129,9 @@ func run_checks() -> void:
 		quit(1)
 		return
 	var player = level.player_rig
-	check(player.current_look == "speed_30" and player.current_weapon == "hammer", "selected look and weapon visible in level")
+	check(player.current_look == "piper" and player.current_weapon == "hammer", "selected look and weapon visible in level")
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost" and is_equal_approx(gs.player_speed(),speed) and gs.player_damage() == damage, "level retains original combat loadout")
-	check(is_equal_approx(level._player_speed(), speed * 1.30) and is_equal_approx(level._player_max_health(), health), "selected speed character applies its +30% bonus without changing health")
+	check(is_equal_approx(level._player_speed(), speed) and is_equal_approx(level._player_max_health(), health), "Piper keeps base speed and health")
 	check(level.guards.size() > 0, "guards retained")
 	if not level.guards.is_empty():
 		var guard: Dictionary = level.guards[0]
@@ -149,7 +149,7 @@ func run_checks() -> void:
 		player._process(0.075)
 		check(level.kills == kills + 1, "selected weapon performs existing melee kill")
 		check(level.bullets.is_empty(), "player melee does not throw or shoot")
-		check(is_zero_approx(player.knife_elbow.rotation) and absf(player.knife_shoulder.rotation) > 0.04, "kill turns the upper body while the arm stays rigid")
+		check(player.knife_arm16.visible and absf(player.part_body16.rotation) > 0.04, "Piper turns and extends the knife arm during the strike")
 	check(gs.keys_collected == 1 and gs.key_levels_claimed.get("3", false), "synthetic key progress retained")
 	print("TEN CHARACTER SELECTION: ",checks," checks; ",failures," failures")
 	quit(1 if failures else 0)

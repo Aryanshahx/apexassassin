@@ -5,7 +5,6 @@ var checks := 0
 var failures := 0
 var finished_signals := 0
 var revive_signals := 0
-var retry_signals := 0
 var home_signals := 0
 var gs: Node
 var screen_script: Script
@@ -50,16 +49,18 @@ func win_screen(pending: Dictionary, fake: Node) -> Control:
 	ui.victory_finished.connect(func(): finished_signals += 1)
 	root.add_child(ui)
 	ui.set_process(false)
+	check(ui.cash_value.text == str(gs.cash) and ui.diamond_value.text == str(gs.gems) and ui.key_value.text == str(gs.displayed_key_count()), "live Home wallet totals on results")
 	ui._make_interactive()
 	return ui
 func loss_screen(attempt: int, fake: Node, allowed: bool = true) -> Control:
 	var ui: Control = screen_script.new()
 	ui.setup_failure({"attempt":attempt, "level":7, "kills":4, "total":6}, allowed, fake)
 	ui.revive_requested.connect(func(_attempt, _paid): revive_signals += 1)
-	ui.retry_requested.connect(func(): retry_signals += 1)
+	home_signals = 0
 	ui.home_requested.connect(func(): home_signals += 1)
 	root.add_child(ui)
 	ui.set_process(false)
+	check(ui.cash_value.text == str(gs.cash) and ui.diamond_value.text == str(gs.gems) and ui.key_value.text == str(gs.displayed_key_count()), "live Home wallet totals on results")
 	ui._make_interactive()
 	return ui
 
@@ -144,9 +145,9 @@ func run() -> void:
 	await clean(ui); await clean(fake)
 	fresh(); var touch_attempt: int = gs.begin_attempt15(); fake = make_fake(); ui = loss_screen(touch_attempt, fake)
 	await frames(2); await tap(ui.no_thanks)
-	check(ui.phase == "final" and ui.primary_action.text == "RETRY", "real touch on No Thanks reaches final defeat")
-	home_signals = 0; await tap(ui.secondary_action)
-	check(home_signals == 1, "real touch on final Home fires one navigation action")
+	check(ui.phase == "done" and home_signals == 1 and not ui.primary_action.visible, "No Thanks returns directly home")
+	ui._request_final_defeat()
+	check(home_signals == 1, "no duplicate navigation")
 	await clean(ui); await clean(fake)
 
 	# A legitimate callback can arrive after an unearned-looking dismissal and
@@ -263,7 +264,7 @@ func run() -> void:
 	check(ui.phase == "loss_save_retry" and gs.win_streak == 3 and not ui.secondary_action.visible and not ui.ring.visible and not ui.no_thanks.visible, "failed defeat save blocks navigation and shows only Retry Save")
 	check(DirAccess.remove_absolute(obstruction) == OK, "final defeat obstruction removed")
 	ui._on_diamond_revive(); ui._on_diamond_revive()
-	check(ui.phase == "done" or (ui.phase == "final" and gs.win_streak == 0), "defeat retry saves before any navigation")
+	check(ui.phase == "done" and gs.win_streak == 0 and home_signals == 1, "defeat retry saves before any navigation")
 	gs.load_game()
 	check(gs.win_streak == 0 and int(gs.streak_pending.cash) == 1 and gs.cash == 500, "retried defeat survives reload without consuming pending rewards")
 	await clean(ui); await clean(fake)
@@ -271,14 +272,14 @@ func run() -> void:
 	fresh(7,500,20); gs.win_streak = 3; gs.streak_pending.cash = 1; gs.save_game()
 	attempt = gs.begin_attempt15(); fake = make_fake(); ui = loss_screen(attempt,fake)
 	ui._advance(10.1)
-	check(ui.phase == "final" and gs.win_streak == 0 and int(gs.streak_pending.cash) == 1 and gs.cash == 500, "expiry is final defeat, keeps pending streak claims, and grants no completion reward")
-	check(not ui.ring.visible and not ui.no_thanks.visible and ui.primary_action.text == "RETRY" and ui.secondary_action.text == "HOME", "final state retains banner and replaces revive controls")
-	retry_signals = 0; ui._on_diamond_revive(); ui._on_diamond_revive()
-	check(retry_signals == 1, "retry navigation activates once")
+	check(ui.phase == "done" and gs.win_streak == 0 and int(gs.streak_pending.cash) == 1 and gs.cash == 500, "expiry is final defeat, keeps pending streak claims, and grants no completion reward")
+	check(not ui.primary_action.visible and not ui.secondary_action.visible and home_signals == 1, "timeout skips retry")
+	ui._on_diamond_revive()
+	check(home_signals == 1, "expired revive cannot navigate twice")
 	await clean(ui); await clean(fake)
 	fresh(); attempt = gs.begin_attempt15(); fake = make_fake(); ui = loss_screen(attempt,fake,false)
-	check(ui.phase == "final" and not ui.ring.visible and not ui.no_thanks.visible and fake.show_count == 0, "second death skips revival and never starts an ad")
-	home_signals = 0; ui._on_free_revive(); ui._on_free_revive()
+	check(ui.phase == "done" and not ui.ring.visible and not ui.no_thanks.visible and fake.show_count == 0, "second death skips revival and never starts an ad")
+	ui._on_free_revive(); ui._on_free_revive()
 	check(home_signals == 1, "final home navigation activates once")
 	await clean(ui); await clean(fake)
 
@@ -311,9 +312,9 @@ func run() -> void:
 	check(gs.cash == cash_after_pickup and gs.gems == 20 and gs.revive_escrow15.is_empty() and not lv._damage_player(100.0), "saved pickup stays unchanged and shield blocks damage")
 	lv.invuln = 0; lv.player_hp = 1; lv._damage_player(1000); lv._show_loss_result(); await frames(2)
 	actual = lv.overlay; actual._make_interactive()
-	check(actual.phase == "final" and not actual.ring.visible and gs.win_streak == 0, "second real death reaches final defeat without another revive")
+	await frames(4)
+	check(current_scene != null and current_scene.scene_file_path == "res://scenes/home/home.tscn" and gs.win_streak == 0, "second death returns Home without another revive")
 	check(gs.cash == cash_after_pickup and gs.gems == 20, "final defeat grants no completion reward and no second charge")
-	lv._restore_time_scale15()
 	current_scene.queue_free(); await frames(2)
 
 	# Actual last-enemy transition journals the win before the blue screen.

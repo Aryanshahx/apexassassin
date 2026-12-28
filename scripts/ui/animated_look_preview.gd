@@ -39,7 +39,7 @@ func _update_actor() -> void:
 	rig = PlayerRig.new()
 	rig.name = "RunningEquippedCharacter"
 	add_child(rig)
-	rig.setup(appearance, "player")
+	rig.setup_equipped(appearance)
 	rig.set_knife(weapon)
 	rig.set_moving(not preview_idle)
 	_layout_actor()
@@ -55,7 +55,7 @@ func _layout_actor() -> void:
 	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
 	var fit := 0.90 if superior else 1.0
 	# Menu portraits have their own framing, independent of world size.
-	if PlayerRig.PARTS16.has(appearance):
+	if not rig.costume.is_empty():
 		fit = 1.18
 	var lift := dim * 0.025 if superior else 0.0
 	if preview_idle:

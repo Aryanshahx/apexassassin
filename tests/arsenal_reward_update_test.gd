@@ -219,6 +219,9 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var scroll: ScrollContainer = home.collection_scroll
+	# Simulate a taller collection to exercise swipes even if all four cards fit.
+	home.find_child("CharacterCollectionEndInset", true, false).custom_minimum_size.y = 1200
+	await process_frame; await process_frame
 	var card := home.find_child("LookCard_shadow", true, false).get_node("PortraitButton") as Button
 	var before_cash: int = gs.cash
 	var selection := Choice.read_selection()

@@ -28,6 +28,7 @@ func bounds(view: CanvasItem, sprite: Sprite2D) -> Rect2:
 	for p in points: box=box.expand(p)
 	return box
 func all_parts(actor: Node2D) -> Array:
+	if actor.part_body16 != null: return [actor.part_body16,actor.part_head16,actor.leg_art_a,actor.leg_art_b,actor.weapon_art]
 	return [actor.visual.get_node("ReferenceBody"), actor.knife_shoulder.get_node("Art"), actor.knife_elbow.get_node("ForearmArt"), actor.wrist.get_node("HandArt"), actor.free_shoulder.get_node("Art"), actor.free_pivot.get_node("HandArt"), actor.head_pivot.get_node("Art"), actor.leg_art_a, actor.leg_art_b, actor.ankle_a.get_node("FootArt"), actor.ankle_b.get_node("FootArt"), actor.weapon_art]
 func parts_inside(preview: Control) -> bool:
 	var space := Rect2(Vector2.ZERO, preview.size).grow(0.2)
@@ -47,13 +48,12 @@ func _run() -> void:
 	var original_save := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	var original_unlocks: Dictionary = gs.standard_unlocks.duplicate(true)
 	var portrait: Texture2D = Choice.portrait("standard")
-	check(Choice.portrait_path("standard") == "res://assets/characters/five-look-draft/red_scarf/portrait.png" and portrait != null, "restored Standard portrait loads")
-	check(Choice.portrait_path("shadow") == "res://assets/characters/ten-character-update/shadow/portrait.png", "other portrait path unchanged")
+	check(Choice.portrait_path("standard") == "res://assets/characters/procedural16/EmberScout/Preview.png" and portrait != null, "Ember Scout portrait loads")
+	check(Choice.portrait_path("shadow") == "res://assets/characters/procedural16/Briar/Preview.png", "Briar portrait path")
 	var image := portrait.get_image()
-	check(image.get_size() == Vector2i(600,788), "original portrait dimensions")
-	check(image.get_pixel(0,0).a < 0.01, "original transparent backdrop")
-	var scarf := image.get_pixel(300,300)
-	check(scarf.a > 0.99 and scarf.r > scarf.g * 2.0, "original red scarf is visible")
+	check(image.get_size() == Vector2i(860,860), "new portrait dimensions")
+	check(image.get_pixel(0,0).a < 0.01, "transparent portrait backdrop")
+	check(image.get_used_rect().size.x > 400 and Choice.portrait("shadow") != portrait, "distinct complete portraits")
 	check(is_equal_approx(Choice.speed_multiplier("standard"),1.0) and is_equal_approx(Choice.health_multiplier("standard"),1.0), "standard stats remain unchanged")
 	check(vec(Meta.HAND_GRIP_CENTRES.red_scarf).is_equal_approx(Vector2(514,366)), "legacy red scarf metadata remains intact")
 	var actor := Rig.new(); root.add_child(actor); actor.setup("standard","player"); actor.set_process(false)

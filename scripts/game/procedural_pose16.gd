@@ -95,9 +95,9 @@ func advance(delta: float, state: String, state_time: float) -> void:
 	var desired_blend := clampf(speed / run_speed * 2.0, 0.0, 1.0) if state != "death" else 0.0
 	gait_blend = move_toward(gait_blend, desired_blend, delta * 9.0)
 	var speed_fraction := clampf(speed / run_speed, 0.0, 1.0)
-	# Half maximum speed is a .45 s walk; maximum speed is a .28 s run.
+	# Half maximum speed is a .66 s walk. Full speed is a .44 s run.
 	var run_fraction := clampf((speed_fraction - 0.5) * 2.0, 0.0, 1.0)
-	var cycle := lerpf(0.45, 0.28, run_fraction)
+	var cycle := lerpf(0.66, 0.44, run_fraction)
 	if gait_blend > 0.0001:
 		stride_phase = fposmod(stride_phase + TAU * delta / cycle, TAU)
 	var stride := sin(stride_phase) * gait_blend

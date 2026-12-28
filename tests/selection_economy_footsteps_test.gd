@@ -164,6 +164,9 @@ func _run() -> void:
 	check(home.mission_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, "mission scrollbar has no arrow controls")
 	home._open_assassins("standard"); await process_frame; await process_frame; await process_frame
 	check(home.find_child("CollectionScrollUp",true,false) == null and home.find_child("CollectionScrollDown",true,false) == null and home.collection_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER, "character screen has no scroll arrows")
+	# Simulate a taller collection to exercise swipes even if all four cards fit.
+	home.find_child("CharacterCollectionEndInset", true, false).custom_minimum_size.y = 1200
+	await process_frame; await process_frame
 	var card = home.find_child("LookCard_shadow",true,false).get_node("PortraitButton")
 	var saved_before := Choice.read_selection(); var ui_cash: int = gs.cash
 	await swipe(point(card), Vector2(0,-120))

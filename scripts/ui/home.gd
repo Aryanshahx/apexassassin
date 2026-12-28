@@ -505,7 +505,7 @@ func _build_character_stage() -> void:
 	canvas.add_child(card_art)
 	selected_name_label = _reference_label(29, 4)
 	selected_name_label.name = "SelectedAssassinName"
-	selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.read_selection().look]).to_upper()
+	selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.visible_slot(FiveLooks.read_selection().look)]).to_upper()
 	selected_name_label.size = Vector2(440, 38)
 	selected_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	selected_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -907,7 +907,7 @@ func _refresh_card() -> void:
 	if card_art:
 		card_art.configure(FiveLooks.read_selection().look, FiveLooks.read_selection().weapon)
 	if selected_name_label:
-		selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.read_selection().look]).to_upper()
+		selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.visible_slot(FiveLooks.read_selection().look)]).to_upper()
 
 # ---------------- Full-screen collection screens ----------------
 
@@ -1298,8 +1298,8 @@ func _open_assassins(category: String = "standard") -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(grid)
-	var chosen: String = FiveLooks.read_selection().look
-	var roster: Array = FiveLooks.SUPERIOR_LOOKS if character_category == "superior" else FiveLooks.LOOKS
+	var chosen: String = FiveLooks.visible_slot(FiveLooks.read_selection().look)
+	var roster: Array = FiveLooks.SUPERIOR_LOOKS if character_category == "superior" else FiveLooks.ACTIVE_STANDARDS
 	for id in roster:
 		grid.add_child(_new_look_card(id, chosen == id))
 	# A modest bottom inset keeps the last card clear of gesture/navigation
@@ -1386,7 +1386,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
-	icon.display_zoom = 1.08 if FiveLooks.FREE_ADDED_LOOKS.has(id) else 1.18
+	icon.display_zoom = 1.08 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.18
 	icon.display_offset = Vector2.ZERO
 	icon.preview_idle = true
 	icon.configure(id, FiveLooks.read_selection().weapon)
@@ -1437,6 +1437,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	return card
 
 func _on_look_pressed(id: String) -> void:
+	if not FiveLooks.ACTIVE_STANDARDS.has(id) and not FiveLooks.SUPERIOR_LOOKS.has(id): return
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
 	if FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):

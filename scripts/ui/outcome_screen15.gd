@@ -3,7 +3,6 @@ extends Control
 ## credits currency. Every animation and the revive clock use unscaled time.
 signal victory_finished
 signal revive_requested(attempt: int, paid: bool)
-signal retry_requested
 signal home_requested
 
 const DESIGN := Vector2(720, 1280)
@@ -18,7 +17,6 @@ const CASH := preload("res://assets/ui/shop_settings9/cash_foreground.png")
 const DIAMOND := preload("res://assets/ui/shop_settings9/diamond_foreground.png")
 const KEY := preload("res://assets/ui/v72/key.png")
 const TARGET := preload("res://assets/ui/target.png")
-const GEAR := preload("res://assets/ui/gear.png")
 const PLAY := preload("res://assets/ui/shop/shop_play.svg")
 const RAYS := preload("res://scripts/ui/outcome_rays15.gdshader")
 const SILHOUETTE := preload("res://scripts/ui/outcome_silhouette15.gdshader")
@@ -277,17 +275,17 @@ func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, valu
 	box.size = extent
 	box.pivot_offset = extent * 0.5
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_stylebox_override("panel", _panel(Color("0045a9"), Color("1dd8ff"), 16, 4, 4))
+	box.add_theme_stylebox_override("panel", _panel(Color("0047a9"), Color("08cfff"), 20, 5, 4))
 	stage.add_child(box)
-	_texture(box, name_ + "Icon", icon, Vector2(3, 4), Vector2(60, extent.y - 8))
-	var label := _label(box, name_ + "Value", value, Vector2(61, 3), Vector2(extent.x - 88, extent.y - 6), 30, 4)
+	_texture(box, name_ + "Icon", icon, Vector2(3, 19), Vector2(60, 60))
+	var label := _label(box, name_ + "Value", value, Vector2(61, 3), Vector2(extent.x - 100, extent.y - 6), 30, 4)
 	_fit_text(label, 30, 13)
 	# Decorative resource mark, not a shop/upgrade action on a result screen.
 	var plus := Panel.new()
-	plus.position = Vector2(extent.x - 31, 19)
+	plus.position = Vector2(extent.x - 35, 34)
 	plus.size = Vector2(25, 29)
 	plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plus.add_theme_stylebox_override("panel", _panel(Color("ffd323"), Color("572e04"), 7, 2, 1))
+	plus.add_theme_stylebox_override("panel", _panel(Color("ffcc50"), Color("6c4319"), 10, 2, 1))
 	box.add_child(plus)
 	var plus_text := _label(plus, "ResourceMark", "+", Vector2.ZERO, plus.size, 23, 0)
 	plus_text.add_theme_color_override("font_color", Color("063878"))
@@ -366,19 +364,13 @@ func _build() -> void:
 	_add_rays(Vector2(25, 420), Vector2(670, 650), 0.56)
 	var cash_icon := _cropped(CASH, Rect2(64, 59, 384, 325))
 	var diamond_icon := _cropped(DIAMOND, Rect2(80, 80, 388, 318))
-	var a := _wallet("CashWallet", Vector2(10, 9), Vector2(190, 72), cash_icon, str(GameState.cash))
+	# Use the same uncropped resource art, pill style and order as Home.
+	var a := _wallet("CashWallet", Vector2(24, 20), Vector2(220, 98), preload("res://assets/ui/cash.png"), str(GameState.cash))
 	cash_wallet = a[0]; cash_value = a[1]
-	a = _wallet("DiamondWallet", Vector2(205, 9), Vector2(172, 72), diamond_icon, str(GameState.gems))
+	a = _wallet("DiamondWallet", Vector2(250, 20), Vector2(220, 98), preload("res://assets/ui/gem.png"), str(GameState.gems))
 	diamond_value = a[1]
-	a = _wallet("KeyWallet", Vector2(382, 9), Vector2(170, 72), KEY, str(GameState.displayed_key_count()))
+	a = _wallet("KeyWallet", Vector2(476, 20), Vector2(220, 98), KEY, str(GameState.displayed_key_count()))
 	key_value = a[1]
-	var gear_frame := Panel.new()
-	gear_frame.name = "SettingsEmblem"
-	gear_frame.position = Vector2(559, 9); gear_frame.size = Vector2(151, 72)
-	gear_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gear_frame.add_theme_stylebox_override("panel", _panel(Color("0061cc"), Color("1dd8ff"), 16, 4, 4))
-	stage.add_child(gear_frame)
-	_texture(gear_frame, "GearIcon", GEAR, Vector2(40, 6), Vector2(70, 60))
 
 	banner = Control.new()
 	banner.name = "OutcomeBanner"
@@ -517,6 +509,10 @@ func _layout_in_safe_rect(safe: Rect2) -> void:
 	var factor := maxf(0.001, minf(safe.size.x / DESIGN.x, safe.size.y / DESIGN.y))
 	stage.scale = Vector2.ONE * factor
 	stage.position = safe.position + (safe.size - DESIGN * factor) * 0.5
+	# The main artwork stays centered on tall phones. Pin the wallets to
+	# the safe top edge in stage coordinates so cash still flies to them.
+	for wallet in [cash_wallet, diamond_value.get_parent(), key_value.get_parent()]:
+		wallet.position.y = 20.0 + (safe.position.y - stage.position.y) / factor
 
 func _start_intro() -> void:
 	if not is_inside_tree(): return
@@ -697,11 +693,6 @@ func _on_diamond_revive() -> void:
 	if phase == "loss_save_retry":
 		_request_final_defeat()
 		return
-	if phase == "final":
-		phase = "done"
-		primary_action.disabled = true; secondary_action.disabled = true
-		retry_requested.emit()
-		return
 	if phase != "revive_ready" or remaining <= 0.0: return
 	phase = "revive_committing"
 	primary_action.disabled = true; secondary_action.disabled = true; no_thanks.disabled = true
@@ -715,11 +706,6 @@ func _on_diamond_revive() -> void:
 	_begin_revive()
 
 func _on_free_revive() -> void:
-	if phase == "final":
-		phase = "done"
-		primary_action.disabled = true; secondary_action.disabled = true
-		home_requested.emit()
-		return
 	if phase != "revive_ready" or remaining <= 0.0: return
 	phase = "revive_ad"
 	primary_action.disabled = true; secondary_action.disabled = true; no_thanks.disabled = true
@@ -835,7 +821,7 @@ func _begin_revive() -> void:
 	fade.tween_callback(func(): revive_requested.emit(int(data.attempt), _revive_paid))
 
 func _request_final_defeat() -> void:
-	if mode != "loss" or phase in ["final", "finalizing", "reviving", "revive_earned", "revive_ad", "done"]: return
+	if mode != "loss" or phase in ["finalizing", "reviving", "revive_earned", "revive_ad", "done"]: return
 	phase = "finalizing"
 	primary_action.disabled = true; secondary_action.disabled = true; no_thanks.disabled = true
 	if not GameState.reset_win_streak_after_loss():
@@ -852,26 +838,12 @@ func _request_final_defeat() -> void:
 			primary_action.add_theme_stylebox_override(item, _button_style(GOLD_BUTTON))
 		_set_message("Could not save defeat. Please retry.")
 		return
-	_show_final_defeat()
-
-func _show_final_defeat() -> void:
-	phase = "final"
-	revive_title.visible = false; ring.visible = false; no_thanks.visible = false
-	primary_action.visible = true; secondary_action.visible = true
-	primary_action.disabled = false; secondary_action.disabled = false
-	primary_action.position = Vector2(155, 1000); primary_action.size = Vector2(410, 111)
-	secondary_action.position = Vector2(155, 1138); secondary_action.size = Vector2(410, 100)
-	primary_action.text = "RETRY"; secondary_action.text = "HOME"
-	for button in [primary_action, secondary_action]:
-		var group: Control = button.get_meta("outcome_pulse_group")
-		group.scale = Vector2.ONE
-		group.pivot_offset = button.position + button.size * 0.5
-	for child in primary_action.get_children(): child.visible = false
-	for child in secondary_action.get_children(): child.visible = false
-	for item in ["normal", "hover", "pressed", "disabled"]:
-		primary_action.add_theme_stylebox_override(item, _button_style(GOLD_BUTTON))
-		secondary_action.add_theme_stylebox_override(item, _button_style(BLUE_BUTTON))
-	_set_message("")
+	# Revive was declined, expired, or already used. Navigate only once,
+	# after the loss is durable. A failed save stays on the recovery UI.
+	phase = "done"
+	for item in [revive_title, ring, no_thanks, primary_action, secondary_action]:
+		item.visible = false
+	home_requested.emit()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:

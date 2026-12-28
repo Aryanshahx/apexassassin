@@ -58,10 +58,10 @@ func _run() -> void:
 		var scroll: ScrollContainer = home.collection_scroll
 		var original := Choice.read_selection(); var cash_before: int = gs.cash; var gems_before: int = gs.gems
 		wheel(home, MOUSE_BUTTON_WHEEL_DOWN); await process_frame
-		check(scroll.scroll_vertical > 0 and Choice.read_selection() == original and gs.cash == cash_before and gs.gems == gems_before, category + " mouse wheel scrolls without buying")
+		check((scroll.get_v_scroll_bar().max_value <= scroll.get_v_scroll_bar().page or scroll.scroll_vertical > 0) and Choice.read_selection() == original and gs.cash == cash_before and gs.gems == gems_before, category + " mouse wheel scrolls without buying")
 		wheel(home, MOUSE_BUTTON_WHEEL_UP); await process_frame
 		check(scroll.scroll_vertical == 0, category + " mouse wheel scrolls back up")
-		var roster: Array = Choice.LOOKS if category == "standard" else Choice.SUPERIOR_LOOKS
+		var roster: Array = Choice.ACTIVE_STANDARDS if category == "standard" else Choice.SUPERIOR_LOOKS
 		var grid := home.find_child("TenCharacterGrid" if category == "standard" else "SuperiorCharacterGrid",true,false)
 		check(grid != null and grid.get_child_count() == roster.size(), category + " contains every character")
 		for id in roster:

@@ -95,6 +95,22 @@ const PARTS16 := {
 func _v(a: Array) -> Vector2:
 	return Vector2(float(a[0]), float(a[1]))
 
+# Saved looks may still carry earned stat modifiers. Resolve their visible
+# costume separately, without rewriting the player's selection or unlocks.
+var costume: Dictionary = {}
+
+func setup_equipped(kind: String) -> void:
+	if visual != null: return
+	var slot := Choice.visible_slot(kind)
+	if Choice.NEW_SKINS.has(slot):
+		var briar := slot == "shadow"
+		costume = PARTS16["tidal_ronin"].duplicate()
+		costume.folder = Choice.NEW_SKINS[slot]
+		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
+		costume.elbow = Vector2(347, 607) if briar else Vector2(350, 611)
+		costume.weapon_anchor = Vector2(315, 73) if briar else Vector2(312, 28)
+	setup(kind)
+
 func setup(kind: String, _role: String = "player") -> void:
 	if visual != null:
 		return
@@ -103,12 +119,13 @@ func setup(kind: String, _role: String = "player") -> void:
 	visual.name = "TenCharacterVisual"
 	# Legacy art faces left; the supplied art faces right. Both rest facing up
 	# under the same world-facing transform, without flipping either artwork.
-	var uses_supplied := PARTS16.has(current_look)
+	if costume.is_empty(): costume = PARTS16.get(current_look, {})
+	var uses_supplied := not costume.is_empty()
 	visual.rotation = -PI / 2.0 if uses_supplied else PI / 2.0
-	visual.scale = Vector2.ONE * (float(PARTS16[current_look].character_scale) if uses_supplied else 55.0 / 1514.0)
+	visual.scale = Vector2.ONE * (float(costume.character_scale) if uses_supplied else 55.0 / 1514.0)
 	add_child(visual)
 	if uses_supplied:
-		_setup_parts16(PARTS16[current_look])
+		_setup_parts16(costume)
 		set_knife(current_weapon)
 		_configure_pose16()
 		return
@@ -182,8 +199,8 @@ func _setup_parts16(config: Dictionary) -> void:
 
 func _configure_pose16() -> void:
 	pose16 = ProceduralPose16.new()
-	if PARTS16.has(current_look):
-		pose16.configure(visual, [wrist, part_body16, part_head16], part_head16, [part_left16], [part_right16], {"body_length": float(PARTS16[current_look].body_length), "forward": 1.0, "compact_runner": true})
+	if not costume.is_empty():
+		pose16.configure(visual, [wrist, part_body16, part_head16], part_head16, [part_left16], [part_right16], {"body_length": float(costume.body_length), "forward": 1.0, "compact_runner": true})
 	else:
 		var torso := visual.get_node("ReferenceBody") as Node2D
 		pose16.configure(visual, [torso, knife_shoulder, free_shoulder, head_pivot], head_pivot, [leg_a, ankle_a], [leg_b, ankle_b], {"body_length": 900.0, "forward": -1.0})
@@ -474,7 +491,7 @@ func set_knife(id: String) -> void:
 		return
 	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")
 	var grip: Array = Meta.WEAPON_GRIP[current_weapon]
-	if PARTS16.has(current_look):
+	if not costume.is_empty():
 		# Rotate the original left-pointing weapon 180 degrees, positioning its
 		# actual grip pixel at the new right-facing hand anchor. No mirroring.
 		weapon_art.position = -_v(grip).rotated(PI)

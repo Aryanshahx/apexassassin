@@ -8,6 +8,10 @@ const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 # These two supplied characters are free for every account; old prices and
 # existing ownership records remain exactly as they were.
 const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
+# Keep historic IDs for ownership and saved stat bonuses. Only these four
+# cards can be selected. Ember Scout and Briar inherit starter and Shadow slots.
+const ACTIVE_STANDARDS := ["standard", "shadow", "tidal_ronin", "piper"]
+const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk"]
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
@@ -46,7 +50,7 @@ const WEAPON_PRICES := {
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
 const LOOK_LABELS := {
-	"standard": "Standard", "shadow": "Shadow", "speed_10": "Violet Runner", "health_10": "Golden Guard",
+	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Violet Runner", "health_10": "Golden Guard",
 	"speed_20": "Wrapped Runner", "health_20": "Fox Guard", "speed_30": "Electric Runner", "health_30": "Flame Guard",
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
 	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
@@ -73,13 +77,16 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
+static func visible_slot(look: String) -> String:
+	return look if ACTIVE_STANDARDS.has(look) or SUPERIOR_LOOKS.has(look) else "standard"
+
 static func portrait_path(look: String) -> String:
+	if NEW_SKINS.has(look):
+		return "res://assets/characters/procedural16/%s/Preview.png" % NEW_SKINS[look]
 	if FREE_ADDED_LOOKS.has(look):
 		return "res://assets/characters/procedural16/%s/Preview.png" % look
 	if SUPERIOR_LOOKS.has(look):
 		return "res://assets/characters/superior-roster-v2/%s.webp" % look
-	if look == "standard":
-		return "res://assets/characters/five-look-draft/red_scarf/portrait.png"
 	return "res://assets/characters/ten-character-update/%s/portrait.png" % look
 
 static func _read_json(path: String) -> Dictionary:

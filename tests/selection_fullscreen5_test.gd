@@ -113,7 +113,7 @@ func _run() -> void:
 			home._open_assassins(category); await process_frame; await process_frame; await process_frame
 			inspect_frame(home, screen, true)
 			await inspect_mock_safe_area(home, screen, category)
-			var roster: Array = Choice.LOOKS if category == "standard" else Choice.SUPERIOR_LOOKS
+			var roster: Array = Choice.ACTIVE_STANDARDS if category == "standard" else Choice.SUPERIOR_LOOKS
 			for id in roster:
 				var card := home.find_child("LookCard_" + id, true, false) as Control
 				var name_label := card.get_node("CharacterName") as Label
