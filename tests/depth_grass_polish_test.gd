@@ -121,7 +121,13 @@ func _run() -> void:
 		actor.set_moving(true); actor._process(0.11)
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible and actor.leg_a.position.distance_to(foot_a) > 0.1, id + " animates both visible feet")
 		if Rig.PARTS16.has(id):
-			check(actor.part_body16 != null and is_equal_approx(actor.part_body16.rotation,actor.wrist.rotation), id + " turns its complete body and weapon together")
+			# The blade points away from the face at rest. Walking must preserve
+			# that grip angle while both parts turn through the same arc.
+			var body_turn: float = actor.part_body16.rotation - actor.pose16.upper_rotations[1]
+			var weapon_turn: float = actor.wrist.rotation - actor.knife_arm16.neutral_angle
+			check(not is_zero_approx(body_turn) and is_equal_approx(body_turn, weapon_turn), id + " turns its complete body and weapon together")
+			var grip := actor.part_body16.to_local(actor.wrist.global_position)
+			check(grip.distance_to(Rig.PARTS16[id].weapon_anchor) < 0.001, id + " keeps the weapon in the glove while turning")
 		else:
 			check(is_equal_approx(actor.knife_shoulder.rotation-actor.pose16.upper_rotations[1], actor.free_shoulder.rotation-actor.pose16.upper_rotations[2]) and is_zero_approx(actor.knife_elbow.rotation), id + " turns both rigid arms with the body")
 		actor.set_knife("leviathan")
