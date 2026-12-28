@@ -69,7 +69,7 @@ func _run() -> void:
 	gs.haptics_enabled = false
 	sfx.enabled = true
 
-	# Every selectable Standard uses the same rigid upper-body and foot gait.
+	# Every selectable Standard uses the same alternating foot gait.
 	for look in Choice.LOOKS:
 		var actor := Rig.new()
 		actor.setup(look, "player")
@@ -81,7 +81,10 @@ func _run() -> void:
 		check(actor.leg_a.position.distance_to(a) > 1.0 and actor.leg_b.position.distance_to(b) > 1.0, look + " moves both feet while walking")
 		check((actor.leg_a.position-a).is_equal_approx(-(actor.leg_b.position-b)), look + " feet alternate in opposite directions")
 		if Rig.PARTS16.has(look):
-			check(actor.part_body16 != null and actor.weapon_art.get_parent() == actor.wrist and is_equal_approx(actor.wrist.rotation,actor.part_body16.rotation), look + " retains its complete body and hand-anchored weapon")
+			check(actor.part_body16 != null and actor.weapon_art.get_parent() == actor.wrist, look + " retains its complete body and hand-anchored weapon")
+			# Walking preserves the angled grip in body space, including during breathing.
+			var grip := actor.part_body16.global_transform.affine_inverse() * actor.wrist.global_transform
+			check(grip.origin.distance_to(Rig.PARTS16[look].weapon_anchor) < 0.001 and is_equal_approx(grip.get_rotation(), actor.knife_arm16.neutral_angle), look + " keeps its resting grip position and angle while walking")
 		else:
 			check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.weapon_art.get_parent() == actor.wrist and is_zero_approx(actor.knife_elbow.rotation), look + " retains connected rigid arm, fist and weapon")
 		actor.set_moving(false)
