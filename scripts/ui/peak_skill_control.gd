@@ -48,15 +48,27 @@ func _ready() -> void:
 	main_logo.size = Vector2(78, 78)
 	main_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_button.add_child(main_logo)
+	main_button.draw.connect(_draw_skill_rim)
 	grenade_button = _choice("grenade", GRENADE, Vector2(0, 2))
 	smoke_button = _choice("smoke", SMOKE, Vector2(128, 2))
 	refresh()
 
+func _draw_skill_rim() -> void:
+	var center := main_button.size * 0.5
+	main_button.draw_arc(center, 51, PI * 1.09, PI * 1.91, 32, Color("ffffff80"), 3, true)
+	main_button.draw_arc(center, 51, 0.25, PI - 0.25, 32, Color("031c6499"), 4, true)
+	# The small upward chevron hints at the slide gesture.
+	var ink := Color("ffe65b") if menu_open else Color.WHITE
+	main_button.draw_polyline(PackedVector2Array([Vector2(50, 98), Vector2(59, 92), Vector2(68, 98)]), ink, 4, true)
+
 func _style(button: Button, color: Color, selected_now: bool, empty: bool = false) -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color("46565a") if empty else (color.lightened(0.15) if selected_now else color)
-	box.border_color = Color("ffe27b") if selected_now else Color("b9e4df")
-	box.set_border_width_all(5 if selected_now else 3)
+	box.border_color = Color("ffe27b") if selected_now else Color("4adaff")
+	box.set_border_width_all(5 if selected_now or button == main_button else 3)
+	box.shadow_color = Color("071733bc")
+	box.shadow_offset = Vector2(0, 4)
+	box.shadow_size = 3
 	# These square controls use a half-width radius: the visible button is round.
 	box.set_corner_radius_all(64)
 	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
@@ -102,8 +114,8 @@ func refresh() -> void:
 	# slide and release (including release-to-cancel) is unchanged.
 	main_button.text = ""
 	main_logo.modulate = Color("fff3bd") if menu_open else Color.WHITE
-	_style(main_button, Color("1b7279"), menu_open)
-	for item in [[grenade_button, "grenade", "GRENADE", Color("547844")], [smoke_button, "smoke", "SMOKE", Color("496f7e")]]:
+	_style(main_button, Color("064fbd"), menu_open)
+	for item in [[grenade_button, "grenade", "GRENADE", Color("24753e")], [smoke_button, "smoke", "SMOKE", Color("473b9c")]]:
 		var button: Button = item[0]
 		var kind: String = item[1]
 		var count: int = int(available_count.call(kind)) if available_count.is_valid() else GameState.peak_skill_count(kind)

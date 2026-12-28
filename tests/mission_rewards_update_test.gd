@@ -400,7 +400,9 @@ func _run() -> void:
 	lv._spawn_loot_effect(point, 50, 1)
 	check(lv.loot_particles.size() == 4 and lv.effects.size() == 2 and lv.loot_particles[0].pos == point, "three old cash particles and one diamond start at the kill")
 	check(is_equal_approx(Vector2(lv.loot_particles[0].vel).length(), 105.0) and Vector2(lv.loot_particles[3].vel) == Vector2(65,-135), "the original radial cash and diamond trajectories are preserved")
-	check(bool(lv.effects[0].loot_text_visible) and bool(lv.effects[1].loot_text_visible) and lv.find_child("KillLootHudFeedback", true, false) == null, "old floating labels remain visible without a replacement HUD chip")
+	check(lv.effects[0].popup.position == point + Vector2(0,-24) and lv.effects[1].popup.position == point + Vector2(0,-80), "cash and gem popups stack at the kill")
+	lv._update_effects(1.0)
+	check(lv.effects.is_empty(), "popup effects expire")
 	var sprite_area := Rect2(0, 0, 60, 60)
 	lv.blocking_rects.append(Rect2(15, 15, 30, 30))
 	var pieces: Array[Rect2] = lv._loot_visible_pieces(sprite_area)
@@ -415,12 +417,7 @@ func _run() -> void:
 	lv._spawn_loot_effect(point, 20, 1)
 	check(lv.loot_particles.size() == 4 and lv.loot_particles[0].pos == point, "crowded kills retain the original animated particles")
 	for e: Dictionary in lv.effects:
-		if bool(e.loot_text_visible):
-			var kind := "money" if e.kind == "moneytext" else "diamond"
-			var text_offset := Vector2(0,-24) if kind == "money" else Vector2(20,-46)
-			var bounds: Rect2 = lv._loot_text_region(kind, int(e.amount))
-			bounds.position += Vector2(e.pos) - text_offset
-			check(lv._loot_area_clear(bounds), "relocated floating reward stays clear of props for its whole rise")
+		check(e.popup.position.x == point.x and e.popup.visible and e.popup.z_index > 0, "crowded kills keep the popup above cover at the target")
 	for frame in range(12):
 		lv._update_loot_particles(0.06)
 		for part: Dictionary in lv.loot_particles:

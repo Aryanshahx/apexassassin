@@ -135,18 +135,19 @@ func run() -> void:
 		var card := home.find_child("LookCard_" + id, true, false)
 		var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
 		var action := card.find_child("EquipLook", true, false) as Button
-		check(preview != null and preview.preview_idle and not preview.rig.moving and preview.rig.current_weapon == "energy_sword" and action.text in ["Equip", "Equipped"], id + " card has the animated idle, equipped weapon and free action")
+		check(preview != null and not preview.preview_idle and preview.rig.moving and preview.rig.current_weapon == "energy_sword" and action.text in ["Equip", "Equipped"], id + " card has the animated walking, equipped weapon and free action")
 	var old_cash: int = gs.cash
 	home._on_look_pressed("tidal_ronin"); await frames()
 	check(Choice.read_selection().look == "tidal_ronin" and gs.cash == old_cash, "equipping a free character changes no wallet")
 	var selected_card := home.find_child("LookCard_tidal_ronin", true, false)
 	var chosen_preview = selected_card.find_child("RunningCharacterWithEquippedWeapon", true, false)
-	check(chosen_preview._bounce != null, "a small bounce starts on the newly selected idle preview")
+	check(chosen_preview._bounce != null, "a small bounce starts on the newly selected walking preview")
 	var wallet_before := [gs.cash, gs.gems]
 	var owned_before: Dictionary = gs.superior_unlocks.duplicate(true)
 	home._open_assassins("superior"); await frames()
-	home._on_look_pressed("crag"); await frames()
-	check(Choice.read_selection().look == "crag" and [gs.cash, gs.gems] == wallet_before and gs.superior_unlocks == owned_before, "free Superior selection preserves wallets and permanent unlocks")
+	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 1 and Choice.playable("crag") == Choice.FEATURED, "single champion replaces archived selections")
+	home._on_look_pressed(Choice.FEATURED); await frames()
+	check(Choice.read_selection().look == Choice.FEATURED and [gs.cash, gs.gems] == wallet_before and gs.superior_unlocks == owned_before, "free Superior selection preserves wallets and permanent unlocks")
 	home._close_overlay(); await frames()
 
 	# Fixed board values stand in for an already saved board; no reroll is allowed.

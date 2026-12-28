@@ -61,16 +61,16 @@ func _run() -> void:
 		check((scroll.get_v_scroll_bar().max_value <= scroll.get_v_scroll_bar().page or scroll.scroll_vertical > 0) and Choice.read_selection() == original and gs.cash == cash_before and gs.gems == gems_before, category + " mouse wheel scrolls without buying")
 		wheel(home, MOUSE_BUTTON_WHEEL_UP); await process_frame
 		check(scroll.scroll_vertical == 0, category + " mouse wheel scrolls back up")
-		var roster: Array = Choice.ACTIVE_STANDARDS if category == "standard" else Choice.SUPERIOR_LOOKS
+		var roster: Array = Choice.ACTIVE_STANDARDS if category == "standard" else Choice.gallery_superiors()
 		var grid := home.find_child("TenCharacterGrid" if category == "standard" else "SuperiorCharacterGrid",true,false)
 		check(grid != null and grid.get_child_count() == roster.size(), category + " contains every character")
 		for id in roster:
 			var card := home.find_child("LookCard_" + id,true,false) as Panel
 			var preview = card.find_child("RunningCharacterWithEquippedWeapon",true,false)
-			check(preview != null and preview.rig.current_look == id and preview.rig.current_weapon == "energy_sword" and not preview.rig.moving and preview.preview_idle and preview.clip_contents, id + " is the live idle game rig, not a reference portrait")
-			var before: float = preview.rig.pose16.breath_time
+			check(preview != null and preview.rig.current_look == id and preview.rig.current_weapon == "energy_sword" and preview.rig.moving and not preview.preview_idle and preview.clip_contents, id + " is the live walking game rig, not a reference portrait")
+			var before: float = preview.rig.pose16.stride_phase
 			preview.rig._process(0.18)
-			check(not is_equal_approx(preview.rig.pose16.breath_time, before), id + " idle breathing animation advances")
+			check(not is_equal_approx(preview.rig.pose16.stride_phase, before), id + " walking stride animation advances")
 			var name_label := card.get_node("CharacterName") as Label
 			var name_font := name_label.get_theme_font("font")
 			var name_size := name_label.get_theme_font_size("font_size")

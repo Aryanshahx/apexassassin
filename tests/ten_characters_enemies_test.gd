@@ -162,11 +162,11 @@ func _run() -> void:
 			var bonus = card.find_child("CharacterBonus", true, false)
 			check(bonus != null and bonus.text == Choice.bonus_label(look_id), look_id + " shows the real character bonus")
 			var preview = card.find_child("RunningCharacterWithEquippedWeapon", true, false)
-			check(preview != null and preview.rig.current_weapon == "hammer" and not preview.rig.moving and preview.preview_idle, card.name + " shows equipped weapon with animated idle")
+			check(preview != null and preview.rig.current_weapon == "hammer" and preview.rig.moving and not preview.preview_idle, card.name + " shows equipped weapon with animated walking")
 			if preview != null:
-				var before: float = preview.rig.pose16.breath_time
+				var before: float = preview.rig.pose16.stride_phase
 				preview.rig._process(0.2)
-				check(not is_equal_approx(preview.rig.pose16.breath_time, before), card.name + " idle breathing advances")
+				check(not is_equal_approx(preview.rig.pose16.stride_phase, before), card.name + " walking stride advances")
 				for weapon in Choice.WEAPONS:
 					preview.rig.set_knife(weapon)
 					check(Rect2(Vector2.ZERO, preview.size).encloses(_sprite_bounds(preview, preview.rig.weapon_art)), card.name + " displays all of " + weapon)

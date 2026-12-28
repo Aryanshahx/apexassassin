@@ -1034,9 +1034,9 @@ func _player_speed() -> float:
 
 func _build_player() -> void:
 	var appearance := FiveLookSelection.read_selection()
-	active_look = appearance.look
+	active_look = FiveLookSelection.playable(appearance.look)
 	player_rig = FiveLookPlayerRig.new()
-	player_rig.setup_equipped(appearance.look)
+	player_rig.setup_equipped(active_look)
 	player_rig.set_knife(appearance.weapon)
 	# Player art was smaller than the guards; enlarge only its visual rig.
 	player_rig.scale = Vector2.ONE * PLAYER_SCALE
@@ -1876,7 +1876,6 @@ func _advance_melee16(delta: float) -> void:
 		attack_cd = GameState.attack_cooldown()
 		player_rig.set_moving(false)
 		player_rig.play_anim("attack", true)
-		Sfx.play("blade_air", -11.0)
 	# The animation and this impact use the same configurable speed factor.
 	attack_elapsed16 += time_left * player_rig.attack_speed16
 	# Face-to-face contact lands on the first aligned frame. The swing
@@ -2040,15 +2039,35 @@ func _spawn_loot_effect(point: Vector2, money: int, diamonds: int) -> void:
 	for i in range(3):
 		var angle := -PI * 0.83 + float(i) * PI * 0.33
 		loot_particles.append({"kind": "money", "pos": point, "vel": Vector2.from_angle(angle) * (105.0 + i * 15.0), "t": 0.0})
-	var cash_location := _find_loot_anchor(point, _loot_text_region("money", money))
-	var cash_anchor: Vector2 = cash_location.get("anchor", point)
-	effects.append({"pos": cash_anchor + Vector2(0, -24), "t": 0.95, "max": 0.95, "kind": "moneytext", "amount": money, "loot_text_visible": not cash_location.is_empty()})
+	# Feedback belongs to the takedown, even when the floor is crowded.
+	_reward_popup(point, money, false)
 	if diamonds > 0:
 		loot_particles.append({"kind": "diamond", "pos": point, "vel": Vector2(65, -135), "t": 0.0})
-		var gem_location := _find_loot_anchor(point, _loot_text_region("diamond", diamonds))
-		var gem_anchor: Vector2 = gem_location.get("anchor", point)
-		effects.append({"pos": gem_anchor + Vector2(20, -46), "t": 0.95, "max": 0.95, "kind": "diamondtext", "amount": diamonds, "loot_text_visible": not gem_location.is_empty()})
+		_reward_popup(point, diamonds, true)
 	# The pickup animation remains cosmetic and deliberately silent on kills.
+
+func _reward_popup(point: Vector2, amount: int, diamond: bool) -> void:
+	var popup := Node2D.new()
+	popup.name = "GemPopup" if diamond else "CashPopup"
+	popup.position = point + Vector2(0, -80 if diamond else -24)
+	popup.z_index = 98
+	add_child(popup)
+	var text := "+%d" % amount
+	var font_size := 27 if diamond else CASH_FLOAT_TEXT_SIZE
+	var icon_size := 26.0 if diamond else CASH_FLOAT_ICON_SIZE
+	var font: Font = fx_font if fx_font != null else FONT
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + icon_size + 4.0
+	var ink := Color("86f7ff") if diamond else Color("95ff70")
+	popup.draw.connect(func():
+		var x := -width * 0.5
+		var base := Vector2(x + icon_size + 4, font_size * 0.34)
+		popup.draw_texture_rect(GEM_TEX if diamond else MONEY_TEX, Rect2(x, -icon_size * 0.5, icon_size, icon_size), false)
+		popup.draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 7, Color("071927"))
+		popup.draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+	)
+	popup.scale = Vector2.ONE * 0.68
+	effects.append({"pos": popup.position, "popup": popup, "t": 0.95, "max": 0.95,
+		"kind": "diamondtext" if diamond else "moneytext", "amount": amount})
 
 func _add_blood_splatter(point: Vector2) -> void:
 	var drops := []
@@ -3064,6 +3083,14 @@ func _update_effects(delta: float) -> void:
 	# Blood is level-permanent; only transient, non-kill effects expire.
 	for i in range(effects.size() - 1, -1, -1):
 		effects[i].t -= delta
+		if effects[i].has("popup"):
+			var popup: Node2D = effects[i].popup
+			var remaining := maxf(0.0, float(effects[i].t))
+			var age := 0.95 - remaining
+			popup.position.y = effects[i].pos.y - 38.0 * (1.0 - pow(remaining / 0.95, 2))
+			popup.scale = Vector2.ONE * (0.68 + 0.32 * smoothstep(0.0, 0.14, age))
+			popup.modulate.a = minf(1.0, remaining / 0.30)
+			if remaining <= 0.0: popup.queue_free()
 		if effects[i].t <= 0:
 			effects.remove_at(i)
 
@@ -3354,7 +3381,7 @@ func _draw() -> void:
 			draw_line(tip - axis * (14.0 * fade), tip, ink, 1.0 + 3.0 * fade, true)
 	# Effects.
 	for e in effects:
-		if not bool(e.get("loot_text_visible", true)): continue
+		if e.has("popup"): continue
 		var k: float = e.t / e.max
 		if e.kind == "slash":
 			draw_set_transform(e.pos, e.angle + PI / 2, Vector2.ONE * (1.2 - k * 0.3))
@@ -3378,19 +3405,6 @@ func _draw() -> void:
 			var pos: Vector2 = e.pos + Vector2(-20, -28 - (1.0-k)*28.0)
 			draw_string_outline(fx_font, pos, "+ KEY", HORIZONTAL_ALIGNMENT_LEFT, -1, 25, 5, Color(0.08,0.05,0.01,k))
 			draw_string(fx_font, pos, "+ KEY", HORIZONTAL_ALIGNMENT_LEFT, -1, 25, Color(1.0,0.83,0.24,k))
-		elif e.kind == "moneytext" or e.kind == "diamondtext":
-			var rise := (1.0 - k) * 38.0
-			var txt := "+%d" % int(e.amount)
-			var icon: Texture2D = GEM_TEX if e.kind == "diamondtext" else MONEY_TEX
-			var fv := fx_font
-			var fs := 27 if e.kind == "diamondtext" else CASH_FLOAT_TEXT_SIZE
-			var icon_size := 26.0 if e.kind == "diamondtext" else CASH_FLOAT_ICON_SIZE
-			var tw2 := fv.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var tp: Vector2 = e.pos + Vector2(-(tw2 + icon_size + 4.0) * 0.5 + icon_size + 4.0, -rise)
-			draw_texture_rect(icon, Rect2(tp + Vector2(-icon_size - 4.0, -icon_size + 3.0), Vector2.ONE * icon_size), false, Color(1, 1, 1, k))
-			draw_string_outline(fv, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0.06, 0.07, 0.1, k))
-			var tint := Color(0.53, 0.95, 1.0, k) if e.kind == "diamondtext" else Color(0.55, 1.0, 0.43, k)
-			draw_string(fv, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tint)
 		elif e.kind == "spark" or e.kind == "muzzle":
 			draw_set_transform(e.pos, 0, Vector2.ONE * (0.6 + k))
 			draw_texture(SPARK_TEX, -SPARK_TEX.get_size() / 2, Color(1, 1, 1, k))

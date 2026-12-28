@@ -501,7 +501,7 @@ func _build_character_stage() -> void:
 	card_art = AnimatedLookPreview.new()
 	card_art.name = "SelectedAssassinPortrait"
 	var equipped := FiveLooks.read_selection()
-	card_art.configure(equipped.look, equipped.weapon)
+	card_art.configure(FiveLooks.playable(equipped.look), equipped.weapon)
 	card_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(card_art)
 	selected_name_label = _reference_label(29, 4)
@@ -824,17 +824,12 @@ func _build_start() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(title)
-	var badge := Panel.new()
-	badge.position = Vector2(90, 79)
-	badge.size = Vector2(316, 39)
-	badge.add_theme_stylebox_override("panel", _box(Color("ad5708"), Color("ffdf73"), 18, 2))
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(badge)
 	var lv := _reference_label(23, 0)
 	lv.name = "CurrentLevelLabel"
+	lv.add_theme_color_override("font_color", Color("482607"))
 	lv.text = "BONUS AFTER LEVEL %d" % GameState.pending_bonus_level if GameState.pending_bonus_level > 0 else "LEVEL %d" % GameState.current_level
-	lv.position = badge.position
-	lv.size = badge.size
+	lv.position = Vector2(90, 79)
+	lv.size = Vector2(316, 39)
 	lv.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -907,11 +902,11 @@ func _update_overlay_wallet() -> void:
 		_fit_amount(overlay_keys_label)
 
 func _character_portrait(_id: String) -> Texture2D:
-	return FiveLooks.portrait(FiveLooks.read_selection().look)
+	return FiveLooks.portrait(FiveLooks.playable(FiveLooks.read_selection().look))
 
 func _refresh_card() -> void:
 	if card_art:
-		card_art.configure(FiveLooks.read_selection().look, FiveLooks.read_selection().weapon)
+		card_art.configure(FiveLooks.playable(FiveLooks.read_selection().look), FiveLooks.read_selection().weapon)
 	if selected_name_label:
 		selected_name_label.text = String(FiveLooks.LOOK_NAMES[FiveLooks.visible_slot(FiveLooks.read_selection().look)]).to_upper()
 
@@ -1305,7 +1300,8 @@ func _open_assassins(category: String = "standard") -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(grid)
 	var chosen: String = FiveLooks.visible_slot(FiveLooks.read_selection().look)
-	var roster: Array = FiveLooks.SUPERIOR_LOOKS if character_category == "superior" else FiveLooks.ACTIVE_STANDARDS
+	var roster: Array = FiveLooks.gallery_superiors() if character_category == "superior" else FiveLooks.ACTIVE_STANDARDS
+	if roster.size() == 1: grid.columns = 1
 	for id in roster:
 		grid.add_child(_new_look_card(id, chosen == id))
 	# A modest bottom inset keeps the last card clear of gesture/navigation
@@ -1392,9 +1388,9 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
-	icon.display_zoom = 1.08 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.18
+	icon.display_zoom = 1.0 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.12
 	icon.display_offset = Vector2.ZERO
-	icon.preview_idle = true
+	icon.preview_idle = false
 	icon.configure(id, FiveLooks.read_selection().weapon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1443,7 +1439,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	return card
 
 func _on_look_pressed(id: String) -> void:
-	if not FiveLooks.ACTIVE_STANDARDS.has(id) and not FiveLooks.SUPERIOR_LOOKS.has(id): return
+	if not FiveLooks.ACTIVE_STANDARDS.has(id) and not FiveLooks.gallery_superiors().has(id): return
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
 	if not FiveLooks.free_roster and FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):

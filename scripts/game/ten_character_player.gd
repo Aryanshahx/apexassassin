@@ -209,6 +209,9 @@ func _setup_parts16(config: Dictionary) -> void:
 		var extent := head_art.get_size()
 		var anchor := 0.57 if current_look in ["speed_10", "health_20"] else 0.51
 		part_head16 = _part16("Head", head_art, extent * Vector2(anchor, 0.5))
+		# Align each painted face with the forward axis before pose16 captures rest.
+		var pitch := {"pilot": -13, "frog": -21, "cherry": -15, "wizard": -30, "hardhat": -29, "panda": -24}
+		part_head16.rotation = deg_to_rad(float(pitch[Choice.SCOUTS[current_look]]))
 		part_head16.scale = Vector2.ONE * minf(420.0 / extent.x, 356.0 / extent.y)
 	else:
 		part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)

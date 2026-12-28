@@ -272,6 +272,8 @@ func _add_rays(pos: Vector2, extent: Vector2, opacity: float) -> void:
 func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, value: String) -> Array:
 	var box := Panel.new()
 	box.name = name_
+	# Keep totals above the intro ribbon, confetti and reward flights.
+	box.z_index = 32
 	box.position = pos
 	box.size = extent
 	box.pivot_offset = extent * 0.5
@@ -279,16 +281,16 @@ func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, valu
 	box.add_theme_stylebox_override("panel", _panel(Color("0047a9"), Color("08cfff"), 20, 5, 4))
 	stage.add_child(box)
 	_texture(box, name_ + "Icon", icon, Vector2(3, 19), Vector2(60, 60))
-	var label := _label(box, name_ + "Value", value, Vector2(61, 3), Vector2(extent.x - 100, extent.y - 6), 30, 4)
+	var label := _label(box, name_ + "Value", value, Vector2(61, 3), Vector2(extent.x - 110, extent.y - 6), 30, 4)
 	_fit_text(label, 30, 13)
 	# Decorative resource mark, not a shop/upgrade action on a result screen.
 	var plus := Panel.new()
-	plus.position = Vector2(extent.x - 35, 34)
-	plus.size = Vector2(25, 29)
+	plus.position = Vector2(extent.x - 46, 30)
+	plus.size = Vector2(38, 38)
 	plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plus.add_theme_stylebox_override("panel", _panel(Color("ffcc50"), Color("6c4319"), 10, 2, 1))
 	box.add_child(plus)
-	var plus_text := _label(plus, "ResourceMark", "+", Vector2.ZERO, plus.size, 23, 0)
+	var plus_text := _label(plus, "ResourceMark", "+", Vector2.ZERO, plus.size, 28, 0)
 	plus_text.add_theme_color_override("font_color", Color("063878"))
 	return [box, label]
 

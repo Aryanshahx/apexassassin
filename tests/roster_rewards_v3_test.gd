@@ -36,6 +36,8 @@ func swipe(at: Vector2, delta: Vector2) -> void:
 	Input.parse_input_event(up); await process_frame; await process_frame
 
 func _run() -> void:
+	# Exercise the complete archived catalogue, including paid save migrations.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing test outside its disposable user-data root")
@@ -50,7 +52,7 @@ func _run() -> void:
 	gs.weapon_unlocks["shadow_blade"] = true # Explicit cosmetic fixture.
 	gs.save_game()
 	var ids := ["crimson_blade","frost_tech","gold_knight","yellow_goggles","green_ghillie","blue_swat","purple_reaper","red_samurai","neon_cyber","warrior_monk"]
-	var labels := ["Cinder Fox","Nautilus","Lionheart","Stag Beetle","Dust Jack","Pop Riot","Dr Rook","Sun Regent","Night Bat","Morel"]
+	var labels := ["Cinder Fox","Nautilus","Aurelia","Stag Beetle","Dust Jack","Pop Riot","Dr Rook","Sun Regent","Night Bat","Morel"]
 	var costs := [120,120,180,180,240,240,300,300,360,360]
 	check(Choice.SUPERIOR_LOOKS.slice(0,10) == ids, "the original ten save-slot IDs retain their original order")
 	for i in range(10):

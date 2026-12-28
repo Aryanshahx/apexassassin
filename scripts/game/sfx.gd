@@ -31,7 +31,6 @@ func _ready() -> void:
 			streams[effect] = load(path)
 	# Tiny locally generated cues do not replace or overwrite the player's audio.
 	# They use the same sound switch and pooled voices as every existing effect.
-	streams["blade_air"] = _air(0.115, 0.48)
 	streams["throw_air"] = _air(0.21, 0.15)
 	streams["stealth_hit"] = _tone(132.0, 0.10)
 	streams["streak_claim"] = _tone(940.0, 0.16, true)

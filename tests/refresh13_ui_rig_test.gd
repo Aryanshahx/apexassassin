@@ -59,6 +59,8 @@ func button(node: Node, name: String) -> Button:
 	return node.find_child(name,true,false) as Button
 
 func run() -> void:
+	# Exercise the complete archived catalogue, including paid save migrations.
+	Choice.free_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing test outside disposable user data");quit(1);return

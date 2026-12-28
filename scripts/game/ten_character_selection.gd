@@ -61,7 +61,7 @@ const LOOK_LABELS := {
 	# IDs stay tied to the original save slots; only the visible names/art change.
 	"crimson_blade": "Cinder Fox",
 	"frost_tech": "Nautilus",
-	"gold_knight": "Lionheart",
+	"gold_knight": "Aurelia",
 	"yellow_goggles": "Stag Beetle",
 	"green_ghillie": "Dust Jack",
 	"blue_swat": "Pop Riot",
@@ -103,8 +103,18 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
+# Keep the paid catalogue for legacy saves. Free play features one champion.
+const FEATURED := "gold_knight"
+
+static func gallery_superiors() -> Array:
+	return [FEATURED] if free_roster else SUPERIOR_LOOKS
+
+static func playable(look: String) -> String:
+	if free_roster and SUPERIOR_LOOKS.has(look): return FEATURED
+	return look
+
 static func visible_slot(look: String) -> String:
-	return look if ACTIVE_STANDARDS.has(look) or SUPERIOR_LOOKS.has(look) else "standard"
+	return playable(look) if ACTIVE_STANDARDS.has(look) or SUPERIOR_LOOKS.has(look) else "standard"
 
 static func portrait_path(look: String) -> String:
 	if SCOUTS.has(look): return "res://assets/characters/scouts/%s.png" % SCOUTS[look]
