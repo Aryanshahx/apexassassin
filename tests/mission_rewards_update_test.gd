@@ -434,8 +434,8 @@ func _run() -> void:
 
 	# The Peak button is now a logo, while the circular one-hold gesture and
 	# small grenade-only camera shake preserve gameplay and the smoke recording.
-	check(lv.peak_control.main_button.text.is_empty() and lv.peak_control.main_logo.texture != null and lv.peak_control.main_logo.size == Vector2(78,78), "circular Peak Skills button uses a fitted logo without text")
-	check(lv.peak_control.main_button.get_theme_stylebox("normal").corner_radius_top_left >= 59, "Peak control remains visibly circular")
+	check(lv.peak_control.main_button.text.is_empty() and lv.peak_control.main_logo.texture != null and lv.peak_control.main_logo.size == lv.peak_control.main_button.size, "Peak Skills art fills the button without text")
+	check(lv.peak_control.main_button.get_theme_stylebox("normal") is StyleBoxEmpty, "Peak button draws only one background")
 	lv.shake = 0.0
 	for guard in lv.guards: guard.alive = false
 	var rng_state: int = lv.rng.state

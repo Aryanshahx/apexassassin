@@ -281,7 +281,7 @@ func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, valu
 	box.add_theme_stylebox_override("panel", _panel(Color("0047a9"), Color("08cfff"), 20, 5, 4))
 	stage.add_child(box)
 	_texture(box, name_ + "Icon", icon, Vector2(3, 19), Vector2(60, 60))
-	var label := _label(box, name_ + "Value", value, Vector2(61, 3), Vector2(extent.x - 110, extent.y - 6), 30, 4)
+	var label := _label(box, name_ + "Value", value, Vector2(66, 3), Vector2(extent.x - 118, extent.y - 6), 30, 4)
 	_fit_text(label, 30, 13)
 	# Decorative resource mark, not a shop/upgrade action on a result screen.
 	var plus := Panel.new()
@@ -290,8 +290,13 @@ func _wallet(name_: String, pos: Vector2, extent: Vector2, icon: Texture2D, valu
 	plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plus.add_theme_stylebox_override("panel", _panel(Color("ffcc50"), Color("6c4319"), 10, 2, 1))
 	box.add_child(plus)
-	var plus_text := _label(plus, "ResourceMark", "+", Vector2.ZERO, plus.size, 28, 0)
-	plus_text.add_theme_color_override("font_color", Color("063878"))
+	# A single flat cross avoids the offset font shadow on small symbols.
+	plus.name = "ResourceMark"
+	plus.draw.connect(func():
+		var ink := Color("063878")
+		plus.draw_rect(Rect2(9, 16, 20, 6), ink)
+		plus.draw_rect(Rect2(16, 9, 6, 20), ink)
+	)
 	return [box, label]
 
 func _button(parent: Control, node_name: String, text: String, pos: Vector2, extent: Vector2, fill: Color, callback: Callable, font_size: int) -> Button:
@@ -801,8 +806,10 @@ func _advance_cash_flight(dt: float) -> void:
 	if _cash_flight_time >= 0.82 and not _wallet_bounced:
 		_wallet_bounced = true
 		var bounce := create_tween().set_ignore_time_scale(true)
-		bounce.tween_property(cash_wallet, "scale", Vector2.ONE * 1.10, 0.10)
-		bounce.tween_property(cash_wallet, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var cash_art := cash_wallet.get_node("CashWalletIcon") as TextureRect
+		cash_art.pivot_offset = cash_art.size * 0.5
+		bounce.tween_property(cash_art, "scale", Vector2.ONE * 1.08, 0.10)
+		bounce.tween_property(cash_art, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if _cash_flight_time >= 1.18:
 		_cash_flight_time = -1.0
 		for part in cash_pool: (part.node as TextureRect).visible = false

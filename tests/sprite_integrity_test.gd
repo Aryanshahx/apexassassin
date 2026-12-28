@@ -4,18 +4,20 @@ const Choice := preload("res://scripts/game/ten_character_selection.gd")
 
 func _init() -> void:
 	var failed := false
-	var checked := {}
+	var layers := {"res://assets/ui/peak_burst.png": true}
+	for id in Choice.SCOUTS:
+		layers[Choice.portrait_path(id)] = true
 	for id in Choice.SUPERIOR_LOOKS:
 		var folder := "res://assets/characters/superior-rig-v13/%s/" % Choice.limb_set(id)
 		for path in [Choice.portrait_path(id), folder + "knife.png", folder + "free.png"]:
-			if checked.has(path): continue
-			checked[path] = true
-			var texture := load(path) as Texture2D
-			var count := detached_alpha_pixels(texture) if texture != null else -1
-			if count != 0:
-				printerr("FAIL: ", path, " unreadable" if count < 0 else " has %d detached alpha pixels" % count)
-				failed = true
-	print("SPRITE INTEGRITY: ", checked.size(), " unique layers checked")
+			layers[path] = true
+	for path in layers:
+		var texture := load(path) as Texture2D
+		var count := detached_alpha_pixels(texture) if texture != null else -1
+		if count != 0:
+			printerr("FAIL: ", path, " unreadable" if count < 0 else " has %d detached alpha pixels" % count)
+			failed = true
+	print("SPRITE INTEGRITY: ", layers.size(), " unique layers checked")
 	quit(1 if failed else 0)
 
 static func detached_alpha_pixels(texture: Texture2D) -> int:

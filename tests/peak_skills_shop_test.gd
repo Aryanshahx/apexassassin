@@ -262,7 +262,7 @@ func _run() -> void:
 	check(is_instance_valid(lv.peak_control) and is_instance_valid(lv.peak_visual), "level creates skill control and world visual layer")
 	check(lv.peak_visual.z_index > lv.map_grass.z_index, "skill effects render over map and grass")
 	var main_style = lv.peak_control.main_button.get_theme_stylebox("normal")
-	check(main_style is StyleBoxFlat and main_style.corner_radius_top_left >= 59, "main Peak Skills button is visibly circular")
+	check(main_style is StyleBoxEmpty and lv.peak_control.main_logo.texture.resource_path.ends_with("peak_burst.png"), "Peak Skills uses its own button silhouette without an extra backplate")
 	check(not lv.peak_control._inside_circle(lv.peak_control.main_button,lv.peak_control.main_button.position), "outside corner of square is not a circular hit target")
 	check(lv.peak_control.grenade_button.get_node("ChoiceIcon").size == Vector2(56,56) and lv.peak_control.smoke_button.get_node("ChoiceIcon").size == Vector2(56,56), "choice icons fit inside their circular controls")
 	for safe: Rect2 in [Rect2(0,0,720,1280),Rect2(14,40,690,1180),Rect2(8,9,900,500),Rect2(0,0,160,240)]:

@@ -101,13 +101,14 @@ var costume: Dictionary = {}
 
 func setup_equipped(kind: String) -> void:
 	if visual != null: return
+	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
 	if slot == "speed_10":
 		costume = PARTS16["tidal_ronin"].duplicate()
 	elif slot == "speed_20":
 		costume = PARTS16["piper"].duplicate()
-	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30"]
+	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and slot == Choice.FEATURED):
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -198,21 +199,23 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16 = KnifeArm.new()
 	part_body16.add_child(knife_arm16)
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow)
-	if Choice.SCOUTS.has(current_look):
-		# Keep each suit and its animated sleeve on the same palette.
-		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffeb92", "panda":"ffd5ca"}
-		var dye := Color(dyes[Choice.SCOUTS[current_look]])
+	if Choice.SCOUTS.has(current_look) or current_look == Choice.FEATURED:
+		var design := String(Choice.SCOUTS.get(current_look, "valkyrie"))
+		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "valkyrie":"ffdc97"}
+		var dye := Color(dyes[design])
 		part_body16.modulate = dye
 		left.modulate = dye
 		right.modulate = dye
 		var head_art := Choice.portrait(current_look)
 		var extent := head_art.get_size()
-		var anchor := 0.57 if current_look in ["speed_10", "health_20"] else 0.51
-		part_head16 = _part16("Head", head_art, extent * Vector2(anchor, 0.5))
-		# Align each painted face with the forward axis before pose16 captures rest.
-		var pitch := {"pilot": -13, "frog": -21, "cherry": -15, "wizard": -30, "hardhat": -29, "panda": -24}
-		part_head16.rotation = deg_to_rad(float(pitch[Choice.SCOUTS[current_look]]))
-		part_head16.scale = Vector2.ONE * minf(420.0 / extent.x, 356.0 / extent.y)
+		# South-facing heads rotate once into the same local +X as the glove.
+		var south := design in ["pilot", "hardhat", "panda", "valkyrie"]
+		var anchor := Vector2(0.5, 0.5) if south else Vector2(0.57 if design == "wizard" else 0.51, 0.5)
+		part_head16 = _part16("Head", head_art, extent * anchor)
+		var angles := {"frog": -21, "cherry": -15, "wizard": -30}
+		part_head16.rotation = deg_to_rad(float(angles.get(design, -90)))
+		var local_extent := Vector2(extent.y, extent.x) if south else extent
+		part_head16.scale = Vector2.ONE * minf(420.0 / local_extent.x, 356.0 / local_extent.y)
 	else:
 		part_head16 = _part16("Head", load(folder + "Head.png"), config.head_pivot)
 	head_pivot = part_head16

@@ -8,7 +8,7 @@ const FONT := preload("res://assets/fonts/Baloo2.ttf")
 # Use the same artwork shown on the weapon selection screen.
 const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
 const SMOKE := preload("res://assets/ui/reference_selection4/smoke_reference.png")
-const LOGO := preload("res://assets/ui/peak_skills_logo.svg")
+const LOGO := preload("res://assets/ui/peak_burst.png")
 const CONTROL_SIZE := Vector2(240, 244)
 const NO_POINTER := -999
 const MOUSE_POINTER := -2
@@ -44,28 +44,21 @@ func _ready() -> void:
 	main_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	main_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	main_logo.texture = LOGO
-	main_logo.position = Vector2(20, 20)
-	main_logo.size = Vector2(78, 78)
+	main_logo.size = main_button.size
+	main_logo.pivot_offset = main_logo.size * 0.5
 	main_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_button.add_child(main_logo)
-	main_button.draw.connect(_draw_skill_rim)
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		main_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	grenade_button = _choice("grenade", GRENADE, Vector2(0, 2))
 	smoke_button = _choice("smoke", SMOKE, Vector2(128, 2))
 	refresh()
-
-func _draw_skill_rim() -> void:
-	var center := main_button.size * 0.5
-	main_button.draw_arc(center, 51, PI * 1.09, PI * 1.91, 32, Color("ffffff80"), 3, true)
-	main_button.draw_arc(center, 51, 0.25, PI - 0.25, 32, Color("031c6499"), 4, true)
-	# The small upward chevron hints at the slide gesture.
-	var ink := Color("ffe65b") if menu_open else Color.WHITE
-	main_button.draw_polyline(PackedVector2Array([Vector2(50, 98), Vector2(59, 92), Vector2(68, 98)]), ink, 4, true)
 
 func _style(button: Button, color: Color, selected_now: bool, empty: bool = false) -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color("46565a") if empty else (color.lightened(0.15) if selected_now else color)
 	box.border_color = Color("ffe27b") if selected_now else Color("4adaff")
-	box.set_border_width_all(5 if selected_now or button == main_button else 3)
+	box.set_border_width_all(5 if selected_now else 3)
 	box.shadow_color = Color("071733bc")
 	box.shadow_offset = Vector2(0, 4)
 	box.shadow_size = 3
@@ -114,7 +107,7 @@ func refresh() -> void:
 	# slide and release (including release-to-cancel) is unchanged.
 	main_button.text = ""
 	main_logo.modulate = Color("fff3bd") if menu_open else Color.WHITE
-	_style(main_button, Color("064fbd"), menu_open)
+	main_logo.scale = Vector2.ONE * (0.91 if menu_open else 1.0)
 	for item in [[grenade_button, "grenade", "GRENADE", Color("24753e")], [smoke_button, "smoke", "SMOKE", Color("473b9c")]]:
 		var button: Button = item[0]
 		var kind: String = item[1]
