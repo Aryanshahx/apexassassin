@@ -136,7 +136,7 @@ func _run() -> void:
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.leg_a.position.is_equal_approx(foot_a) and actor.leg_b.position.is_equal_approx(foot_b), id + " returns both feet to their idle positions")
 		actor.free()
 	for id in Choice.SUPERIOR_LOOKS:
-		var path := "res://assets/characters/superior-roster-v2/%s.webp" % id
+		var path := "res://assets/characters/summit/%s.png" % id
 		var tex := load(path) as Texture2D
 		check(tex != null and main_component_fraction(tex) > 0.996, id + " has one clean connected supplied character silhouette")
 	for id in ["health_10","health_30"]:

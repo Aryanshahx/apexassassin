@@ -50,9 +50,9 @@ func _run() -> void:
 	gs.weapon_unlocks["shadow_blade"] = true # Explicit cosmetic fixture.
 	gs.save_game()
 	var ids := ["crimson_blade","frost_tech","gold_knight","yellow_goggles","green_ghillie","blue_swat","purple_reaper","red_samurai","neon_cyber","warrior_monk"]
-	var labels := ["Mummy","Flame Fighter","Hazmat","Blue Brute","Neon Robot","Purple Assassin","Hooded Clown","Jester","Zombie","Golden Fighter"]
+	var labels := ["Cinder Fox","Nautilus","Lionheart","Stag Beetle","Dust Jack","Pop Riot","Dr Rook","Sun Regent","Night Bat","Morel"]
 	var costs := [120,120,180,180,240,240,300,300,360,360]
-	check(Choice.SUPERIOR_LOOKS == ids, "the original ten save-slot IDs retain their original order")
+	check(Choice.SUPERIOR_LOOKS.slice(0,10) == ids, "the original ten save-slot IDs retain their original order")
 	for i in range(10):
 		var id: String = ids[i]
 		check(Choice.LOOK_LABELS[id] == labels[i], id + " has the new visible name")
@@ -61,11 +61,11 @@ func _run() -> void:
 		check(is_equal_approx(Choice.speed_multiplier(id), amount if i % 2 == 0 else 1.0) and is_equal_approx(Choice.health_multiplier(id), amount if i % 2 == 1 else 1.0), id + " keeps its exact slot bonus")
 		check(gs.is_superior_unlocked(id) and Choice.save_selection(id,"dracula") and Choice.read_selection().look == id, id + " keeps its saved entitlement and selection")
 		var tex := Choice.portrait(id)
-		check(tex != null and tex.resource_path == "res://assets/characters/superior-roster-v2/%s.webp" % id, id + " loads the replacement supplied art")
+		check(tex != null and tex.resource_path == "res://assets/characters/summit/%s.png" % id, id + " loads the replacement supplied art")
 		var actor := Rig.new(); root.add_child(actor); actor.setup(id, "player"); actor.set_process(false)
 		var body := actor.visual.get_node("ReferenceBody") as Sprite2D
 		var arm := actor.superior_knife_arm
-		check(body.texture.resource_path == "res://assets/characters/superior-rig-v7/%s/body.png" % id and arm != actor.superior_free_arm and actor.weapon_art.get_parent() == actor.wrist and body.get_index() > actor.knife_shoulder.get_index(), id + " uses cleaned supplied layers and an independent weapon")
+		check(body.texture == tex and arm != actor.superior_free_arm and actor.weapon_art.get_parent() == actor.wrist and body.get_index() > actor.knife_shoulder.get_index(), id + " uses cleaned supplied layers and an independent weapon")
 		for weapon in Choice.WEAPONS:
 			actor.set_knife(weapon)
 			var data: Array = Meta.WEAPON_GRIP[weapon]
@@ -76,13 +76,13 @@ func _run() -> void:
 			check(Rect2i(Vector2i.ZERO,image.get_size()).has_point(pixel) and image.get_pixelv(pixel).a > 0.5, id + "/" + weapon + " grip lands inside the supplied fist")
 		var foot_neutral: Vector2 = actor.leg_a.position
 		actor.set_moving(true); actor._process(1.0 / 12.0)
-		check(actor.leg_a.visible and actor.leg_b.visible and actor.leg_art_a.texture.resource_path.contains("superior-rig-v13/" + id + "/") and actor.leg_a.position.distance_to(foot_neutral) > 1.0 and is_zero_approx(float(actor.superior_material.get_shader_parameter("bend_angle"))), id + " moves coordinated legs without deforming the arm")
+		check(actor.leg_a.visible and actor.leg_b.visible and actor.leg_art_a.texture.resource_path.contains("superior-rig-v13/" + Choice.limb_set(id) + "/") and actor.leg_a.position.distance_to(foot_neutral) > 1.0 and is_zero_approx(float(actor.superior_material.get_shader_parameter("bend_angle"))), id + " moves coordinated legs without deforming the arm")
 		actor.set_moving(false); actor.play_anim("attack", true); actor._process(0.075)
 		check(is_zero_approx(actor.wrist.rotation) and absf(actor.knife_shoulder.rotation) > 0.04 and actor.weapon_art.get_parent() == actor.wrist, id + " rotates the upper body while keeping the equipped weapon attached")
 		actor.set_moving(false); check(actor.leg_a.visible and actor.leg_b.visible, id + " keeps its coordinated legs visible at rest")
 		actor.free()
 	gs.load_game()
-	check(gs.superior_unlocks.size() == 10 and Choice.read_selection() == {"look":"warrior_monk","weapon":"shadow_blade"}, "old slot unlocks, final selection and weapon survive reload")
+	check(gs.superior_unlocks.size() == Choice.SUPERIOR_LOOKS.size() and Choice.read_selection() == {"look":"warrior_monk","weapon":"shadow_blade"}, "old slot unlocks, final selection and weapon survive reload")
 	check(gs.gems == 987 and gs.cash == 654 and gs.current_level == 37 and gs.keys_collected == 1 and gs.upgrades.health == 3, "roster replacement never resets money, level, keys or upgrades")
 
 	# Every group is a filled, complete 4x4, 1x3 or 2x3 whole-grass patch.

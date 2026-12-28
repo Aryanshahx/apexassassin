@@ -75,8 +75,11 @@ func _run() -> void:
 	check(loss.phase == "revive_ad" and is_equal_approx(loss.remaining,before), "ad display pauses the real countdown")
 	fake.fail(token)
 	check(loss.phase == "revive_ready" and not loss.no_thanks.disabled and is_equal_approx(loss.remaining,before), "failed show resumes remaining time and keeps No Thanks")
+	var home_requests := [0]
+	loss.home_requested.connect(func(): home_requests[0] += 1)
 	loss._request_final_defeat()
-	check(loss.phase == "final" and loss.banner.visible and loss.target_panel.visible and not loss.ring.visible and not loss.no_thanks.visible, "final defeat retains banner and targets without revive controls")
-	check(loss.primary_action.text == "RETRY" and loss.secondary_action.text == "HOME" and fake.show_count == 1, "final defeat presents only retry/home and no automatic ad")
+	loss._request_final_defeat()
+	check(loss.phase == "done" and home_requests[0] == 1, "final defeat requests Home exactly once")
+	check(not loss.ring.visible and not loss.no_thanks.visible and not loss.primary_action.visible and not loss.secondary_action.visible and fake.show_count == 1, "no retry screen or extra ad after defeat")
 	print("LEVEL RESULT COMPONENTS: ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)

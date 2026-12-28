@@ -167,7 +167,7 @@ func run() -> void:
 		var preview: Control=card.find_child("RunningCharacterWithEquippedWeapon",true,false)
 		var actor=preview.rig;actor.set_process(false)
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, id+" has visible coordinated feet")
-		check(actor.leg_art_a.texture.resource_path.contains("superior-rig-v13/"+id+"/") and actor.ankle_a.get_node("FootArt").texture.resource_path.contains("superior-rig-v13/"+id+"/"), id+" uses its own costume-coordinated legs")
+		check(actor.leg_art_a.texture.resource_path.contains("superior-rig-v13/"+Choice.limb_set(id)+"/") and actor.ankle_a.get_node("FootArt").texture.resource_path.contains("superior-rig-v13/"+Choice.limb_set(id)+"/"), id+" uses its own costume-coordinated legs")
 		check(actor.superior_knife_arm.texture.resource_path.contains("superior-rig-v13/") and actor.superior_free_arm.texture.resource_path.contains("superior-rig-v13/"), id+" has padded independent arms and restored hand")
 		for arm in [actor.superior_knife_arm,actor.superior_free_arm]:
 			var image: Image=arm.texture.get_image();var used:=image.get_used_rect();var margin:=mini(mini(used.position.x,used.position.y),mini(image.get_width()-used.end.x,image.get_height()-used.end.y))
@@ -190,7 +190,7 @@ func run() -> void:
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, id+" keeps its feet at idle")
 		actor.die();actor._process(0.10)
 		check(actor.leg_a.visible and actor.leg_b.visible and rig_fits(preview), id+" keeps the death pose intact without clipping")
-	check(frames_tested==1600, "all ten Superior characters and twenty weapons exercised across eight poses")
+	check(frames_tested==18*20*8, "all eighteen Superior characters and twenty weapons exercised across eight poses")
 	home._close_overlay();await frames();home._open_shop();await frames()
 	var header_key:=home.overlay.find_child("KeysHeaderIcon",true,false) as TextureRect
 	var shop_card: Node=home.overlay.find_child("ShopKeysInfo",true,false)

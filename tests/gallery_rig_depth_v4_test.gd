@@ -100,13 +100,13 @@ func _run() -> void:
 		var body := actor.visual.get_node("ReferenceBody") as Sprite2D
 		var knife := actor.superior_knife_arm
 		var free := actor.superior_free_arm
-		var folder := "res://assets/characters/superior-rig-v7/%s/" % id
-		var new_folder := "res://assets/characters/superior-rig-v13/%s/" % id
-		check(body.texture.resource_path == folder + "body.png" and knife.texture.resource_path == new_folder + "knife.png" and free.texture.resource_path == new_folder + "free.png", id + " uses the original body and padded restored arms")
+		var folder := "res://assets/characters/superior-rig-v7/%s/" % Choice.limb_set(id)
+		var new_folder := "res://assets/characters/superior-rig-v13/%s/" % Choice.limb_set(id)
+		check(body.texture.resource_path == Choice.portrait_path(id) and knife.texture.resource_path == new_folder + "knife.png" and free.texture.resource_path == new_folder + "free.png", id + " uses the new head and corresponding articulated arms")
 		check(knife != free and knife.material == actor.superior_material and free.material == actor.superior_free_material, id + " animates two distinct complete arms")
 		for layer in [body,knife,free]:
 			check(detached_alpha_pixels(layer.texture) == 0, id + " layer " + layer.name + " has no detached alpha pieces")
-		check(layer_is_original_pixels(body.texture,Choice.portrait(id)), id + " torso contains supplied source pixels")
+		check(layer_is_original_pixels(body.texture,Choice.portrait(id)), id + " head matches its portrait")
 		check(padded_source_fidelity(knife.texture,load(folder+"knife.png"),false), id + " knife arm preserves its original pixels with padding")
 		check(padded_source_fidelity(free.texture,load(folder+"free.png"),true), id + " free arm preserves the source and adds a connected hand")
 		check(actor.knife_elbow.get_parent() == actor.knife_shoulder and actor.wrist.get_parent() == actor.knife_elbow and actor.free_pivot.get_parent() == actor.free_shoulder, id + " retains its moving joints")

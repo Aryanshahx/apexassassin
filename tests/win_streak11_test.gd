@@ -238,7 +238,9 @@ func _run() -> void:
 	check(retry_save != null and retry_save.text == "RETRY SAVE", "loss recovery offers Retry Save")
 	if retry_save != null: await tap(retry_save)
 	await wait_frames()
-	check(gs.win_streak == 0 and gs.streak_pending == {"cash":1,"diamonds":1,"key":0} and lv.overlay != null and lv.overlay.phase == "final", "retry records final loss without consuming pending claims")
+	check(gs.win_streak == 0 and gs.streak_pending == {"cash":1,"diamonds":1,"key":0}, "retry records final loss without consuming pending claims")
+	# A successful retry changes scenes. The level and its overlay are gone.
+	check(not is_instance_valid(lv) and current_scene != null and current_scene.scene_file_path == "res://scenes/home/home.tscn", "saving the loss returns directly home")
 	gs.load_game(); check(gs.win_streak == 0 and int(gs.streak_pending.cash) == 1, "recovered loss survives restart")
 	print("WIN STREAK / SHOP / PAUSE 11: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

@@ -154,7 +154,7 @@ func _run() -> void:
 	ui = Locker.new(); root.add_child(ui); await process_frame
 	check(ui.feature_art.texture.resource_path == "res://assets/actors/v72/players/elite.png" and ui.feature_name.text == "ELITE", "legacy board previews its real Elite, not a Superior or reference image")
 	ui._pick(4)
-	check(gs.is_unlocked(gs.VAULT_CHARACTER) and bool(gs.unlocked_assassins.get("legacy_custom",false)) and gs.superior_unlocks.size() == 10, "legacy board awards Elite and preserves all existing Superior and unknown unlocks")
+	check(gs.is_unlocked(gs.VAULT_CHARACTER) and bool(gs.unlocked_assassins.get("legacy_custom",false)) and gs.superior_unlocks.size() == Choice.SUPERIOR_LOOKS.size(), "legacy board awards Elite and preserves all existing Superior and unknown unlocks")
 	check(ui.buttons[4].get_node("RevealedPrize/Artwork").texture.resource_path == "res://assets/actors/v72/players/elite.png", "legacy revealed card shows actual Elite art")
 	ui.queue_free(); await process_frame; gs.load_game()
 	check(gs.is_unlocked(gs.VAULT_CHARACTER) and str(gs.locker_board.opened[1].kind) == "character", "legacy Elite prize and partial board remain saved")

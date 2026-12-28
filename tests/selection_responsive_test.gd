@@ -42,7 +42,7 @@ func _run() -> void:
 			home._open_assassins(category); await process_frame; await process_frame; await process_frame
 			check(safe.grow(1).encloses(home.overlay_safe.get_global_rect()), category + " frame respects safe viewport " + str(screen))
 			var bar: VScrollBar = home.collection_scroll.get_v_scroll_bar()
-			var last: Control = home.find_child("LookCard_" + ("piper" if category == "standard" else "warrior_monk"),true,false)
+			var last: Control = home.find_child("LookCard_" + ("piper" if category == "standard" else "crag"),true,false)
 			var accessible: bool = bar.max_value > bar.page or home.collection_scroll.get_global_rect().grow(1).encloses(last.get_global_rect())
 			check(home.collection_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER and accessible, category + " has no visible arrow and its last card fits or can be scrolled to " + str(screen))
 			var roster: Array = Choice.ACTIVE_STANDARDS if category == "standard" else Choice.SUPERIOR_LOOKS

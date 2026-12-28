@@ -186,13 +186,7 @@ func _run() -> void:
 
 	# Cutouts retain real grip anchors, remove sampled exterior halo areas and
 	# continue to load in both the menu and independent hand rigs.
-	var halo_points := {
-		"energy_sword":Vector2i(28,82), "flame_sword":Vector2i(57,91), "hammer":Vector2i(269,101),
-		"lightning_blade":Vector2i(228,147), "magic_staff":Vector2i(170,91), "plasma_blade":Vector2i(48,98),
-		"scythe":Vector2i(311,149), "shadow_blade":Vector2i(54,107), "spear":Vector2i(175,38),
-		"toxic_blade":Vector2i(66,101), "trident":Vector2i(105,94),
-	}
-	for id in halo_points:
+	for id in Meta.WEAPON_GRIP:
 		var tex := load("res://assets/characters/arsenal-20/%s-grip.png" % id) as Texture2D
 		var icon := load("res://assets/characters/arsenal-20/%s-icon.png" % id) as Texture2D
 		check(tex != null and icon != null, id + " revised artwork loads")
@@ -201,7 +195,8 @@ func _run() -> void:
 		if image.is_compressed(): image.decompress()
 		var anchor: Array = Meta.WEAPON_GRIP[id]
 		check(image.get_pixel(roundi(anchor[0]),roundi(anchor[1])).a > 0.90, id + " retains the original opaque handle anchor")
-		check(image.get_pixelv(halo_points[id]).a < 0.02, id + " has no sampled exterior glow")
+		var bounds := image.get_used_rect()
+		check(bounds.has_area() and bounds.position.x > 0 and bounds.position.y > 0 and bounds.end.x < image.get_width() and bounds.end.y < image.get_height(), id + " has transparent margins around the new outline")
 
 	# Home values stay complete and non-overlapping, while all three resource
 	# images and both collection paths have visibly larger money artwork.

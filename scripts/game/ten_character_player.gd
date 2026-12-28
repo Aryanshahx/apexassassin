@@ -291,25 +291,153 @@ func _setup_repaired_guard() -> void:
 	head_pivot.name = "HeadAnchor"
 	visual.add_child(head_pivot)
 
+# Per-costume motion: idle cycles/sec, stride sway in pixels, attack
+# follow-through in pixels, and shoulder trim. Values are in head texels.
+const STYLES := [
+	[0.84, 11, 18, "e96726"], [0.42, 4, 10, "498eb5"], [0.56, 6, 22, "f5b935"],
+	[0.91, 7, 14, "98c615"], [0.50, 12, 9, "b55d2a"], [1.22, 15, 17, "f83d97"],
+	[0.38, 5, 21, "9e86ac"], [0.46, 8, 13, "ffc943"], [1.12, 13, 15, "ae53dc"],
+	[0.72, 14, 8, "e54e34"], [0.79, 9, 25, "12b8cf"], [1.03, 10, 16, "ff8120"],
+	[0.61, 12, 20, "d53839"], [1.65, 6, 12, "ffbe27"], [0.57, 15, 23, "8fbd51"],
+	[0.35, 10, 11, "7366db"], [1.45, 3, 9, "bbef36"], [0.48, 5, 26, "d7b48c"]
+]
+var mantle: Mantle
+var style_index := -1
+var style_time := 0.0
+
+# Wind-up, contact and follow-through angles. The fourth entry controls
+# a secondary oscillation for serrated, powered or flexible weapons.
+const SWINGS := {
+	"knife": Vector4(-18, 9, 17, 2), "combat_knife": Vector4(33, -16, -28, 0),
+	"karambit": Vector4(-42, 19, 41, 0), "energy_sword": Vector4(9, -3, -7, 3),
+	"dagger": Vector4(24, -20, 8, 2), "cleaver": Vector4(-38, 15, 25, 0),
+	"mace": Vector4(41, -24, -39, 0), "battle_axe": Vector4(-45, 23, 32, 0),
+	"spear": Vector4(-7, 0, 6, 0), "trident": Vector4(14, -5, -16, 0),
+	"lightning_blade": Vector4(-24, 8, -12, 8), "flame_sword": Vector4(28, -14, 15, 5),
+	"shadow_blade": Vector4(36, -21, -33, 2), "plasma_blade": Vector4(-34, 13, 50, 1),
+	"toxic_blade": Vector4(19, -18, -27, 4), "chainsaw": Vector4(-12, 3, 9, 6),
+	"scythe": Vector4(50, -26, -42, 0), "hammer": Vector4(-52, 20, 29, 0),
+	"magic_staff": Vector4(22, -7, 17, 1), "ninja_sword": Vector4(-31, 14, 35, 5)
+}
+
+func _pose_weapon() -> void:
+	if not is_instance_valid(weapon_art): return
+	var angle := 0.0
+	if state == "attack":
+		var arc: Vector4 = SWINGS[current_weapon]
+		var t := clampf(elapsed * attack_speed16 / 0.30, 0.0, 1.0)
+		angle = arc.x * smoothstep(0.0, 0.2, t)
+		angle += (arc.y - arc.x) * smoothstep(0.2, 0.5, t)
+		angle += (arc.z - arc.y) * smoothstep(0.5, 0.7, t)
+		angle += arc.w * sin(t * TAU * 4.0) * sin(t * PI)
+		angle *= 1.0 - smoothstep(0.7, 1.0, t)
+	var compact := not costume.is_empty()
+	var pivot := Vector2.ZERO if compact else weapon_fist - wrist_anchor
+	weapon_art.rotation = (PI if compact else 0.0) + deg_to_rad(angle)
+	weapon_art.position = pivot - _v(Meta.WEAPON_GRIP[current_weapon]).rotated(weapon_art.rotation)
+
+func _style_motion(delta: float) -> void:
+	if style_index < 0: return
+	style_time += delta
+	var style: Array = STYLES[style_index]
+	var pulse := sin(style_time * TAU * float(style[0]))
+	var step := sin(pose16.stride_phase) * float(pose16.gait_blend)
+	var attack: float = pose16.thrust
+	var lean := float(style[1]) * step
+	var drive := float(style[2]) * attack
+	match style_index % 6:
+		0: lean += 4.0 * pulse
+		1: drive += 6.0 * pulse
+		2: lean += 8.0 * attack
+		3: drive += absf(step) * 9.0
+		4: lean -= 9.0 * attack
+		5: drive += 5.0 * absf(pulse) + 4.0 * step
+	superior_body.offset = Vector2(lean, drive + 3.0 * pulse) if not dead else Vector2.ZERO
+	# Each costume gets its own secondary movement, independent of hit timing.
+	mantle.pose(pulse, step, attack)
+
+class Mantle extends Node2D:
+	var trim: Color
+	var pattern: int
+	var accents: Array[Node2D] = []
+
+	func equip() -> void:
+		# Two layered pieces sit behind the shoulders. Each profile points
+		# towards the back (+X); the face and gripping hand remain clear.
+		var shapes := [
+			[0, -55, 142, -72, 225, -10, 160, 46, 0, 55], # brush
+			[0, -40, 172, -40, 198, 0, 172, 40, 0, 40], # tank
+			[0, -66, 198, -100, 128, 0, 210, 58, 0, 68], # forked cape
+			[0, -56, 100, -78, 234, -65, 115, 34, 0, 48], # wing
+			[0, -46, 225, -45, 156, 0, 225, 45, 0, 46], # bandanna
+			[0, -42, 127, -78, 200, 0, 127, 78, 0, 42] # kite
+		]
+		for side in [-1, 1]:
+			var pivot := Node2D.new()
+			pivot.position = Vector2(60, side * 180)
+			pivot.show_behind_parent = true
+			add_child(pivot)
+			accents.append(pivot)
+			var shape: Array = shapes[pattern % 6]
+			for layer in range(3):
+				var patch := Polygon2D.new()
+				var points := PackedVector2Array()
+				for i in range(0, shape.size(), 2):
+					points.append(Vector2(shape[i], side * shape[i + 1]))
+				patch.polygon = points
+				patch.scale = [Vector2.ONE, Vector2(0.9, 0.78), Vector2(0.70, 0.22)][layer]
+				patch.color = [Color("151522"), trim, trim.lightened(0.5)][layer]
+				pivot.add_child(patch)
+
+	func pose(pulse: float, step: float, impact: float) -> void:
+		for i in range(accents.size()):
+			var side := -1.0 if i == 0 else 1.0
+			var angle := 0.0
+			match pattern % 6:
+				0: angle = 0.32 * step + 0.16 * pulse + side * 0.31 * impact
+				1: angle = side * (0.09 * pulse + 0.25 * impact)
+				2: angle = side * (0.15 + 0.52 * impact) - 0.18 * step
+				3: angle = side * (0.30 * pulse + 0.26 * absf(step) + 0.37 * impact)
+				4: angle = 0.32 * step - 0.3 * impact + side * 0.12 * pulse
+				5: angle = side * (0.21 * pulse - 0.18 * impact) + 0.25 * step
+			accents[i].rotation = angle
+			accents[i].scale.x = 0.84 + (pattern / 6) * 0.12 + 0.13 * impact
+
+	func _draw() -> void:
+		var ink := Color("151522")
+		draw_set_transform(Vector2(-44, 0), 0.0, Vector2(0.79, 1.0))
+		draw_circle(Vector2.ZERO, 336, ink)
+		draw_circle(Vector2.ZERO, 322, trim.darkened(0.48))
+		draw_circle(Vector2.ZERO, 295, trim)
+		for side in [-1, 1]:
+			var point := Vector2(-60, 280 * side)
+			var corners := 3 + pattern % 6
+			var outline := PackedVector2Array()
+			for j in range(corners):
+				var a: float = TAU * j / corners + side * PI * 0.5
+				outline.append(point + Vector2.from_angle(a) * (80 + 10 * (pattern / 6)))
+			draw_colored_polygon(outline, trim)
+			outline.append(outline[0])
+			draw_polyline(outline, ink, 12, true)
+			draw_circle(point, 23, trim.lightened(0.6))
+
 func _setup_superior() -> void:
-	# Three coherent pieces from this look's supplied portrait. Each complete
-	# arm is independent, but is not cut at the elbow or hand; a mild shader
-	# bends the original pixels without exposing a seam or floating joint.
+	style_index = Choice.SUPERIOR_LOOKS.find(current_look)
+	var limb_id := Choice.limb_set(current_look)
 	centre = Vector2(970.0, 390.0)
 	hip_a = Vector2(1030.0, 335.0)
 	hip_b = Vector2(1030.0, 445.0)
 	# Each costume has its own palette/details; Jester has different sides.
-	var limb_folder := "res://assets/characters/superior-rig-v13/" + current_look + "/"
+	var limb_folder := "res://assets/characters/superior-rig-v13/" + limb_id + "/"
 	leg_art_a.texture = load(limb_folder + "leg.png")
-	leg_art_b.texture = load(limb_folder + ("leg_b.png" if current_look == "red_samurai" else "leg.png"))
+	leg_art_b.texture = load(limb_folder + ("leg_b.png" if limb_id == "red_samurai" else "leg.png"))
 	(ankle_a.get_node("FootArt") as Sprite2D).texture = load(limb_folder + "foot.png")
-	(ankle_b.get_node("FootArt") as Sprite2D).texture = load(limb_folder + ("foot_b.png" if current_look == "red_samurai" else "foot.png"))
+	(ankle_b.get_node("FootArt") as Sprite2D).texture = load(limb_folder + ("foot_b.png" if limb_id == "red_samurai" else "foot.png"))
 	var shoulder := Vector2(758.0, 108.8)
 	var elbow := Vector2(571.0, 244.8)
 	wrist_anchor = Vector2(527.0, 367.0)
 	weapon_fist = wrist_anchor
 	var free_anchor := Vector2(979.0, 533.8)
-	var folder := "res://assets/characters/superior-rig-v7/" + current_look + "/"
 	knife_shoulder = _logical_anchor(visual, "KnifeShoulder", shoulder - centre)
 	knife_elbow = _logical_anchor(knife_shoulder, "KnifeElbow", elbow - shoulder)
 	wrist = _logical_anchor(knife_elbow, "KnifeHandPivot", wrist_anchor - elbow)
@@ -338,11 +466,17 @@ func _setup_superior() -> void:
 	superior_free_material.set_shader_parameter("hand_pivot", (SUPERIOR_FREE_HAND - SUPERIOR_ART_ORIGIN) / SUPERIOR_ART_SCALE + Vector2.ONE * SUPERIOR_ART_PADDING)
 	superior_free_arm.material = superior_free_material
 	head_pivot = _logical_anchor(visual, "HeadAnchor", Vector2.ZERO)
-	# The head and torso cover the shoulder joins, but cannot mask either hand.
-	_body(load(folder + "body.png"), SUPERIOR_ART_ORIGIN, SUPERIOR_ART_SCALE)
+	mantle = Mantle.new()
+	mantle.pattern = style_index
+	mantle.trim = Color(STYLES[style_index][3])
+	head_pivot.add_child(mantle)
+	mantle.equip()
+	# Downward-facing head artwork turns into the rig's local -X direction.
+	var face := Choice.portrait(current_look)
+	_body(face, centre, 528.0 / maxf(face.get_width(), face.get_height()))
 	superior_body = visual.get_node("ReferenceBody") as Sprite2D
-	# Portraits were painted with the two fists touching one shared handle.
-	# Separate their neutral pose before animating them independently.
+	superior_body.centered = true
+	superior_body.rotation = PI * 0.5
 	free_shoulder.rotation = deg_to_rad(-8.0)
 	_update_superior_deformation()
 
@@ -490,13 +624,7 @@ func set_knife(id: String) -> void:
 	if weapon_art == null:
 		return
 	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")
-	var grip: Array = Meta.WEAPON_GRIP[current_weapon]
-	if not costume.is_empty():
-		# Rotate the original left-pointing weapon 180 degrees, positioning its
-		# actual grip pixel at the new right-facing hand anchor. No mirroring.
-		weapon_art.position = -_v(grip).rotated(PI)
-	else:
-		weapon_art.position = weapon_fist - wrist_anchor - _v(grip)
+	_pose_weapon()
 	if current_weapon in ["magic_staff", "shadow_blade"]:
 		if not is_instance_valid(weapon_aura):
 			weapon_aura = WeaponAura.new()
@@ -550,6 +678,8 @@ func revive() -> void:
 	elapsed = 0.0
 	if pose16 != null: pose16.reset()
 	if knife_arm16: knife_arm16.apply(0.0)
+	_pose_weapon()
+	_style_motion(0.0)
 	_update_leg_visibility()
 
 func _process(delta: float) -> void:
@@ -557,6 +687,8 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	pose16.advance(delta, state, elapsed)
 	if knife_arm16: knife_arm16.apply(pose16.thrust)
+	_pose_weapon()
+	_style_motion(delta)
 	walk_time = pose16.stride_phase / TAU
 	if state == "attack" and elapsed * attack_speed16 >= 0.30:
 		state = "run" if moving else "idle"

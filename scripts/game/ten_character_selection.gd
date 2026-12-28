@@ -13,12 +13,12 @@ const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
 const ACTIVE_STANDARDS := ["standard", "shadow", "tidal_ronin", "piper"]
 const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
-const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk"]
+const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk", "reef", "hollow", "bamboo", "hornet", "marsh", "astral", "relay", "crag"]
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
 # Existing owners retain every look. New players unlock Standard looks with
 # cash; Superior prices are deliberately higher than the previous 20–60.
 const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400, "tidal_ronin": 0, "piper": 0}
-const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360}
+const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360, "reef": 240, "hollow": 240, "bamboo": 300, "hornet": 300, "marsh": 360, "astral": 360, "relay": 360, "crag": 360}
 # A queued old locker must retain the replacement reward promised at creation.
 const LEGACY_SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
 const WEAPONS := ["knife", "combat_knife", "karambit", "energy_sword", "dagger", "cleaver", "mace", "battle_axe", "spear", "trident", "lightning_blade", "flame_sword", "shadow_blade", "plasma_blade", "toxic_blade", "chainsaw", "scythe", "hammer", "magic_staff", "ninja_sword"]
@@ -55,14 +55,36 @@ const LOOK_LABELS := {
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
 	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
 	# IDs stay tied to the original save slots; only the visible names/art change.
-	"crimson_blade": "Mummy", "frost_tech": "Flame Fighter", "gold_knight": "Hazmat", "yellow_goggles": "Blue Brute",
-	"green_ghillie": "Neon Robot", "blue_swat": "Purple Assassin", "purple_reaper": "Hooded Clown", "red_samurai": "Jester", "neon_cyber": "Zombie", "warrior_monk": "Golden Fighter"
+	"crimson_blade": "Cinder Fox",
+	"frost_tech": "Nautilus",
+	"gold_knight": "Lionheart",
+	"yellow_goggles": "Stag Beetle",
+	"green_ghillie": "Dust Jack",
+	"blue_swat": "Pop Riot",
+	"purple_reaper": "Dr Rook",
+	"red_samurai": "Sun Regent",
+	"neon_cyber": "Night Bat",
+	"warrior_monk": "Morel",
+	"reef": "Ripfin",
+	"hollow": "Lantern",
+	"bamboo": "Bao",
+	"hornet": "Buzz Ace",
+	"marsh": "Gator",
+	"astral": "Astro",
+	"relay": "Bit Bot",
+	"crag": "Ram Skull"
 }
-const WEAPON_LABELS := {"knife": "Knife", "combat_knife": "Combat Knife", "karambit": "Karambit", "energy_sword": "Energy Sword", "dagger": "Dagger", "cleaver": "Cleaver", "mace": "Mace", "battle_axe": "Battle Axe", "spear": "Spear", "trident": "Trident", "lightning_blade": "Lightning Blade", "flame_sword": "Flame Sword", "shadow_blade": "Shadow Blade", "plasma_blade": "Plasma Blade", "toxic_blade": "Toxic Blade", "chainsaw": "Chainsaw", "scythe": "Scythe", "hammer": "Hammer", "magic_staff": "Magic Staff", "ninja_sword": "Ninja Sword"}
+const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
-const SPEED_MULTIPLIERS := {"speed_10": 1.10, "speed_20": 1.20, "speed_30": 1.30, "speed_40": 1.40, "crimson_blade": 1.10, "gold_knight": 1.15, "green_ghillie": 1.20, "purple_reaper": 1.25, "neon_cyber": 1.30}
-const HEALTH_MULTIPLIERS := {"health_10": 1.10, "health_20": 1.20, "health_30": 1.30, "health_40": 1.40, "frost_tech": 1.10, "yellow_goggles": 1.15, "blue_swat": 1.20, "red_samurai": 1.25, "warrior_monk": 1.30}
+const SPEED_MULTIPLIERS := {"speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
+const HEALTH_MULTIPLIERS := {"health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
+
+# Reuse the articulated limb sets independently of the head and costume.
+const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_monk","red_samurai","purple_reaper","gold_knight","neon_cyber","crimson_blade","blue_swat","frost_tech","crimson_blade","yellow_goggles","green_ghillie","purple_reaper","neon_cyber","warrior_monk"]
+
+static func limb_set(look: String) -> String:
+	return LIMBS[SUPERIOR_LOOKS.find(look)]
 
 static func speed_multiplier(look: String) -> float:
 	return float(SPEED_MULTIPLIERS.get(look, 1.0))
@@ -86,7 +108,7 @@ static func portrait_path(look: String) -> String:
 	if FREE_ADDED_LOOKS.has(look):
 		return "res://assets/characters/procedural16/%s/Preview.png" % look
 	if SUPERIOR_LOOKS.has(look):
-		return "res://assets/characters/superior-roster-v2/%s.webp" % look
+		return "res://assets/characters/summit/%s.png" % look
 	return "res://assets/characters/ten-character-update/%s/portrait.png" % look
 
 static func _read_json(path: String) -> Dictionary:

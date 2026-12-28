@@ -28,7 +28,26 @@ func run() -> void:
 	gs.weapon_unlocks = {"energy_sword":true}; gs.locker_board = {}
 	check(gs.save_game(), "synthetic account saved")
 	var main_before := FileAccess.get_file_as_string(gs.SAVE_PATH)
-	check(Choice.ORIGINAL_LOOKS.size() == 10 and Choice.FREE_ADDED_LOOKS.size() == 2 and Choice.LOOKS.size() == 12 and Choice.SUPERIOR_LOOKS.size() == 10, "two free Standards extend the original roster without removing Superior characters")
+	check(Choice.ORIGINAL_LOOKS.size() == 10 and Choice.FREE_ADDED_LOOKS.size() == 2 and Choice.LOOKS.size() == 12 and Choice.SUPERIOR_LOOKS.size() == 18, "two free Standards extend the original roster without removing Superior characters")
+	# The handle stays fixed through each weapon's individual motion curve.
+	var arcs := {}
+	var tester := Rig.new()
+	root.add_child(tester)
+	tester.setup("piper")
+	tester.set_process(false)
+	for weapon in Choice.WEAPONS:
+		tester.revive()
+		tester.set_knife(weapon)
+		tester.play_anim("attack", true)
+		var samples := PackedFloat32Array()
+		for frame in range(12):
+			tester._process(0.025)
+			samples.append(tester.weapon_art.rotation)
+			var handle := point(Meta.WEAPON_GRIP[weapon])
+			check(tester.weapon_art.to_global(handle).distance_to(tester.wrist.global_position) < 0.01, weapon + " remains in fist during attack")
+		arcs[str(samples)] = true
+	check(arcs.size() == 20, "each weapon has its own attack motion")
+	tester.free()
 	for slot in Choice.NEW_SKINS:
 		var live := Rig.new()
 		root.add_child(live)
