@@ -60,13 +60,20 @@ func run() -> void:
 		actor._process(0.45 * 0.25)
 		var left_offset: Vector2 = actor.leg_a.position - left_before
 		var right_offset: Vector2 = actor.leg_b.position - right_before
-		check(approximately(absf(left_offset.x), actor.pose16.length * 0.075, 0.05) and left_offset.is_equal_approx(-right_offset), id + " walk feet alternate by fifteen percent of body length peak-to-peak")
+		var walk_reach := 0.245 if Rig.PARTS16.has(id) else 0.075
+		check(approximately(absf(left_offset.x), actor.pose16.length * walk_reach, 0.05) and left_offset.is_equal_approx(-right_offset), id + " walk feet alternate at the correct stride length")
 		check(actor.leg_art_a.scale.is_equal_approx(left_scale) and actor.leg_art_b.scale.is_equal_approx(right_scale), id + " foot art is not stretched during walking")
 		check(absf(torso.rotation - float(actor.pose16.upper_rotations[0 if not Rig.PARTS16.has(id) else 1])) <= deg_to_rad(4.01), id + " walking twist remains within four degrees")
 		actor.pose16.stride_phase = 0.0
 		actor.set_motion(1.0, 1.0)
 		actor._process(0.28 * 0.25)
 		check(approximately(actor.pose16.stride_phase, PI * 0.5, 0.001), id + " run quarter cycle takes 0.07 seconds")
+		if Rig.PARTS16.has(id):
+			var span := 669.0 if id == "piper" else 708.0
+			check(approximately(actor.visual.scale.x * span, 26.0), id + " normalized shoulder width")
+			check(approximately(actor.leg_a.position.x - left_before.x, 156.0) and approximately(actor.leg_b.position.x - right_before.x, -156.0), id + " full stride clears torso")
+			var grip_local: Vector2 = torso.to_local(actor.wrist.global_position) - actor.part_body16.offset
+			check(Rect2(405, 382, 60, 62).has_point(grip_local), id + " right glove holds weapon in motion")
 		actor.set_motion(0.0, 1.0)
 		actor._process(0.2)
 		check(actor.leg_a.position.is_equal_approx(left_before) and actor.leg_b.position.is_equal_approx(right_before), id + " smoothly returns the feet to idle")

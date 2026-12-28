@@ -71,11 +71,24 @@ var part_head16: Node2D
 var part_left16: Node2D
 var part_right16: Node2D
 var attack_speed16 := 1.0
-# Source-pixel pivots and attachments come from the supplied ZIP metadata.
-# Each entry can be tuned without writing another animation script.
+# The two cutouts have different transparent padding. Fit the painted
+# shoulders to 26 local units (~53 world units at the level's 2.05 scale).
+# Both face +X, so the right glove is below the neck in source pixels.
 const PARTS16 := {
-	"tidal_ronin": {"folder": "tidal_ronin", "body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164), "foot_pivot": Vector2(192, 83), "left_foot": Vector2(74, -122), "right_foot": Vector2(74, 56), "foot_scale": 0.8, "weapon_anchor": Vector2(285, -155), "character_scale": 55.0 / 1000.0, "body_length": 520.0},
-	"piper": {"folder": "piper", "body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164), "foot_pivot": Vector2(192, 83), "left_foot": Vector2(74, -122), "right_foot": Vector2(74, 56), "foot_scale": 0.8, "weapon_anchor": Vector2(285, -155), "character_scale": 55.0 / 1000.0, "body_length": 520.0},
+	"tidal_ronin": {
+		"folder": "tidal_ronin", "character_scale": 26.0 / 708.0,
+		"body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164),
+		"foot_pivot": Vector2(192, 83), "foot_scale": 0.78,
+		"left_foot": Vector2(0, -96), "right_foot": Vector2(0, 96),
+		"weapon_anchor": Vector2(310, 25), "body_length": 520.0,
+	},
+	"piper": {
+		"folder": "piper", "character_scale": 26.0 / 669.0,
+		"body_pivot": Vector2(127, 391), "head_pivot": Vector2(269, 164),
+		"foot_pivot": Vector2(192, 83), "foot_scale": 0.82,
+		"left_foot": Vector2(0, -92), "right_foot": Vector2(0, 92),
+		"weapon_anchor": Vector2(312, 21), "body_length": 520.0,
+	},
 }
 
 func _v(a: Array) -> Vector2:
@@ -150,6 +163,8 @@ func _setup_parts16(config: Dictionary) -> void:
 	wrist = Node2D.new()
 	wrist.name = "Weapon"
 	wrist.position = config.weapon_anchor
+	# Angle the blade away from the face without moving its grip.
+	wrist.rotation = deg_to_rad(9.0)
 	visual.add_child(wrist)
 	weapon_art = Sprite2D.new()
 	weapon_art.name = "SelectedMeleeWeapon"
@@ -164,7 +179,7 @@ func _setup_parts16(config: Dictionary) -> void:
 func _configure_pose16() -> void:
 	pose16 = ProceduralPose16.new()
 	if PARTS16.has(current_look):
-		pose16.configure(visual, [wrist, part_body16, part_head16], part_head16, [part_left16], [part_right16], {"body_length": float(PARTS16[current_look].body_length), "forward": 1.0})
+		pose16.configure(visual, [wrist, part_body16, part_head16], part_head16, [part_left16], [part_right16], {"body_length": float(PARTS16[current_look].body_length), "forward": 1.0, "compact_runner": true})
 	else:
 		var torso := visual.get_node("ReferenceBody") as Node2D
 		pose16.configure(visual, [torso, knife_shoulder, free_shoulder, head_pivot], head_pivot, [leg_a, ankle_a], [leg_b, ankle_b], {"body_length": 900.0, "forward": -1.0})

@@ -34,9 +34,11 @@ var speed := 0.0
 var run_speed := 1.0
 var attack_speed := 1.0
 var slash: SlashArc
+var compact_runner := false
 
 func configure(root: Node2D, body_parts: Array, head_part: Node2D, left_parts: Array, right_parts: Array, options: Dictionary) -> void:
 	visual = root
+	compact_runner = options.get("compact_runner", false)
 	head = head_part
 	length = maxf(1.0, float(options.get("body_length", 520.0)))
 	forward = 1.0 if float(options.get("forward", 1.0)) >= 0.0 else -1.0
@@ -102,6 +104,12 @@ func advance(delta: float, state: String, state_time: float) -> void:
 	var head_motion := length * (0.006 * sin(TAU * breath_time / 1.5) * idle + 0.003 * sin(stride_phase) * gait_blend)
 	var torso_rotation := deg_to_rad(4.0) * stride
 	var offset := Vector2(0.0, -length * 0.006 * absf(sin(stride_phase)) * gait_blend)
+	if compact_runner:
+		# Counter-swing the shoulders and let the head lead slightly on
+		# each step. Keep the weapon and body on the same transform.
+		torso_rotation = -deg_to_rad(4.0) * stride
+		offset = Vector2(length * 0.018 * absf(stride), length * 0.012 * stride)
+		head_motion += length * 0.009 * absf(stride)
 	var local_time := state_time * attack_speed
 	var slash_on := false
 	if state == "attack":
@@ -124,7 +132,7 @@ func advance(delta: float, state: String, state_time: float) -> void:
 			lunge = 0.12 * (1.0 - t)
 			twist = 25.0 * (1.0 - t)
 		offset.x += forward * length * lunge
-		torso_rotation += deg_to_rad(twist) * forward
+		torso_rotation += deg_to_rad(twist) * forward * (-1.0 if compact_runner else 1.0)
 	elif state == "hurt":
 		var t := clampf(state_time / 0.15, 0.0, 1.0)
 		offset.x -= forward * length * 0.035 * sin(PI * t)
@@ -145,8 +153,12 @@ func advance(delta: float, state: String, state_time: float) -> void:
 	_apply_pose(stride, torso_rotation, breathing, offset, head_motion)
 
 func _apply_pose(stride: float, torso_rotation: float, breathing: float, offset: Vector2, head_motion: float) -> void:
-	# Each foot travels 15% of body length peak-to-peak, without resizing it.
-	var foot_offset := Vector2(forward * length * 0.075 * stride, 0.0)
+	# The new sprites have one-piece legs tucked under the torso. Let
+	# the trailing foot clear the head while the opposite foot comes forward.
+	var reach := 0.075
+	if compact_runner:
+		reach = lerpf(0.19, 0.30, clampf(speed / run_speed, 0.0, 1.0))
+	var foot_offset := Vector2(forward * length * reach * stride, 0.0)
 	for i in range(foot_left.size()):
 		foot_left[i].position = foot_left_positions[i] + foot_offset
 	for i in range(foot_right.size()):

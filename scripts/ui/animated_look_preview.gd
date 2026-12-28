@@ -54,6 +54,9 @@ func _layout_actor() -> void:
 	# long weapons, instead of cutting the bottom of the animated card.
 	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
 	var fit := 0.90 if superior else 1.0
+	# Menu portraits have their own framing, independent of world size.
+	if PlayerRig.PARTS16.has(appearance):
+		fit = 1.18
 	var lift := dim * 0.025 if superior else 0.0
 	if preview_idle:
 		rig.position = size * 0.5 + Vector2(0, dim * 0.15) + display_offset
