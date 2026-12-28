@@ -228,16 +228,17 @@ func _run() -> void:
 	lv = current_scene; lv.set_physics_process(false)
 	check(DirAccess.make_dir_absolute(tmp_path) == OK, "gameplay loss obstruction created")
 	print("EXPECTING synthetic save error: gameplay loss reset")
-	lv._lose(); await wait_frames()
-	check(lv.loss_retry_pending and gs.win_streak == 5 and lv.overlay != null and lv.overlay.name != "DefeatScreen", "failed loss reset shows recovery, not a false recorded defeat")
+	lv._lose(); lv._show_loss_result(); await wait_frames()
+	lv.overlay._make_interactive()
+	check(gs.win_streak == 5 and lv.overlay.phase == "revive_ready", "an offered revive does not reset the streak")
+	lv.overlay._request_final_defeat()
+	check(gs.win_streak == 5 and lv.overlay.phase == "loss_save_retry", "failed final-loss reset shows retry instead of a false recorded defeat")
 	check(DirAccess.remove_absolute(tmp_path) == OK, "gameplay loss obstruction removed")
-	var retry_save: Button = null
-	for candidate: Button in lv.overlay.find_children("*","Button",true,false):
-		if candidate.text == "Retry Save": retry_save = candidate
-	check(retry_save != null, "loss recovery offers Retry Save")
+	var retry_save: Button = lv.overlay.primary_action
+	check(retry_save != null and retry_save.text == "RETRY SAVE", "loss recovery offers Retry Save")
 	if retry_save != null: await tap(retry_save)
-	await create_timer(0.8).timeout; await wait_frames()
-	check(gs.win_streak == 0 and gs.streak_pending == {"cash":1,"diamonds":1,"key":0} and lv.overlay != null and lv.overlay.name == "DefeatScreen", "retry records loss without consuming pending claims")
+	await wait_frames()
+	check(gs.win_streak == 0 and gs.streak_pending == {"cash":1,"diamonds":1,"key":0} and lv.overlay != null and lv.overlay.phase == "final", "retry records final loss without consuming pending claims")
 	gs.load_game(); check(gs.win_streak == 0 and int(gs.streak_pending.cash) == 1, "recovered loss survives restart")
 	print("WIN STREAK / SHOP / PAUSE 11: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

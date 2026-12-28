@@ -430,6 +430,18 @@ func die() -> void:
 	state = "death"
 	elapsed = 0.0
 
+func revive() -> void:
+	# Restore this same rig; do not rebuild the level or any enemy/item state.
+	dead = false
+	moving = false
+	state = "idle"
+	elapsed = 0.0
+	if is_instance_valid(visual):
+		visual.rotation = PI / 2.0
+		visual.modulate = Color.WHITE
+		visual.position = Vector2.ZERO
+	_update_leg_visibility()
+
 func _process(delta: float) -> void:
 	if visual == null or delta < 0.0:
 		return
@@ -482,3 +494,9 @@ func _process(delta: float) -> void:
 	_set_leg(leg_a, leg_art_a, ankle_a, hip_a, target_a, ankle_flex_a)
 	_set_leg(leg_b, leg_art_b, ankle_b, hip_b, target_b, ankle_flex_b)
 	visual.position.y = -0.7 * absf(sin(walk_time * TAU * 1.5)) if moving and not dead else 0.0
+	# A restrained fall, played on the existing articulated rig. Returning to
+	# idle on revive restores the original facing and untouched gait geometry.
+	if dead:
+		var fall := clampf(elapsed / 0.45, 0.0, 1.0)
+		visual.rotation = PI / 2.0 + 0.48 * sin(fall * PI * 0.5)
+		visual.modulate = Color(1.0 - 0.22 * fall, 1.0 - 0.22 * fall, 1.0 - 0.22 * fall, 1.0)

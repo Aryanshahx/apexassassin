@@ -29,6 +29,10 @@ func _ready() -> void:
 		var path: String = user_audio[effect]
 		if ResourceLoader.exists(path):
 			streams[effect] = load(path)
+	# Tiny locally generated cues do not replace or overwrite the player's audio.
+	# They use the same sound switch and pooled voices as every existing effect.
+	streams["outcome_tick"] = _tone(680.0, 0.035)
+	streams["revive_power"] = _tone(440.0, 0.22, true)
 	get_tree().node_added.connect(_register_button)
 	for i in range(10):
 		var p := AudioStreamPlayer.new()
@@ -37,6 +41,24 @@ func _ready() -> void:
 	var background_music := BackgroundMusicScript.new()
 	background_music.name = "BackgroundMusic"
 	add_child(background_music)
+
+func _tone(frequency: float, seconds: float, rising: bool = false) -> AudioStreamWAV:
+	var rate := 22050
+	var count := maxi(1, roundi(float(rate) * seconds))
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	var wave_phase := 0.0
+	for i in range(count):
+		var t := float(i) / float(count)
+		var envelope := minf(1.0, t * 15.0) * pow(1.0 - t, 1.7)
+		wave_phase += TAU * frequency * (1.0 + 0.55 * t if rising else 1.0) / float(rate)
+		bytes.encode_s16(i * 2, roundi(sin(wave_phase) * envelope * 9000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = bytes
+	return stream
 
 func play(name: String, volume_db: float = -6.0) -> void:
 	if not enabled or not GameState.sound_enabled or not streams.has(name):
@@ -91,7 +113,8 @@ func _button_down(button: BaseButton) -> void:
 	var original: Vector2 = button.scale
 	button.set_meta("apex_tap_original_scale", original)
 	button.pivot_offset = button.size * 0.5
-	var tween := button.create_tween()
+	var tween := button.create_tween().set_ignore_time_scale(true)
 	button.set_meta("apex_tap_tween", tween)
-	tween.tween_property(button, "scale", original * 0.93, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	var press_scale := clampf(float(button.get_meta("apex_press_scale", 0.93)), 0.80, 1.0)
+	tween.tween_property(button, "scale", original * press_scale, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(button, "scale", original, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

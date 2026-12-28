@@ -115,10 +115,14 @@ func _run() -> void:
 			check(gs.keys_collected == 0 and gs.locker_pending(), "third key saves a pending board")
 			check(lv.locker_ui == null and not gs.locker_ready() and lv.key_label.text == "3/3", "third pickup queues 3/3 without interrupting the level")
 			check(gs.open_locker(0).is_empty(), "a queued board cannot be opened before a win")
-			lv._win()
+			lv.kills = lv.total; lv._win(); lv._show_win15()
+			var result = lv.overlay
+			result.set_process(false); result._make_interactive()
+			check(not gs.locker_ready(), "queued board stays gated before collection")
+			result._on_collect_normal(); result._advance(1.2)
 			await process_frame
 			await process_frame
-			check(gs.locker_ready() and lv.locker_ui != null and lv.locker_ui.buttons.size() == 9, "a genuine level win opens the queued 3x3 board")
+			check(gs.locker_ready() and lv.locker_ui != null and lv.locker_ui.buttons.size() == 9, "collecting a genuine win opens the queued 3x3 board")
 			if lv.locker_ui == null:
 				quit(1)
 				return

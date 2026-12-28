@@ -272,6 +272,7 @@ func _run() -> void:
 	current_scene = lv
 	lv.set_physics_process(false)
 	lv.money_collected = 25 # These guard drops were already credited during play.
+	lv.kills = lv.total
 	var win_file := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	check(DirAccess.make_dir_absolute(obstruction) == OK, "synthetic win-write obstruction created")
 	print("EXPECTING synthetic save error: normal completion rollback")
@@ -280,13 +281,12 @@ func _run() -> void:
 	check(DirAccess.remove_absolute(obstruction) == OK, "synthetic win-write obstruction removed")
 	lv._retry_completion_save()
 	lv._retry_completion_save() # A repeated tap must not pay the next level.
-	lv._win()
-	await process_frame
-	await process_frame
-	await process_frame
-	check(gs.cash == 1055, "normal win credits only the 55 completion cash once")
-	var win_amount = lv.overlay.find_child("CollectedCashAmount",true,false)
-	check(win_amount != null and win_amount.text == "+80 CASH", "normal win visually collects completion plus already-credited drops")
+	lv._win(); lv._show_win15()
+	var result = lv.overlay
+	result.set_process(false); result._make_interactive()
+	check(gs.cash == 1000 and int(result.data.base_cash) == 55, "normal result separates the 55 bonus from already-credited drops")
+	result._on_collect_normal(); result._on_collect_normal()
+	check(gs.cash == 1055 and gs.current_level == 2, "normal collection credits only the 55 completion cash once")
 	lv.queue_free()
 	await process_frame
 	gs.cash = 2000
@@ -301,6 +301,7 @@ func _run() -> void:
 	current_scene = bonus
 	bonus.set_physics_process(false)
 	bonus.money_collected = 30
+	bonus.kills = bonus.total
 	var bonus_file := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	check(DirAccess.make_dir_absolute(obstruction) == OK, "synthetic bonus-write obstruction created")
 	print("EXPECTING synthetic save error: bonus completion rollback")
@@ -309,13 +310,12 @@ func _run() -> void:
 	check(DirAccess.remove_absolute(obstruction) == OK, "synthetic bonus-write obstruction removed")
 	bonus._retry_completion_save()
 	bonus._retry_completion_save() # A repeated tap must not pay twice.
-	bonus._win()
-	await process_frame
-	await process_frame
-	await process_frame
-	check(gs.cash == 2150 and gs.gems == 10 and gs.pending_bonus_level == 0, "bonus completion credits its existing reward once")
-	var bonus_amount = bonus.overlay.find_child("CollectedCashAmount",true,false)
-	check(bonus_amount != null and bonus_amount.text == "+180 CASH", "bonus win visually collects completion plus already-credited drops")
+	bonus._win(); bonus._show_win15()
+	result = bonus.overlay
+	result.set_process(false); result._make_interactive()
+	check(gs.cash == 2000 and int(result.data.base_cash) == 150, "bonus result excludes already-credited drops from its displayed bonus")
+	result._on_collect_normal(); result._on_collect_normal()
+	check(gs.cash == 2150 and gs.gems == 10 and gs.pending_bonus_level == 0, "bonus collection credits its existing reward once")
 	bonus.queue_free()
 	await process_frame
 	print("ARSENAL / REWARDS / MIGRATION: ",checks," checks, ",failures," failures; grass ",counts)

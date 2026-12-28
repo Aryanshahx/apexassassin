@@ -73,6 +73,8 @@ const WorldBackplate := preload("res://scripts/game/world_backplate.gd")
 const BloodDecals := preload("res://scripts/game/blood_decals.gd")
 const GrassCanopy := preload("res://scripts/game/grass_canopy.gd")
 const LevelResult := preload("res://scripts/ui/level_result.gd")
+const OutcomeScreen15 := preload("res://scripts/ui/outcome_screen15.gd")
+const DeathVignette15 := preload("res://scripts/ui/outcome_vignette15.gdshader")
 const VisibilityRouter := preload("res://scripts/game/visibility_router.gd")
 const PeakSkillControl := preload("res://scripts/ui/peak_skill_control.gd")
 const PeakSkillVisuals := preload("res://scripts/game/peak_skill_visuals.gd")
@@ -194,6 +196,14 @@ var total := 0
 var gems_collected := 0 # legacy name; these are diamonds
 var money_collected := 0
 var victory_delay := -1.0
+var attempt_id15 := 0
+var revived_once15 := false
+var initial_keys15 := 0
+var new_keys15 := 0
+var revive_shield_left15 := 0.0
+var _prior_time_scale15 := 1.0
+var _slow_active15 := false
+var _outcome_locker_pending15 := false
 var damage_taken := 0
 var was_alerted := false
 var finished := false
@@ -277,6 +287,9 @@ func _ready() -> void:
 	_load_depot()
 	bonus_milestone = GameState.active_bonus_level
 	is_bonus_level = bonus_milestone > 0
+	attempt_id15 = GameState.begin_attempt15()
+	initial_keys15 = GameState.displayed_key_count()
+	Ads.prepare_outcome_ads15()
 	# Use a different authored arena from the just-cleared milestone, so the
 	# extra stage is not simply the same level repeated.
 	var map_number := maxi(1, bonus_milestone - 5) if is_bonus_level else GameState.current_level
@@ -946,6 +959,7 @@ func _collect_key_if_close() -> void:
 	if not key_on_floor or player_pos.distance_to(key_position) > 28.0:
 		return
 	if GameState.collect_level_key(int(data.id)):
+		new_keys15 += 1
 		key_on_floor = false
 		key_magnet_active = false
 		Sfx.play("pickkey", -3.0)
@@ -957,8 +971,11 @@ func _on_ad_key_locker_ready() -> void:
 	call_deferred("_show_locker")
 
 func _on_ads_changed() -> void:
-	if is_instance_valid(overlay) and overlay.name == "VictoryScreen":
-		overlay.update_wallet_totals(GameState.cash, GameState.gems)
+	# A victory's locker appears only AFTER the saved collection animation.
+	if _outcome_locker_pending15:
+		if Ads.can_present_ad_key_locker(): call_deferred("_show_locker")
+		return
+	if is_instance_valid(overlay) and overlay.name in ["VictoryScreen", "DefeatScreen"]: return
 	# Also recover a saved ready board if an ad closed during a scene change.
 	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
 		call_deferred("_show_locker")
@@ -966,6 +983,7 @@ func _on_ads_changed() -> void:
 func _show_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(locker_ui) or hud == null:
 		return
+	if is_instance_valid(overlay) and overlay.name in ["VictoryScreen", "DefeatScreen"] and not _outcome_locker_pending15: return
 	_clear_peak_gesture()
 	_set_footsteps_active(false)
 	dragging = false
@@ -980,6 +998,10 @@ func _show_locker() -> void:
 func _locker_finished() -> void:
 	locker_ui = null
 	_refresh_wallet()
+	if _outcome_locker_pending15:
+		if GameState.locker_ready(): call_deferred("_show_locker")
+		else: _return_home15()
+		return
 	if is_instance_valid(overlay) and overlay.name == "VictoryScreen":
 		overlay.update_wallet_totals(GameState.cash, GameState.gems)
 	if GameState.locker_ready(): call_deferred("_show_locker")
@@ -1427,6 +1449,7 @@ func _physics_process(delta: float) -> void:
 	_apply_shake(delta)
 	elapsed += delta
 	invuln = maxf(0, invuln - delta)
+	revive_shield_left15 = maxf(0.0, revive_shield_left15 - delta)
 	_update_player_status(delta)
 	if finished:
 		_set_footsteps_active(false)
@@ -1434,6 +1457,7 @@ func _physics_process(delta: float) -> void:
 	attack_cd = maxf(0, attack_cd - delta)
 	repath = maxf(0, repath - delta)
 	_update_peak_skills(delta)
+	if finished: return
 	# Continuous steering while dragging.
 	if dragging and hunt_target < 0:
 		drag_repath -= delta
@@ -1449,20 +1473,15 @@ func _physics_process(delta: float) -> void:
 	# Resolve light contact before melee so a guard can fire immediately even
 	# when the player enters the beam at point-blank range.
 	_update_guards(delta)
+	if finished: return
 	_auto_attack()
+	if finished: return
 	_update_bullets(delta)
+	if finished: return
 	_update_loot_particles(delta)
 	_update_effects(delta)
 	_update_stealth_hud()
-	if kills >= total and not finished:
-		# Show the final money/diamond pickup before opening the win panel.
-		if victory_delay < 0.0:
-			victory_delay = 0.8
-			bullets.clear()
-		else:
-			victory_delay -= delta
-			if victory_delay <= 0.0:
-				_win()
+	if total > 0 and kills >= total and not finished: _win()
 	queue_redraw()
 
 func _update_hunt() -> void:
@@ -1842,6 +1861,8 @@ func _kill_guard(index: int, silent := false) -> void:
 		was_alerted = true
 	if hunt_target == index:
 		hunt_target = -1
+	# Journal the clear immediately, before the visible transition begins.
+	if total > 0 and kills >= total and not finished: _win()
 
 func _loot_region(money: int, diamonds: int) -> Rect2:
 	# Envelope includes the full rising text, its icon, outline, all particle
@@ -3188,6 +3209,14 @@ func _draw() -> void:
 		var key_height := 48.0
 		var key_width := key_height * float(KEY_TEX.get_width()) / float(KEY_TEX.get_height())
 		draw_texture_rect(KEY_TEX, Rect2(key_position + Vector2(-key_width / 2.0, -key_height / 2.0 + bob), Vector2(key_width, key_height)), false)
+	# A light blue shield is visual only; invuln is the actual damage gate.
+	if revive_shield_left15 > 0.0:
+		var pulse := 0.5 + 0.5 * sin((3.0 - revive_shield_left15) * 8.0)
+		draw_circle(player_pos, 38.0, Color(0.10, 0.65, 1.0, 0.12 + pulse * 0.05))
+		draw_arc(player_pos, 38.0 + pulse * 2.0, 0.0, TAU, 48, Color(0.32, 0.88, 1.0, 0.75), 3.0, true)
+		if revive_shield_left15 > 2.55:
+			var spread := (3.0 - revive_shield_left15) / 0.45
+			draw_arc(player_pos, 24.0 + spread * 45.0, 0.0, TAU, 48, Color(0.55, 0.96, 1.0, (1.0 - spread) * 0.8), 4.0, true)
 	# Highlight only the player's actual remaining path, below cover and actors.
 	_draw_route()
 	# Only cast cones that can actually reach the current viewport.
@@ -3356,64 +3385,88 @@ func _draw_light_fan(points: PackedVector2Array, color: Color) -> void:
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, points, colors)
 
 # ---------------- End states ----------------
+func _start_slow_motion15(seconds: float) -> void:
+	if _slow_active15: return
+	_prior_time_scale15 = Engine.time_scale
+	_slow_active15 = true
+	Engine.time_scale = 0.2
+	var timer := create_tween().set_ignore_time_scale(true)
+	timer.tween_interval(seconds)
+	timer.tween_callback(_restore_time_scale15)
+
+func _restore_time_scale15() -> void:
+	if not _slow_active15: return
+	Engine.time_scale = _prior_time_scale15
+	_slow_active15 = false
+
+func _exit_tree() -> void:
+	_restore_time_scale15()
+
 func _win() -> void:
-	if finished:
-		return
+	if finished or total <= 0 or kills < total: return
 	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true
-	var level_no := GameState.current_level
-	player_rig.set_moving(false)
-	if is_bonus_level:
-		var eligible: bool = GameState.pending_bonus_level == bonus_milestone and bonus_milestone >= 10 and bonus_milestone <= GameState.TOTAL_LEVELS and bonus_milestone % 10 == 0 and not bool(GameState.completed_bonus_levels.get(str(bonus_milestone), false))
-		var cleared := GameState.complete_bonus_level(bonus_milestone, kills)
-		if eligible and not cleared:
-			_completion_save_failed()
-			return
-		_refresh_wallet()
-		Sfx.play("win")
-		var bonus_cash := 100 + bonus_milestone * 5 + money_collected if cleared else 0
-		var bonus_gems := 10 + gems_collected if cleared else 0
-		var bonus_text := "+%d cash  +%d diamonds" % [bonus_cash, bonus_gems] if cleared else "Reward already claimed"
-		_end_panel("BONUS COMPLETE!", Color("f5bd32"), bonus_text, [
-			["Next Level", func(): GameState.start_level(GameState.current_level)],
-			["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-		], bonus_cash, {"won":true, "bonus":true, "level":bonus_milestone, "cash":bonus_cash,
-			"diamonds":bonus_gems, "already_claimed":not cleared, "look":active_look, "kills":kills, "total":total})
-		if cleared and GameState.locker_ready():
-			call_deferred("_show_locker")
+	dragging = false
+	player_path.clear()
+	bullets.clear()
+	if is_instance_valid(player_rig): player_rig.set_moving(false)
+	var level_no := bonus_milestone if is_bonus_level else GameState.current_level
+	if is_bonus_level and (GameState.pending_bonus_level != bonus_milestone or bool(GameState.completed_bonus_levels.get(str(bonus_milestone), false))):
+		_end_panel("ALREADY CLAIMED", Color("f5bd32"), "This bonus was already collected.", [["Home", _return_home15]])
 		return
-	var stars := 3
-	if was_alerted:
-		stars = 2
-	if damage_taken > 0:
-		stars = 1
-	if not GameState.complete_level(kills, damage_taken == 0, stars):
+	var stars := 1 if damage_taken > 0 else (2 if was_alerted else 3)
+	var pending: Dictionary = GameState.stage_victory15(level_no, is_bonus_level, kills, total, damage_taken == 0, stars, initial_keys15, new_keys15)
+	if pending.is_empty():
 		_completion_save_failed()
 		return
-	_refresh_wallet()
-	Sfx.play("win")
-	var awarded_cash := 50 + level_no * 5 + money_collected
-	_end_panel("LEVEL COMPLETE!", Color("4caf20"), "★".repeat(stars) + "  +%d cash  +%d diamonds" % [awarded_cash, gems_collected], [
-		["Bonus Level" if GameState.pending_bonus_level > 0 else "Next Level", func(): GameState.start_level(GameState.current_level)],
-		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-	], awarded_cash, {"won":true, "bonus":false, "level":level_no, "cash":awarded_cash,
-		"diamonds":gems_collected, "stars":stars, "look":active_look, "kills":kills, "total":total})
+	# Gameplay is already frozen. Slow only the remaining visual motion, then
+	# wait in real time; the result itself fades in over 0.35 seconds.
+	if is_instance_valid(hud):
+		var cleared := _label(54, 8)
+		cleared.name = "ClearedFeedback"
+		cleared.text = "CLEARED!"
+		cleared.add_theme_color_override("font_color", Color("74ff3b"))
+		cleared.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cleared.position = to_global(player_pos) + Vector2(-135, -112)
+		cleared.size = Vector2(270, 70)
+		hud.add_child(cleared)
+		var label_fade := create_tween().set_ignore_time_scale(true)
+		label_fade.tween_interval(0.95)
+		label_fade.tween_property(cleared, "modulate:a", 0.0, 0.25)
+	_start_slow_motion15(0.5)
+	var transition := create_tween().set_ignore_time_scale(true)
+	transition.tween_interval(1.3)
+	transition.tween_callback(_show_win15)
+
+func _show_win15() -> void:
+	if not is_inside_tree() or not finished or is_instance_valid(overlay) or GameState.pending_victory15.is_empty(): return
+	var result := OutcomeScreen15.new()
+	result.setup_victory(GameState.pending_victory15)
+	result.victory_finished.connect(_victory_finished15)
+	overlay = result
+	hud.add_child(result)
+
+func _victory_finished15() -> void:
+	if _outcome_locker_pending15: return
+	_outcome_locker_pending15 = true
 	if GameState.locker_ready():
-		call_deferred("_show_locker")
+		if Ads.can_present_ad_key_locker(): call_deferred("_show_locker")
+	else:
+		_return_home15()
+
+func _return_home15() -> void:
+	_restore_time_scale15()
+	if is_inside_tree(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")
 
 func _completion_save_failed() -> void:
-	# Nothing was credited: offer an explicit retry rather than displaying an
-	# animation for a reward that did not reach disk.
 	completion_retry_pending = true
 	_end_panel("SAVE FAILED", Color("e89b39"), "Completion was not saved. Please retry.", [
 		["Retry Save", _retry_completion_save],
-		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
 	])
 
 func _retry_completion_save() -> void:
-	if not completion_retry_pending:
-		return
+	if not completion_retry_pending: return
 	completion_retry_pending = false
 	if is_instance_valid(overlay):
 		overlay.queue_free()
@@ -3427,41 +3480,108 @@ func _lose() -> void:
 	_set_footsteps_active(false)
 	_clear_peak_gesture()
 	finished = true
+	dragging = false
+	player_path.clear()
+	if is_instance_valid(player_rig): player_rig.set_moving(false)
 	Sfx.play("lose")
-	# Reset the streak before showing defeat or allowing retry/home. An earned
-	# but unclaimed reward is separate and survives the loss.
-	if not GameState.reset_win_streak_after_loss():
-		_loss_save_failed()
-		return
+	# Streaks are reset only on final defeat, never on an offered revive.
+	_start_slow_motion15(0.4)
+	if is_instance_valid(hud):
+		var vignette := ColorRect.new()
+		vignette.name = "DeathVignette"
+		vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var material := ShaderMaterial.new()
+		material.shader = DeathVignette15
+		vignette.material = material
+		hud.add_child(vignette)
+		var fade := create_tween().set_ignore_time_scale(true)
+		fade.tween_interval(0.4)
+		fade.tween_property(vignette, "modulate:a", 0.0, 0.35)
+		fade.tween_callback(vignette.queue_free)
+	var camera := create_tween().set_ignore_time_scale(true)
+	for offset in [Vector2(3, -2), Vector2(-3, 2), Vector2(2, 1), Vector2.ZERO]:
+		camera.tween_property(self, "position", base_position + offset, 0.05)
 	_schedule_loss_result()
 
 func _schedule_loss_result() -> void:
-	# A bound method disconnects safely if the level is left during the delay.
-	get_tree().create_timer(0.7).timeout.connect(_show_loss_result, CONNECT_ONE_SHOT)
+	get_tree().create_timer(0.8, true, false, true).timeout.connect(_show_loss_result, CONNECT_ONE_SHOT)
 
 func _loss_save_failed() -> void:
 	loss_retry_pending = true
-	_end_panel("SAVE FAILED", Color("e89b39"), "Defeat was not saved. Please retry.", [
-		["Retry Save", _retry_loss_save],
-	])
+	_end_panel("SAVE FAILED", Color("e89b39"), "Defeat was not saved. Please retry.", [["Retry Save", _retry_loss_save]])
 
 func _retry_loss_save() -> void:
 	if not loss_retry_pending: return
 	if not GameState.reset_win_streak_after_loss(): return
 	loss_retry_pending = false
 	if is_instance_valid(overlay):
-		overlay.queue_free()
-		overlay = null
-		end_center = null
-	_schedule_loss_result()
+		overlay.queue_free(); overlay = null; end_center = null
+	_show_loss_result()
 
 func _show_loss_result() -> void:
-	if not is_inside_tree() or not finished or overlay != null or loss_retry_pending: return
-	_end_panel("YOU WERE SPOTTED", Color("e63946"), "Use cover and shadows. Strike from behind.", [
-		["Retry", func(): get_tree().reload_current_scene()],
-		["Home", func(): get_tree().change_scene_to_file("res://scenes/home/home.tscn")],
-	], 0, {"won":false, "bonus":is_bonus_level, "level":bonus_milestone if is_bonus_level else int(data.id),
-		"look":active_look, "kills":kills, "total":total})
+	if not is_inside_tree() or not finished or is_instance_valid(overlay) or loss_retry_pending: return
+	var result := OutcomeScreen15.new()
+	result.setup_failure({"level": bonus_milestone if is_bonus_level else int(data.id),
+		"kills": kills, "total": total, "attempt": attempt_id15}, not revived_once15)
+	result.revive_requested.connect(_resume_from_revive15)
+	result.retry_requested.connect(_retry_level15)
+	result.home_requested.connect(_return_home15)
+	overlay = result
+	hud.add_child(result)
+
+func _nearest_safe_revive15() -> Vector2:
+	var region := int(region_by_cell.get(_to_cell(player_pos), -1))
+	if region < 0 or region >= walkable_regions.size(): return player_pos
+	var best := player_pos
+	var best_distance := INF
+	var backup := player_pos
+	var backup_score := -INF
+	var candidates: Array[Vector2] = [player_pos]
+	for cell in walkable_regions[region]: candidates.append(_cell_center(cell.x, cell.y))
+	for point in candidates:
+		if _solid(point): continue
+		var closest := INF
+		for guard in guards:
+			if bool(guard.alive): closest = minf(closest, point.distance_to(guard.pos))
+		var distance := point.distance_to(player_pos)
+		if closest >= 100.0 and distance < best_distance:
+			best = point; best_distance = distance
+		var score := minf(closest, 200.0) - distance * 0.05
+		if score > backup_score: backup = point; backup_score = score
+	return best if best_distance < INF else backup
+
+func _resume_from_revive15(attempt: int, paid: bool) -> void:
+	if not finished or revived_once15 or attempt <= 0 or attempt != attempt_id15: return
+	revived_once15 = true
+	player_pos = _nearest_safe_revive15()
+	player_velocity = Vector2.ZERO
+	player_path.clear()
+	hunt_target = -1
+	dragging = false
+	player_hp = _player_max_health()
+	invuln = 3.0
+	revive_shield_left15 = 3.0
+	poison_ticks = 0
+	shock_slow_left = 0.0
+	if is_instance_valid(player_rig):
+		player_rig.position = player_pos
+		player_rig.revive()
+	_update_player_health_bar()
+	if is_instance_valid(overlay): overlay.queue_free()
+	overlay = null
+	end_center = null
+	finished = false
+	_restore_time_scale15()
+	# If this confirmation write fails, the persisted escrow is safely refunded
+	# on the next launch; it is never charged a second time.
+	if paid: GameState.confirm_revive15(attempt)
+	_update_camera(1.0)
+	queue_redraw()
+
+func _retry_level15() -> void:
+	_restore_time_scale15()
+	if is_inside_tree(): get_tree().reload_current_scene()
 
 func _pause() -> void:
 	if overlay != null or finished:

@@ -22,6 +22,7 @@ const LockerRewards := preload("res://scripts/ui/locker_rewards.gd")
 const FiveLooks := preload("res://scripts/game/ten_character_selection.gd")
 const AnimatedLookPreview := preload("res://scripts/ui/animated_look_preview.gd")
 const RewardCollection := preload("res://scripts/ui/reward_collection.gd")
+const OutcomeScreen15 := preload("res://scripts/ui/outcome_screen15.gd")
 const PurchaseConfirmation := preload("res://scripts/ui/purchase_confirmation.gd")
 const ShineShader := preload("res://scripts/ui/sweep_shine.gdshader")
 const SHOP_KEY_ART := preload("res://assets/ui/v72/key.png")
@@ -97,6 +98,7 @@ var _peak_purchase_busy := false
 var peak_upgrade_modal: Control
 var peak_upgrade_stage: Control
 var active_locker: Control
+var outcome_recovery15: Control
 var active_purchase_confirmation: ConfirmationDialog
 # Collection swipes begin over cards as well as empty space. A completed drag
 # is never allowed to activate the card under the finger.
@@ -138,9 +140,29 @@ func _ready() -> void:
 	_build_start()
 	_fit()
 	_sync_streak_badge()
+	# A won attempt is saved before its result is shown. Reopen it before any
+	# home/locker interaction if the process was closed before collection.
+	if not GameState.pending_victory15.is_empty():
+		_show_saved_victory15()
+	else:
+		call_deferred("_try_ad_collection")
+		if GameState.locker_ready() and Ads.can_present_ad_key_locker():
+			call_deferred("_show_pending_locker")
+
+func _show_saved_victory15() -> void:
+	if GameState.pending_victory15.is_empty() or is_instance_valid(outcome_recovery15): return
+	var screen := OutcomeScreen15.new()
+	screen.setup_victory(GameState.pending_victory15)
+	screen.victory_finished.connect(_saved_victory_finished15)
+	outcome_recovery15 = screen
+	add_child(screen)
+
+func _saved_victory_finished15() -> void:
+	if is_instance_valid(outcome_recovery15): outcome_recovery15.queue_free()
+	outcome_recovery15 = null
+	_refresh_values()
 	call_deferred("_try_ad_collection")
-	if GameState.locker_ready() and Ads.can_present_ad_key_locker():
-		call_deferred("_show_pending_locker")
+	if GameState.locker_ready(): call_deferred("_show_pending_locker")
 
 func _on_ad_key_locker_ready() -> void:
 	# Never cover a fullscreen ad; the Ads signal is emitted after dismissal.
@@ -149,6 +171,7 @@ func _on_ad_key_locker_ready() -> void:
 func _show_pending_locker() -> void:
 	if not GameState.locker_ready() or not Ads.can_present_ad_key_locker() or is_instance_valid(active_locker):
 		return
+	if is_instance_valid(outcome_recovery15) or not GameState.pending_victory15.is_empty(): return
 	# A newly earned key must not cover the streak screen while claiming.
 	# Saved ad feedback is a non-blocking layer above the board; it must never
 	# delay the established automatic locker-opening action.
@@ -170,6 +193,7 @@ func _on_ad_reward_credited(_kind: String, _amount: int) -> void:
 
 func _try_ad_collection() -> void:
 	if _ad_collection_running or not is_inside_tree() or not Ads.has_saved_reward_collection(): return
+	if is_instance_valid(outcome_recovery15): return
 	if not Ads.can_present_ad_key_locker(): return
 	var reward: Dictionary = Ads.peek_saved_reward_collection()
 	if reward.is_empty(): return

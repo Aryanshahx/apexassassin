@@ -368,9 +368,13 @@ func _run() -> void:
 	lv._win(); await process_frame
 	check(lv.completion_retry_pending and not gs.locker_ready() and gs.locker_board == board and gs.pending_bonus_level == 10, "failed bonus save keeps the exact board gated and reward unclaimed")
 	check(DirAccess.remove_absolute(obstruction) == OK, "bonus completion obstruction removed")
-	lv._retry_completion_save()
+	lv._retry_completion_save(); lv._show_win15()
+	var result = lv.overlay
+	result.set_process(false); result._make_interactive()
+	check(not gs.locker_ready() and lv.locker_ui == null, "saved bonus result keeps the locker gated until collection")
+	result._on_collect_normal(); result._advance(1.2)
 	await process_frame; await process_frame; await process_frame
-	check(gs.locker_ready() and lv.locker_ui != null and lv.overlay != null and lv.overlay.name == "VictoryScreen", "successful bonus win automatically opens the saved level-earned board")
+	check(gs.locker_ready() and lv.locker_ui != null and lv.overlay != null and lv.overlay.name == "VictoryScreen", "collected bonus win opens the saved level-earned board")
 	if lv.locker_ui != null:
 		check(lv.locker_ui.z_index > 100, "locker stays above win collection animations")
 	check(gs.locker_board.amounts == board.amounts and gs.locker_board.character_slot == board.character_slot and gs.locker_board.character_id == board.character_id, "bonus win does not reroll or discard the board")
@@ -378,10 +382,12 @@ func _run() -> void:
 		var locker = lv.locker_ui
 		locker._pick(0); locker._pick(1); locker._pick(2)
 		check(gs.locker_board.opened.size() == 3, "three locker picks save normally")
-		locker._finish(); await process_frame; await process_frame
-		check(not gs.locker_pending() and gs.keys_collected == 1 and gs.key_reserve == 0 and lv.overlay.name == "VictoryScreen", "locker completion returns to victory and preserves the extra key")
+		locker._finish(); await process_frame; await process_frame; await process_frame
+		check(not gs.locker_pending() and gs.keys_collected == 1 and gs.key_reserve == 0 and current_scene.scene_file_path == "res://scenes/home/home.tscn", "locker completion returns home and preserves the extra key")
 		gs.load_game()
 		check(gs.keys_collected == 1 and not gs.locker_pending(), "extra key survives reload")
+		gs.start_level(gs.current_level); await process_frame; await process_frame; await process_frame
+		lv = current_scene; lv.set_physics_process(false)
 
 	# Keep the original particles/velocities, but never draw their pixels over
 	# props. Text uses a nearby clear floor location instead of a HUD chip.

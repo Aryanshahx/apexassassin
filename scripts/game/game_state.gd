@@ -167,6 +167,18 @@ var key_ad_day := ""
 var key_ad_views := 0
 # Keep immutable level data and depot textures alive across level changes. This
 # avoids re-parsing the full 100-level file and re-uploading map art every win.
+# A won attempt is journaled before the result appears.  Completion, cash,
+# progression and the idempotency receipt are committed in one save on collect.
+const REVIVE_DIAMOND_COST := 50
+var pending_victory15 := {}
+var victory_serial15 := 0
+var victory_receipts15 := {}
+var attempt_serial15 := 0
+var last_revive_attempt15 := 0
+# An unconfirmed diamond revive is refunded on the next load, rather than
+# charging a player when the process dies before the in-memory revive begins.
+var revive_escrow15 := {}
+
 var _level_catalog: Array = []
 var _depot_texture_cache := {}
 
@@ -251,6 +263,12 @@ func load_game() -> void:
 	streak_pending = {"cash": 0, "diamonds": 0, "key": 0}
 	streak_node_pending = {}
 	streak_30_pending = 0
+	pending_victory15 = {}
+	victory_serial15 = 0
+	victory_receipts15 = {}
+	attempt_serial15 = 0
+	last_revive_attempt15 = 0
+	revive_escrow15 = {}
 	var p := _read_json(SAVE_PATH)
 	if p.is_empty():
 		p = _read_json(OLD_SAVE_PATH)
@@ -375,6 +393,24 @@ func load_game() -> void:
 	key_reserve = clampi(int(p.get("key_reserve", 0)), 0, KEY_RESERVE_LIMIT)
 	key_ad_day = String(p.get("key_ad_day", ""))
 	key_ad_views = clampi(int(p.get("key_ad_views", 0)), 0, KEY_AD_DAILY_LIMIT)
+	victory_serial15 = maxi(0, int(p.get("victory_serial15", 0)))
+	attempt_serial15 = maxi(0, int(p.get("attempt_serial15", 0)))
+	last_revive_attempt15 = maxi(0, int(p.get("last_revive_attempt15", 0)))
+	var saved_receipts: Variant = p.get("victory_receipts15", {})
+	if saved_receipts is Dictionary:
+		for receipt_id in saved_receipts:
+			var receipt: Variant = saved_receipts[receipt_id]
+			if receipt is Dictionary and int(receipt_id) > 0 and int(receipt.get("base", 0)) > 0 and int(receipt.get("multiplier", 0)) in [1, 2, 4, 6]:
+				victory_receipts15[String(receipt_id)] = {"base": int(receipt.base), "multiplier": int(receipt.multiplier)}
+	pending_victory15 = _validated_pending_victory15(p.get("pending_victory15", {}))
+	if not pending_victory15.is_empty():
+		victory_serial15 = maxi(victory_serial15, int(pending_victory15.id))
+	var saved_escrow: Variant = p.get("revive_escrow15", {})
+	if saved_escrow is Dictionary and int(saved_escrow.get("attempt", 0)) > 0 and int(saved_escrow.get("cost", 0)) == REVIVE_DIAMOND_COST:
+		revive_escrow15 = {"attempt": int(saved_escrow.attempt), "cost": REVIVE_DIAMOND_COST}
+		# Loading means the old level instance no longer exists. Refund only an
+		# unconfirmed charge, in the same atomic save as clearing the escrow.
+		recover_revive_escrow15()
 
 func save_game() -> bool:
 	var data := {
@@ -397,6 +433,9 @@ func save_game() -> bool:
 		"peak_stock": peak_stock, "peak_capacity_level": peak_capacity_level,
 		"peak_coverage_level": peak_coverage_level, "key_reserve": key_reserve,
 		"key_ad_day": key_ad_day, "key_ad_views": key_ad_views,
+		"pending_victory15": pending_victory15, "victory_serial15": victory_serial15,
+		"victory_receipts15": victory_receipts15, "attempt_serial15": attempt_serial15,
+		"last_revive_attempt15": last_revive_attempt15, "revive_escrow15": revive_escrow15,
 	}
 	var tmp := SAVE_PATH + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -487,6 +526,8 @@ func buy_superior(id: String, cost: int) -> bool:
 	return true
 
 func start_level(level: int) -> void:
+	# Never bypass a durable, not-yet-collected completion.
+	if not pending_victory15.is_empty(): return
 	# A queued bonus survives closing the app or returning home. Replaying a
 	# previously completed milestone does not give another completion reward.
 	if pending_bonus_level > 0:
@@ -497,7 +538,11 @@ func start_level(level: int) -> void:
 	save_game()
 	get_tree().change_scene_to_file("res://scenes/level/level.tscn")
 
-func complete_level(kills: int, flawless: bool, stars: int) -> bool:
+func complete_level(kills: int, flawless: bool, stars: int, multiplier: int = 1) -> bool:
+	# A pending result must be collected through its idempotent transaction.
+	if not pending_victory15.is_empty(): return false
+	if multiplier not in [1, 2, 4, 6]: return false
+	if cash > MAX_STREAK_INTEGER - (50 + current_level * 5) * multiplier: return false
 	# Keep completion atomic with its money, unlocked level, knives and locker
 	# gate. The end-screen animation never controls or repeats this transaction.
 	var before := {"pending": pending_bonus_level, "kills": total_kills, "flawless": flawless_count,
@@ -511,7 +556,7 @@ func complete_level(kills: int, flawless: bool, stars: int) -> bool:
 	total_kills += kills
 	if flawless:
 		flawless_count += 1
-	cash += 50 + current_level * 5
+	cash += (50 + current_level * 5) * multiplier
 	var key := str(current_level)
 	best_stars[key] = maxi(int(best_stars.get(key, 0)), clampi(stars, 1, 3))
 	unlocked_level = maxi(unlocked_level, mini(current_level + 1, TOTAL_LEVELS))
@@ -538,7 +583,10 @@ func complete_level(kills: int, flawless: bool, stars: int) -> bool:
 		return false
 	return true
 
-func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
+func complete_bonus_level(milestone: int, bonus_kills: int, multiplier: int = 1) -> bool:
+	if not pending_victory15.is_empty(): return false
+	if multiplier not in [1, 2, 4, 6]: return false
+	if cash > MAX_STREAK_INTEGER - (100 + milestone * 5) * multiplier or gems > MAX_STREAK_INTEGER - 10: return false
 	if pending_bonus_level != milestone or milestone < 10 or milestone > TOTAL_LEVELS or milestone % 10 != 0 or bool(completed_bonus_levels.get(str(milestone), false)):
 		return false
 	var before := {"kills": total_kills, "cash": cash, "gems": gems,
@@ -546,7 +594,7 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 		"locker": locker_board.duplicate(true), "win_streak": win_streak, "streak_pending": streak_pending.duplicate(true),
 		"streak_node_pending": streak_node_pending.duplicate(true), "streak_30_pending": streak_30_pending}
 	total_kills += maxi(0, bonus_kills)
-	cash += 100 + milestone * 5
+	cash += (100 + milestone * 5) * multiplier
 	gems += 10
 	completed_bonus_levels[str(milestone)] = true
 	pending_bonus_level = 0
@@ -568,6 +616,135 @@ func complete_bonus_level(milestone: int, bonus_kills: int) -> bool:
 		pending_bonus_level = before.pending
 		active_bonus_level = before.active
 		locker_board = before.locker
+		return false
+	return true
+
+# Refresh 15 result transactions. Loot and keys picked up during combat have
+# already been saved and are intentionally NOT included in the multiplier.
+func _validated_pending_victory15(value: Variant) -> Dictionary:
+	if not value is Dictionary or value.is_empty(): return {}
+	var id := int(value.get("id", 0))
+	var level := int(value.get("level", 0))
+	var total := int(value.get("total", -1))
+	var killed := int(value.get("kills", -1))
+	var bonus := bool(value.get("bonus", false))
+	if id <= 0 or level < 1 or level > TOTAL_LEVELS or total <= 0 or killed != total: return {}
+	if bonus and (level < 10 or level % 10 != 0): return {}
+	return {"id": id, "level": level, "bonus": bonus, "kills": killed, "total": total,
+		"flawless": bool(value.get("flawless", false)), "stars": clampi(int(value.get("stars", 1)), 1, 3),
+		"base_cash": (100 + level * 5) if bonus else (50 + level * 5),
+		"keys_before": clampi(int(value.get("keys_before", 0)), 0, 3),
+		"keys_after": clampi(int(value.get("keys_after", 0)), 0, 3),
+		"new_keys": clampi(int(value.get("new_keys", 0)), 0, 3)}
+
+func stage_victory15(level: int, bonus: bool, killed: int, total: int, flawless: bool, stars: int, keys_before: int, new_keys: int) -> Dictionary:
+	if not pending_victory15.is_empty(): return pending_victory15.duplicate(true)
+	if bonus:
+		if pending_bonus_level != level or bool(completed_bonus_levels.get(str(level), false)): return {}
+	elif current_level != level:
+		return {}
+	var old_serial := victory_serial15
+	victory_serial15 += 1
+	var proposed := {"id": victory_serial15, "level": level, "bonus": bonus, "kills": killed, "total": total,
+		"flawless": flawless, "stars": stars, "keys_before": keys_before,
+		"keys_after": displayed_key_count(), "new_keys": new_keys}
+	pending_victory15 = _validated_pending_victory15(proposed)
+	if pending_victory15.is_empty() or not save_game():
+		victory_serial15 = old_serial
+		pending_victory15 = {}
+		return {}
+	return pending_victory15.duplicate(true)
+
+func collect_victory15(id: int, multiplier: int = 1) -> bool:
+	if multiplier not in [1, 2, 4, 6] or pending_victory15.is_empty() or int(pending_victory15.id) != id: return false
+	var pending := pending_victory15.duplicate(true)
+	# The receipt and pending-marker removal are part of complete_level's ONE
+	# save. If it fails, every mutation including these is rolled back.
+	var receipt_key := str(id)
+	var had_receipt := victory_receipts15.has(receipt_key)
+	var old_receipt: Variant = victory_receipts15.get(receipt_key, {}).duplicate(true)
+	victory_receipts15[receipt_key] = {"base": int(pending.base_cash), "multiplier": multiplier}
+	pending_victory15 = {}
+	var saved := false
+	if bool(pending.bonus):
+		saved = complete_bonus_level(int(pending.level), int(pending.kills), multiplier)
+	elif current_level == int(pending.level):
+		saved = complete_level(int(pending.kills), bool(pending.flawless), int(pending.stars), multiplier)
+	if not saved:
+		pending_victory15 = pending
+		if had_receipt: victory_receipts15[receipt_key] = old_receipt
+		else: victory_receipts15.erase(receipt_key)
+		return false
+	return true
+
+# Called ONLY by the ad service after an earned callback. A legitimately late
+# callback may upgrade an already-collected base reward by the difference;
+# a receipt prevents duplicate callbacks and competing ads from paying twice.
+func apply_victory_ad_reward15(id: int, multiplier: int) -> String:
+	if multiplier not in [2, 4, 6] or id <= 0: return "invalid"
+	if not pending_victory15.is_empty() and int(pending_victory15.id) == id:
+		return "saved" if collect_victory15(id, multiplier) else "retry"
+	var key := str(id)
+	if not victory_receipts15.has(key): return "invalid"
+	var receipt: Dictionary = victory_receipts15[key]
+	if int(receipt.multiplier) != 1: return "already"
+	var extra := int(receipt.base) * (multiplier - 1)
+	if extra <= 0 or cash > MAX_STREAK_INTEGER - extra: return "retry"
+	var old_cash := cash
+	cash += extra
+	receipt.multiplier = multiplier
+	if not save_game():
+		cash = old_cash
+		receipt.multiplier = 1
+		return "retry"
+	return "saved"
+
+# A serial is persisted for every attempt, including Retry. It prevents a
+# second deduction if duplicate signals are delivered for the same attempt.
+func begin_attempt15() -> int:
+	if not pending_victory15.is_empty() or attempt_serial15 >= MAX_STREAK_INTEGER: return 0
+	# A new level cannot resume the previous instance. If its unconfirmed debit
+	# could not be refunded on load, retry the atomic refund before proceeding.
+	if not revive_escrow15.is_empty() and not recover_revive_escrow15(): return 0
+	attempt_serial15 += 1
+	if not save_game():
+		attempt_serial15 -= 1
+		return 0
+	return attempt_serial15
+
+func charge_revive15(attempt: int) -> String:
+	if attempt <= 0 or attempt != attempt_serial15 or attempt <= last_revive_attempt15 or not revive_escrow15.is_empty(): return "ineligible"
+	if gems < REVIVE_DIAMOND_COST: return "insufficient"
+	var old_last := last_revive_attempt15
+	gems -= REVIVE_DIAMOND_COST
+	last_revive_attempt15 = attempt
+	revive_escrow15 = {"attempt": attempt, "cost": REVIVE_DIAMOND_COST}
+	if not save_game():
+		gems += REVIVE_DIAMOND_COST
+		last_revive_attempt15 = old_last
+		revive_escrow15 = {}
+		return "retry"
+	return "saved"
+
+func confirm_revive15(attempt: int) -> bool:
+	if revive_escrow15.is_empty() or int(revive_escrow15.attempt) != attempt: return false
+	var old := revive_escrow15.duplicate(true)
+	revive_escrow15 = {}
+	if not save_game():
+		revive_escrow15 = old
+		return false
+	return true
+
+func recover_revive_escrow15() -> bool:
+	if revive_escrow15.is_empty(): return true
+	var old := revive_escrow15.duplicate(true)
+	var cost := int(old.get("cost", 0))
+	if cost != REVIVE_DIAMOND_COST or gems > MAX_STREAK_INTEGER - cost: return false
+	gems += cost
+	revive_escrow15 = {}
+	if not save_game():
+		gems -= cost
+		revive_escrow15 = old
 		return false
 	return true
 

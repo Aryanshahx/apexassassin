@@ -82,10 +82,14 @@ func _run() -> void:
 	lv.set_physics_process(false)
 	check(lv.locker_ui == null and not lv.key_on_floor and gs.locker_board == board, "retry neither reopens the board nor duplicates the key")
 	var before_cash: int = gs.cash
-	lv._win()
+	lv.kills = lv.total; lv._win(); lv._show_win15()
+	var result = lv.overlay
+	result.set_process(false); result._make_interactive()
+	check(not gs.locker_ready() and gs.cash == before_cash, "the result waits for collection before unlocking the saved board")
+	result._on_collect_normal(); result._advance(1.2)
 	await process_frame
 	await process_frame
-	check(gs.locker_ready() and lv.locker_ui != null and gs.cash == before_cash + 50 + key_levels[2] * 5, "a genuine completed level releases the same board and awards the normal cash")
+	check(gs.locker_ready() and lv.locker_ui != null and gs.cash == before_cash + 50 + key_levels[2] * 5, "collecting a genuine win releases the same board and awards the normal cash")
 	if lv.locker_ui == null:
 		quit(1)
 		return

@@ -105,11 +105,12 @@ func _run() -> void:
 	lv.bullets.clear()
 	lv.player_path.clear()
 	lv._physics_process(1.0 / 60.0)
-	check(not lv.finished and lv.victory_delay > 0.0, "last-kill loot remains visible before the victory panel")
-	for frame in range(80):
-		lv._physics_process(1.0 / 60.0)
-	check(lv.finished and gs.gems == 43 and gs.cash == 590, "automatic victory adds the level reward without double-crediting diamonds")
-	check(lv.money_label.text == "590" and lv.gem_label.text == "43", "top totals include the level-clear money")
+	check(lv.finished and not gs.pending_victory15.is_empty() and gs.cash == 535 and gs.gems == 43, "last kill journals its clear without paying the bonus early")
+	lv._show_win15()
+	var result = lv.overlay
+	result.set_process(false); result._make_interactive(); result._on_collect_normal(); result._advance(0.9)
+	check(lv.finished and gs.gems == 43 and gs.cash == 590, "normal collection adds the level bonus without double-crediting diamonds")
+	check(result.cash_value.text.to_int() > 535 and result.cash_value.text.to_int() <= 590, "the visible wallet animates toward its actual total")
 	lv._win()
 	check(gs.gems == 43 and gs.cash == 590, "finished level cannot pay twice")
 	var carrier_levels := 0
