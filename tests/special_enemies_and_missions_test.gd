@@ -46,6 +46,42 @@ func _input_point(control: Control) -> Vector2:
 func _bullet(start: Vector2, velocity: Vector2, ability: String, damage := 100.0) -> Dictionary:
 	return {"pos": start, "vel": velocity, "life": 2.0, "damage": damage, "ability": ability}
 
+# Step an isolated instance of the actual production Start tween manually.
+# A single real-time sample can coincide with its legitimate 1.0 loop boundary.
+func _check_start_pulse_full_cycle() -> void:
+	var stub_script := GDScript.new()
+	stub_script.source_code = 'extends "res://scripts/ui/home.gd"\nfunc _ready() -> void:\n\tcanvas = Control.new()\n\tadd_child(canvas)\n'
+	var compiled := stub_script.reload()
+	check(compiled == OK, "start-pulse fixture compiles using the real home script")
+	if compiled != OK: return
+	var stub = stub_script.new()
+	root.add_child(stub)
+	var before: Array[Tween] = get_processed_tweens()
+	stub._build_start()
+	var created: Array[Tween] = []
+	for tween in get_processed_tweens():
+		if not before.has(tween): created.append(tween)
+	check(created.size() == 1, "the real start constructor creates its pulse")
+	if created.size() != 1:
+		stub.free(); return
+	var pulse: Tween = created[0]
+	pulse.pause()
+	var never_shrinks := true
+	var always_centered := true
+	var grew := false
+	var returned := false
+	for step in range(24):
+		var active := pulse.custom_step(0.1)
+		var scale: Vector2 = stub.start_button.scale
+		never_shrinks = never_shrinks and active and scale.x >= 0.99999 and scale.y >= 0.99999
+		never_shrinks = never_shrinks and scale.x <= 1.01801 and scale.y <= 1.01801
+		always_centered = always_centered and stub.start_button.pivot_offset.is_equal_approx(stub.start_button.size * 0.5)
+		grew = grew or (scale.x > 1.01 and scale.y > 1.01)
+		returned = returned or (step >= 21 and scale.is_equal_approx(Vector2.ONE))
+	check(never_shrinks and always_centered, "start pulse stays centered and never shrinks over a complete cycle")
+	check(grew and returned, "start pulse actually grows and returns to its normal size")
+	stub.free()
+
 func _run() -> void:
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	var userdir := OS.get_user_data_dir().simplify_path()
@@ -146,8 +182,8 @@ func _run() -> void:
 	check(bool(gs.mission_claims.get("levels_10", false)) and bool(gs.mission_claims.get("future_unknown", false)), "new and unknown mission claim IDs survive save/reload")
 	check(gs.gems == 73 and gs.upgrades.health == 2 and gs.keys_collected == 1 and gs.key_levels_claimed.has("17"), "mission claims leave currency, upgrades and keys intact")
 	check(home.start_button.find_child("StartButtonShine", true, false) is ColorRect, "start shine is retained")
-	await create_timer(0.4).timeout
-	check(home.start_button.scale.x > 1.001 and home.start_button.scale.x >= 1.0 and home.start_button.pivot_offset == home.start_button.size * 0.5, "start grows from its centre without shrinking the touch target")
+	check(home.start_button.scale.x >= 0.99999 and home.start_button.scale.y >= 0.99999 and home.start_button.pivot_offset.is_equal_approx(home.start_button.size * 0.5), "live start button stays centered without shrinking the touch target")
+	_check_start_pulse_full_cycle()
 	await _tap(_input_point(home.start_button))
 	await process_frame; await process_frame
 	check(current_scene != home and current_scene.has_method("_update_guards"), "pulsing start button responds to an actual touch")
