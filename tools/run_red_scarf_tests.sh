@@ -22,6 +22,12 @@ tests=(refresh16_rig_test refresh16_ui_combat_test refresh15_outcome_test refres
  v72_deferred_locker_test v72_progression_test v72_key_audio_import_test
  five_looks_legacy_combat_test v64_path_stress_test
  v65_combat_audio_test v66_mechanics_test v67_behavior_test v71_visual_sync_test)
+failed=()
+first_error=0
+record_failure() {
+  failed+=("$1")
+  if (( first_error == 0 )); then first_error=$2; fi
+}
 for test in "${tests[@]}"; do
   [ -f "tests/$test.gd" ] || { echo "Required test is missing: tests/$test.gd" >&2; exit 1; }
   sandbox="$TEST_TMP/$test"; mkdir -p "$sandbox/data" "$sandbox/config" "$sandbox/cache"
@@ -32,12 +38,15 @@ for test in "${tests[@]}"; do
     # Godot can exit successfully after a script error; do not silently pass it.
     if grep -Eq 'SCRIPT ERROR:|Parse Error:|Failed to load script' "$sandbox/test.log"; then
       echo "::error title=Godot script error::$test logged a script or parse error"
-      exit 1
+      record_failure "$test" 1
     fi
   else
     result=$?
     echo "::error title=Godot regression test failed::$test exited with status $result"
-    exit "$result"
+    grep '^FAIL:' "$sandbox/test.log" | head -n 5 | while IFS= read -r line; do
+      echo "::error title=$test::$line"
+    done || true
+    record_failure "$test" "$result"
   fi
 done
 for seed in 70000 71000 72000; do
@@ -51,7 +60,11 @@ for seed in 70000 71000 72000; do
     result=$?
     summary="$(grep -F 'V71 START SAFETY' "$sandbox/safety.log" | tail -n 1 || true)"
     echo "::error title=Start-safety test failed::seed $seed; status $result; $summary"
-    exit "$result"
+    record_failure "v71_start_safety_test-$seed" "$result"
   fi
 done
+if (( first_error != 0 )); then
+  echo "::error title=Failed Godot suites::${failed[*]}"
+  exit "$first_error"
+fi
 echo 'Twelve-enemy abilities, missions, ten-character, complete-tile grass, world effects, UI, collision, combat and preserved-gameplay suites completed using isolated synthetic saves.'

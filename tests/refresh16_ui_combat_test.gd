@@ -144,7 +144,11 @@ func run() -> void:
 	check(gs.save_game(), "fixed synthetic locker board saved")
 	home._show_pending_locker(); await frames()
 	var ui = home.active_locker
-	check(ui != null and ui.buttons.size() == 9 and ui.feature_name.text == "FLAME FIGHTER" and ui.feature_bonus.text == "+10% HEALTH", "locker shows its actual saved target, bonus and nine real buttons")
+	var expected_name := String(Choice.LOOK_LABELS["frost_tech"]).to_upper()
+	check(ui != null and ui.buttons.size() == 9, "saved locker shows nine buttons")
+	check(ui != null and ui.feature_name.text == expected_name, "saved locker features " + expected_name)
+	check(ui != null and ui.feature_art.texture == Choice.portrait("frost_tech"), "saved locker shows the selected Superior portrait")
+	check(ui != null and ui.feature_bonus.text == "+10% HEALTH", "saved locker retains the 10 percent health bonus")
 	check(not labels(ui).contains("THREE KEYS") and not labels(ui).contains("NINE LOCKERS") and ui.find_child("LockerSubtitle",true,false) == null, "excluded reference caption is absent")
 	check(ui.diamonds_saved.text.begins_with("0 ") and ui.remaining.text.begins_with("3 "), "reference amounts are not hard-coded")
 	for safe in [Rect2(0,0,720,1280), Rect2(15,55,680,1110), Rect2(0,0,320,568), Rect2(10,10,700,360)]:
