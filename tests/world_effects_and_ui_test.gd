@@ -109,8 +109,11 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var scroll = home.collection_scroll
-	# Simulate a taller collection to exercise swipes even if all four cards fit.
-	home.find_child("CharacterCollectionEndInset", true, false).custom_minimum_size.y = 1200
+	# Add only the missing overflow on tall screens. Excess blank space
+	# would push the last character offscreen even at the scroll limit.
+	var inset := home.find_child("CharacterCollectionEndInset", true, false) as Control
+	var bar := scroll.get_v_scroll_bar() as VScrollBar
+	inset.custom_minimum_size.y += maxf(0.0, 240.0 + scroll.size.y - (inset.get_parent() as Control).get_combined_minimum_size().y)
 	await process_frame; await process_frame
 	var portrait = home.find_child("LookCard_standard", true, false).get_node("PortraitButton")
 	check(scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page, "overflow fixture exceeds the scroll viewport")
@@ -125,11 +128,18 @@ func _run() -> void:
 	home._on_look_pressed("piper")
 	check(Choice.read_selection() == previous, "release of a drag cannot equip a different character")
 	var viewport_point: Vector2 = root.get_stretch_transform() * scroll.get_global_rect().get_center()
-	await _swipe(viewport_point, Vector2(0, -250))
-	await process_frame
-	var bar = scroll.get_v_scroll_bar()
 	var maximum := maxi(0, roundi(bar.max_value - bar.page))
-	check(maximum > 0 and scroll.scroll_vertical >= maximum - 3, "touch swipe can reach the final character")
+	var last_id := String(Choice.ACTIVE_STANDARDS.back())
+	var last_card := home.find_child("LookCard_" + last_id, true, false) as Control
+	for attempt in range(Choice.ACTIVE_STANDARDS.size()):
+		if scroll.scroll_vertical >= maximum - 3: break
+		var before_swipe: int = scroll.scroll_vertical
+		await _swipe(viewport_point, Vector2(0, -250))
+		await process_frame
+		if scroll.scroll_vertical <= before_swipe: break
+	check(maximum > 0 and scroll.scroll_vertical >= maximum - 3, "touch scroll stopped at %d of %d" % [scroll.scroll_vertical, maximum])
+	check(last_card != null and scroll.get_global_rect().grow(1.0).encloses(last_card.get_global_rect()), "touch swipe can reach the final character: " + last_id)
+	check(Choice.read_selection() == previous, "scrolling to the last row never equips a character")
 	var position_at_bottom: int = scroll.scroll_vertical
 	await create_timer(0.32).timeout
 	home._on_look_pressed("piper")
