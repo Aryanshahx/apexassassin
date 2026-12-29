@@ -111,12 +111,12 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo", "purple_reaper"]):
+	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo", "purple_reaper", "buck"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat", "crimson_blade", "green_ghillie"]):
+	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay", "reef", "frost_tech"]
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -134,7 +134,10 @@ func setup_equipped(kind: String) -> void:
 func setup(kind: String, _role: String = "player") -> void:
 	if visual != null:
 		return
-	current_look = kind if Choice.ALL_LOOKS.has(kind) else "standard"
+	if costume.is_empty() and Choice.free_roster and Choice.NEW_STANDARDS.has(kind):
+		setup_equipped(kind)
+		return
+	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.free_roster and Choice.NEW_STANDARDS.has(kind)) else "standard"
 	visual = Node2D.new()
 	visual.name = "TenCharacterVisual"
 	# Legacy art faces left; the supplied art faces right. Both rest facing up
@@ -188,6 +191,11 @@ func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
 # Body art is 520 x 720. Offsets move each elbow and fist independently.
 # X is forward, Y is lateral. Keep the neck and shoulder roots fixed.
 const ARM_POSES := {
+	"buck": [Vector2(15,-14),Vector2(-29,9),Vector2(-20,12),Vector2(17,24)],
+	"snap": [Vector2(-20,-14),Vector2(-32,18),Vector2(23,16),Vector2(36,-21)],
+	"zuri": [Vector2(-8,8),Vector2(27,-28),Vector2(-12,-4),Vector2(-30,15)],
+	"bandit": [Vector2(18,10),Vector2(-14,28),Vector2(-20,4),Vector2(35,6)],
+	"pixel": [Vector2(-16,-10),Vector2(26,12),Vector2(12,-13),Vector2(-25,30)],
 	"crimson_blade": [Vector2(14,8), Vector2(36,-34), Vector2(-18,16), Vector2(10,-20)],
 	"frost_tech": [Vector2(-14,-22), Vector2(-28,-16), Vector2(30,8), Vector2(12,32)],
 	"green_ghillie": [Vector2(-14,20), Vector2(28,26), Vector2(-10,-8), Vector2(-26,10)],
@@ -245,7 +253,7 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
 	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
-		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
+		var dyes := {"buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
 		var dye := Color(dyes[design])
 		if not config.has("arm_path"): part_body16.modulate = dye
 		left.modulate = dye
@@ -253,7 +261,7 @@ func _setup_parts16(config: Dictionary) -> void:
 		var head_art := Choice.portrait(current_look)
 		var extent := head_art.get_size()
 		# South-facing heads rotate once into the same local +X as the glove.
-		var south := Choice.CHAMPIONS.has(design) or design in ["pilot", "hardhat", "panda"]
+		var south := Choice.NEW_STANDARDS.has(design) or Choice.CHAMPIONS.has(design) or design in ["pilot", "hardhat", "panda"]
 		var anchor := Vector2(0.5, 0.5) if south else Vector2(0.57 if design == "wizard" else 0.51, 0.5)
 		part_head16 = _part16("Head", head_art, extent * anchor)
 		var angles := {"frog": -21, "cherry": -15, "wizard": -30}

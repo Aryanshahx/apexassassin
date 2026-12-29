@@ -10,11 +10,17 @@ const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
 # Free access is independent from permanent ownership and paid locker rewards.
 static var free_roster := true
+const NEW_STANDARDS := ["buck", "snap", "zuri", "bandit", "pixel"]
 const SCOUTS := {
+	"buck":"buck", "snap":"snap", "zuri":"zuri", "bandit":"bandit", "pixel":"pixel",
 	"speed_10": "pilot", "health_10": "frog", "speed_20": "cherry",
 	"health_20": "wizard", "speed_30": "hardhat", "health_30": "panda"
 }
-const ACTIVE_STANDARDS := ["standard", "shadow", "speed_10", "health_10", "speed_20", "health_20", "speed_30", "health_30", "tidal_ronin", "piper"]
+const BASE_STANDARDS := ["standard", "shadow", "speed_10", "health_10", "speed_20", "health_20", "speed_30", "health_30", "tidal_ronin", "piper"]
+# Keep the legacy purchase catalogue and its save slots independent.
+const FREE_STANDARDS := BASE_STANDARDS + NEW_STANDARDS
+static var ACTIVE_STANDARDS: Array:
+	get: return FREE_STANDARDS if free_roster else BASE_STANDARDS
 const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk", "reef", "hollow", "bamboo", "hornet", "marsh", "astral", "relay", "crag"]
@@ -54,6 +60,7 @@ const WEAPON_PRICES := {
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
 const LOOK_LABELS := {
+	"buck":"Buck", "snap":"Snap", "zuri":"Zuri", "bandit":"Bandit", "pixel":"Pixel",
 	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
 	"speed_20": "Cherry", "health_20": "Merlin", "speed_30": "Rivet", "health_30": "Patches",
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
@@ -219,7 +226,7 @@ static func read_selection() -> Dictionary:
 	return result
 
 static func portrait(look: String) -> Texture2D:
-	return load(portrait_path(look if ALL_LOOKS.has(look) else "standard"))
+	return load(portrait_path(look if ALL_LOOKS.has(look) or NEW_STANDARDS.has(look) else "standard"))
 
 static func weapon_icon(weapon: String) -> Texture2D:
 	return load("res://assets/characters/arsenal-20/%s-icon.png" % resolve_weapon(weapon))

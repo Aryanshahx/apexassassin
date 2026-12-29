@@ -101,7 +101,7 @@ func run_checks() -> void:
 	home._open_assassins()
 	await process_frame
 	var look_grid := home.find_child("TenCharacterGrid",true,false)
-	check(look_grid != null and look_grid.get_child_count() == 10 and home.find_child("LookCard_speed_30",true,false) != null, "home displays ten Standard costumes including Rivet")
+	check(look_grid != null and look_grid.get_child_count() == 15 and home.find_child("LookCard_speed_30",true,false) != null, "home displays fifteen Standard costumes including Rivet")
 	check(home.find_child("LookCard_shadow",true,false) != null and home.find_child("LookCard_standard",true,false) != null, "character cards include shadow and standard")
 	home._on_look_pressed("piper")
 	await process_frame

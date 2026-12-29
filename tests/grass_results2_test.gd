@@ -140,7 +140,7 @@ func _run() -> void:
 		var player_region := int(lv.region_by_cell.get(lv._to_cell(lv.player_pos),-1))
 		var seen := {}; var tile_sum := 0; var have_prop := false
 		check(lv.grass_groups.size() in [2,3], "level %d keeps two or three patches" % n)
-		check(world.pier == (n <= 5), "pier art is scoped to levels one through five")
+		check(world.pier and world.wind != null and world.wind.style == (n-1)%5, "level %d has campaign cover and matching wind" % n)
 		if n <= 5: check(lv.grass_groups.size() == 2, "two grass patches in bay %d" % n)
 		for group: Dictionary in lv.grass_groups:
 			patches += 1

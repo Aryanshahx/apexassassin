@@ -57,7 +57,7 @@ func _layout_actor() -> void:
 	if collection_card:
 		# Reserve space for the longest blade and the selection bounce on wide cards.
 		dim = minf(dim, size.y * 0.78)
-	elif superior and size.x > size.y:
+	elif superior and rig.costume.is_empty() and size.x > size.y:
 		dim = minf(dim, size.y * 0.72)
 	var zoom := display_zoom
 	# Menu portraits have their own framing, independent of world size.
@@ -66,7 +66,7 @@ func _layout_actor() -> void:
 	elif collection_card and superior:
 		# The archived rig extends farther on attack. Keep its original framing.
 		zoom = minf(zoom, 1.12)
-	var lift := dim * 0.01 if superior else 0.0
+	var lift := dim * 0.01 if superior and (collection_card or rig.costume.is_empty()) else 0.0
 	if preview_idle:
 		rig.position = size * 0.5 + Vector2(0, dim * (0.18 if superior else 0.15)) + display_offset
 	else:

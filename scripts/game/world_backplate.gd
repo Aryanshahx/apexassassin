@@ -6,7 +6,7 @@ const ART := "res://assets/environment/v71/"
 const PIER_FLOOR := preload("res://assets/environment/pier01.png")
 var pier := false
 var bay := 0
-# A null surface keeps the original map theme. Bonus maps always use it.
+# Surface zero uses pier decking in campaign and the authored floor in bonus maps.
 const SURFACES := [
     null,
     preload("res://assets/environment/biomes/dunes.webp"),
@@ -78,13 +78,74 @@ var cover_only := false
 var theme := "warehouse"
 var draw_count := 0
 
+# A separate canvas item keeps the static floor and grass cached as gusts move.
+# The deterministic phases never consume gameplay randomness.
+class WindLayer extends Node2D:
+    const FLOW := [Vector2(108,-15), Vector2(170,22), Vector2(-81,99), Vector2(64,42), Vector2(-122,0)]
+    var region: Rect2
+    var style := 0
+    var clock := 0.0
+    var pending := 0.0
+
+    func _process(delta: float) -> void:
+        pending += delta
+        if pending < 1.0 / 30.0: return
+        clock += pending
+        pending = 0.0
+        queue_redraw()
+
+    func _draw() -> void:
+        if not region.has_area(): return
+        var flow: Vector2 = FLOW[style]
+        var axis := flow.normalized()
+        var time := clock + 0.49 * sin(clock * 1.45)
+        var count := clampi(int(region.get_area() / 24000.0), 24, 96)
+        for i in count:
+            var phase := i * 2.39996
+            var travel := flow * time * (0.7 + 0.09 * (i % 8))
+            var wave := sin(phase + clock * 2.2)
+            var x := fposmod(phase * 137.5 + travel.x, region.size.x)
+            var y := fposmod(i * 193.73 + travel.y + wave * 10.0, region.size.y)
+            var p := region.position + Vector2(x,y)
+            var edge := minf(minf(x,region.size.x-x),minf(y,region.size.y-y))
+            var fade := smoothstep(0.0, 55.0, edge) * (0.65 + wave * 0.32)
+            match style:
+                0: # Pier spray
+                    draw_line(p,p-axis*18.0,Color(0.74,0.95,1.0,fade*0.38),1.6,true)
+                    draw_circle(p,1.8,Color(0.88,1,1,fade*0.6))
+                1: # Windblown sand
+                    draw_line(p,p-axis*(22.0+12.0*wave),Color(1,0.84,0.5,fade*0.33),2.5,true)
+                    draw_circle(p+Vector2(5,5),1.7,Color(1,0.9,0.62,fade*0.65))
+                2: # Drifting snow
+                    draw_circle(p,1.6+float(i%3)*0.75,Color(1,1,1,fade*0.9))
+                    draw_line(p,p-axis*10.0,Color(0.88,0.96,1,fade*0.35),1.6,true)
+                3: # Tumbling leaves
+                    var tip := Vector2.from_angle(clock*2.3+phase)*4.0
+                    draw_line(p-tip,p+tip,Color(0.73,0.89,0.31,fade*0.8),3.6,true)
+                    draw_line(p,p+tip,Color(0.98,0.87,0.42,fade),1.5,true)
+                4: # Air vents
+                    draw_line(p,p-axis*16.0,Color(0.38,0.89,1,fade*0.55),1.5,true)
+                    draw_line(p+Vector2(5,4),p+Vector2(13,4),Color(0.72,0.93,1,fade*0.3),1.0,true)
+
+var wind: WindLayer
+
 func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
     bay = int(level.data.get("id", 0))
     campaign = bay >= 1 and bay <= 100 and level.get("is_bonus_level") != true
-    pier = campaign and bay <= 5
+    pier = campaign
     biome = (bay - 1) % SURFACES.size() if campaign else 0
+    if wind != null:
+        wind.free()
+        wind = null
+    if campaign and not cover_only:
+        wind = WindLayer.new()
+        wind.name = "EnvironmentWind"
+        wind.style = biome
+        wind.clock = bay * 1.73
+        wind.region = Rect2(level.ORIGIN, Vector2(level.data.width,level.data.height) * float(level.CELL))
+        add_child(wind)
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()
@@ -124,13 +185,13 @@ func _draw_floor() -> void:
             var clipped := tile.intersection(area)
             if clipped.size.x > 0.0 and clipped.size.y > 0.0:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
-                draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[bay]) if pier and biome == 0 else Color.WHITE)
+                draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[biome+1]) if pier and biome == 0 else Color.WHITE)
 
 # Paint sits beneath grass, cover and actors. Nothing here adds collision.
 func _draw_pier_markings() -> void:
     var origin: Vector2 = level.ORIGIN
     var unit := float(level.CELL)
-    var amber := Color(Color(STRIPE[bay]), 0.68)
+    var amber := Color(Color(STRIPE[biome+1]), 0.68)
     var chalk := Color("d6f6ed78")
     var asphalt := Color("0a29394f")
     var width := float(level.data.width)
@@ -148,22 +209,20 @@ func _draw_pier_markings() -> void:
             draw_line(pt + Vector2(-5,8), pt + Vector2(5,-8), amber, 6.0, true)
     # Stencilled bay numbers in the two open approaches.
     for y in [4, height - 5.5]:
-        var center := origin + Vector2(10, y) * unit
-        draw_rect(Rect2(center - Vector2(28,19),Vector2(23,38)), chalk, false, 6.0)
-        if bay == 1:
-            draw_line(center + Vector2(15,-22),center + Vector2(15,22),chalk,7)
-            draw_line(center + Vector2(4,-12),center + Vector2(15,-19),chalk,6)
-        else:
-            var ends := [Vector2(7,-19),Vector2(29,-19),Vector2(29,0),Vector2(29,19),Vector2(7,19),Vector2(7,0)]
-            var strokes := ["", "", "abged", "abgcd", "fgbc", "afgcd"]
+        var center := origin + Vector2(width * 0.5, y) * unit
+        var digits := "%02d" % bay
+        var strokes := ["abcdef","bc","abged","abgcd","fgbc","afgcd","afgcde","abc","abcdefg","abfgcd"]
+        var ends := [Vector2(-11,-19),Vector2(11,-19),Vector2(11,0),Vector2(11,19),Vector2(-11,19),Vector2(-11,0)]
+        for j in digits.length():
+            var pos := center + Vector2((j - (digits.length()-1)*0.5)*36,0)
             for i in 7:
-                if strokes[bay].contains("abcdefg"[i]):
+                if strokes[int(digits[j])].contains("abcdefg"[i]):
                     var a: Vector2 = ends[i if i < 6 else 5]
                     var b: Vector2 = ends[(i+1)%6 if i < 6 else 2]
-                    draw_line(center+a,center+b,chalk,6)
+                    draw_line(pos+a,pos+b,chalk,6)
         for side in [-1, 1]:
-            var offset := Vector2(45 * side,0)
-            draw_line(center + offset, center + offset * 1.8, chalk, 3)
+            var offset := Vector2((digits.length()*18+9)*side,0)
+            draw_line(center + offset, center + offset * 1.6, chalk, 3)
 
 func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
     var inset := top.grow(-5.0)
@@ -176,7 +235,7 @@ func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
     for side in [-1, 1]:
         var cap: Vector2 = inset.get_center() + axis * side * (span * 0.5 - 11.0)
         var across := axis.orthogonal() * 8.0
-        draw_line(cap - across, cap + across, Color(STRIPE[bay]), 7.0)
+        draw_line(cap - across, cap + across, Color(STRIPE[biome+1]), 7.0)
     if minf(inset.size.x, inset.size.y) >= 90:
         var middle := inset.get_center()
         for i in range(-3,4):
@@ -389,7 +448,7 @@ func _draw_ambient_light() -> void:
         if is_inf(point.x): continue
         var color := Color(1.0,0.92,0.78,0.75) if theme != "night" else Color(0.68,0.80,1.0,0.55)
         if biome > 0: color = Color(Color(LIGHT_TINT[biome]), 0.68)
-        elif pier: color = Color("7feaffbd") if bay == 1 else Color(Color(STRIPE[bay]),0.65)
+        elif pier: color = Color("7feaffbd") if biome == 0 else Color(Color(STRIPE[biome+1]),0.65)
         draw_texture_rect(GLOW,Rect2(point-Vector2.ONE*86.0,Vector2.ONE*172.0),false,color)
 
 func _progressive_prop_name(number: int, index: int) -> String:

@@ -346,6 +346,40 @@ func _shine(button: Button) -> void:
 	button.add_child(shine)
 	shines.append(shine)
 
+# The 720 x 174 ribbon is fitted into a 704 x 160 banner. Its centreline
+# rises about 15 design pixels at the middle of the 520-pixel writing area.
+class RibbonTitle extends Control:
+	var text: String
+	var face: Font
+	func _draw() -> void:
+		var fs := 64
+		var widths := PackedFloat32Array()
+		var total := 0.0
+		while fs >= 32:
+			widths.clear()
+			total = 0.0
+			for letter in text:
+				var advance := face.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				widths.append(advance)
+				total += advance
+			if total <= 505.0: break
+			fs -= 1
+		# Draw outlines first so adjacent strokes never cover the white fill.
+		for outline in [true, false]:
+			var cursor := -total * 0.5
+			for i in text.length():
+				var x := cursor + widths[i] * 0.5
+				cursor += widths[i]
+				if text[i] == " ": continue
+				var y := 63.0 + 15.0 * x * x / (260.0 * 260.0)
+				draw_set_transform(Vector2(size.x*0.5+x,y),atan(30.0*x/(260.0*260.0)))
+				var base := Vector2(-widths[i]*0.5,fs*0.35)
+				if outline:
+					draw_string_outline(face,base,text[i],HORIZONTAL_ALIGNMENT_LEFT,-1,fs,6,Color("06132c"))
+				else:
+					draw_string(face,base,text[i],HORIZONTAL_ALIGNMENT_LEFT,-1,fs,Color.WHITE)
+		draw_set_transform(Vector2.ZERO)
+
 func _build() -> void:
 	backdrop = TextureRect.new()
 	backdrop.name = "BlueSkullBackground"
@@ -381,8 +415,13 @@ func _build() -> void:
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(banner)
 	_texture(banner, "BannerArt", RIBBON_WIN if mode == "win" else RIBBON_LOSS, Vector2.ZERO, banner.size)
-	var title := _label(banner, "ResultTitle", "LEVEL COMPLETE!" if mode == "win" else "LEVEL FAILED!", Vector2(70, 34), Vector2(564, 85), 65, 7)
-	_fit_text(title, 65, 32)
+	var title := RibbonTitle.new()
+	title.name = "ResultTitle"
+	title.text = "LEVEL COMPLETED!" if mode == "win" else "LEVEL FAILED!"
+	title.face = FONT
+	title.size = banner.size
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.add_child(title)
 
 	target_panel = Panel.new()
 	target_panel.name = "TargetProgress"
