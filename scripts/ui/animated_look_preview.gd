@@ -56,7 +56,7 @@ func _layout_actor() -> void:
 	# not just the torso, so the equipped illustrated weapon stays in the card.
 	# Superior now includes actual feet. Leave room for their entire stride and
 	# long weapons, instead of cutting the bottom of the animated card.
-	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
+	var superior := Choice.is_superior(appearance)
 	if collection_card:
 		# Reserve space for the longest blade and the selection bounce on wide cards.
 		dim = minf(dim, size.y * 0.78)

@@ -1045,6 +1045,7 @@ func _build_player() -> void:
 	active_look = FiveLookSelection.playable(appearance.look)
 	player_rig = FiveLookPlayerRig.new()
 	player_rig.setup_equipped(active_look)
+	player_rig.set_attack_speed(1.30)
 	player_rig.set_knife(appearance.weapon)
 	# Player art was smaller than the guards; enlarge only its visual rig.
 	player_rig.scale = Vector2.ONE * PLAYER_SCALE

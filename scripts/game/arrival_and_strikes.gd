@@ -2,6 +2,8 @@ extends Node2D
 ## World coordinates and simulation time only. Pauses with the level.
 const Smoke := preload("res://scripts/game/smoke_volume.gd")
 const Glow := preload("res://scripts/game/grass_glow.gd")
+const MISSILE := preload("res://assets/fx/missile.webp")
+const FLIGHT := 0.68
 const HOT := 72.0
 const RADIUS := 130.0
 const WARN := 1.45
@@ -118,7 +120,7 @@ func _strike(p: Vector2, t: float, side: float) -> void:
 		var light := Color("ff3935").lerp(Color.WHITE, 0.5 + 0.5 * cos((t + 0.75) * TAU))
 		for i in 5: draw_circle(p, RADIUS - i * 3.0, Color(light, 0.17))
 		_ring(p, RADIUS, light, 0.86)
-		if t < -0.53: return
+		if t < -FLIGHT: return
 	else:
 		var fade := 1.0 - smoothstep(1.1, LINGER, t)
 		for i in 6: draw_circle(p, RADIUS * (1.0 - i * 0.11), Color(0.08,0.055,0.04,0.23 * fade))
@@ -129,21 +131,20 @@ func _strike(p: Vector2, t: float, side: float) -> void:
 				var coal := p + Vector2.from_angle(i * 2.4) * HOT * sqrt(float(i)/24.0)
 				draw_line(coal,coal + Vector2(2,-8),Color(1,0.48,0.06,heat * (0.68 + 0.3 * sin(t*16+i))),3)
 	var axis := Vector2(side * 0.09, -1.0).normalized()
-	var h := maxf(-t, 0.0) * 1800.0
+	var h := maxf(-t, 0.0) * (954.0 / FLIGHT)
 	var nose := p + axis * h
 	var trail := 1.0 - smoothstep(0.02, 1.15, t)
 	if trail > 0:
 		for i in range(32, 0, -1):
 			var v := i / 32.0
-			var q := nose + axis * (38.0 + v * 980.0) + Vector2(sin(i * 15.2) * v * 22.0, 0)
+			var q := nose + axis * (72.0 + v * 980.0) + Vector2(sin(i * 15.2) * v * 22.0, 0)
 			var r := 15.0 + v * 92.0 + maxf(0,t) * 25.0
 			Smoke.puff(self,q,r*1.55,i*2.4+t,Color(0.48,0.46,0.45,0.92 * trail))
 	if t < 0:
 		draw_set_transform(nose, axis.angle() + PI / 2)
-		draw_colored_polygon(PackedVector2Array([Vector2.ZERO,Vector2(-9,-18),Vector2(-12,-51),Vector2(12,-51),Vector2(9,-18)]), Color("9c1d13"))
-		draw_line(Vector2(2,-14),Vector2(2,-47),Color("ffb348"),6)
-		for i in 6: draw_circle(Vector2(0,-52), 36 - i * 5, Color(1,0.39,0.04,0.18))
-		draw_circle(Vector2(0,-52), 10, Color.WHITE)
+		draw_texture_rect(MISSILE, Rect2(-19,-88,38,88),false)
+		for i in 6: draw_circle(Vector2(0,-88), 36 - i * 5, Color(1,0.39,0.04,0.18))
+		draw_circle(Vector2(0,-88), 10, Color.WHITE)
 		draw_set_transform(Vector2.ZERO)
 		return
 	var burst := 1.0 - smoothstep(0.05, 0.48, t)

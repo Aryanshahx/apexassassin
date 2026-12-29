@@ -86,7 +86,7 @@ func _run() -> void:
 	var blast_start := visual_source.find("func _draw_blast(")
 	var smoke_source := visual_source.substr(smoke_start, flight_start - smoke_start)
 	var flight_source := visual_source.substr(flight_start, blast_start - flight_start)
-	check(smoke_start >= 0 and flight_start > smoke_start and smoke_source.contains("draw_circle") and not smoke_source.contains("draw_texture_rect(SMOKE"), "landed smoke keeps its animated cloud without a canister icon")
+	check(smoke_start >= 0 and flight_start > smoke_start and smoke_source.contains("Smoke.puff(") and smoke_source.contains("age *") and not smoke_source.contains("draw_texture_rect(SMOKE"), "landed smoke keeps its animated cloud without a canister icon")
 	check(flight_source.contains("draw_texture_rect(SMOKE") and flight_source.contains("draw_texture_rect(GRENADE"), "smoke canister remains visible in flight and grenade artwork remains")
 	root.size = Vector2i(720, 1280)
 	var home: Control = load("res://scenes/home/home.tscn").instantiate()

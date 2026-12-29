@@ -83,13 +83,15 @@ const LOOK_LABELS := {
 	"marsh": "Oni",
 	"astral": "Prism",
 	"relay": "Frost",
-	"crag": "Cinder"
+	"crag": "Cinder",
+	"vesper": "Vesper", "volt": "Volt", "asp": "Asp",
+	"fathom": "Fathom", "hex": "Hex", "anpu": "Anpu"
 }
 const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
-const SPEED_MULTIPLIERS := {"speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
-const HEALTH_MULTIPLIERS := {"health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
+const SPEED_MULTIPLIERS := {"vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
+const HEALTH_MULTIPLIERS := {"volt": 1.45, "fathom": 1.50, "anpu": 1.55, "health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
 
 # Reuse the articulated limb sets independently of the head and costume.
 const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_monk","red_samurai","purple_reaper","gold_knight","neon_cyber","crimson_blade","blue_swat","frost_tech","crimson_blade","yellow_goggles","green_ghillie","purple_reaper","neon_cyber","warrior_monk"]
@@ -97,11 +99,16 @@ const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_
 static func limb_set(look: String) -> String:
 	return LIMBS[SUPERIOR_LOOKS.find(look)]
 
+# Free gallery champions specialize in one stat. Preserve legacy paid balance.
+static func _multiplier(look: String, values: Dictionary) -> float:
+	var base := float(values.get(look, 1.0))
+	return base + 0.25 if free_roster and SUPERIOR_LOOKS.has(look) and base > 1.0 else base
+
 static func speed_multiplier(look: String) -> float:
-	return float(SPEED_MULTIPLIERS.get(look, 1.0))
+	return _multiplier(look, SPEED_MULTIPLIERS)
 
 static func health_multiplier(look: String) -> float:
-	return float(HEALTH_MULTIPLIERS.get(look, 1.0))
+	return _multiplier(look, HEALTH_MULTIPLIERS)
 
 static func bonus_label(look: String) -> String:
 	if SPEED_MULTIPLIERS.has(look):
@@ -113,7 +120,8 @@ static func bonus_label(look: String) -> String:
 # Keep the paid catalogue for legacy saves. Free play reuses sixteen save slots, preserving existing ownership.
 const FEATURED := "gold_knight"
 
-const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag", "crimson_blade", "frost_tech", "green_ghillie", "red_samurai", "purple_reaper"]
+const NEW_CHAMPIONS := ["vesper", "volt", "asp", "fathom", "hex", "anpu"]
+const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag", "crimson_blade", "frost_tech", "green_ghillie", "red_samurai", "purple_reaper"] + NEW_CHAMPIONS
 
 static func gallery_superiors() -> Array:
 	return CHAMPIONS if free_roster else SUPERIOR_LOOKS
@@ -122,10 +130,14 @@ static func playable(look: String) -> String:
 	if free_roster and SUPERIOR_LOOKS.has(look) and not CHAMPIONS.has(look): return FEATURED
 	return look
 
+static func is_superior(look: String) -> bool:
+	return SUPERIOR_LOOKS.has(look) or (free_roster and NEW_CHAMPIONS.has(look))
+
 static func visible_slot(look: String) -> String:
-	return playable(look) if ACTIVE_STANDARDS.has(look) or SUPERIOR_LOOKS.has(look) else "standard"
+	return playable(look) if ACTIVE_STANDARDS.has(look) or is_superior(look) else "standard"
 
 static func portrait_path(look: String) -> String:
+	if NEW_CHAMPIONS.has(look): return "res://assets/characters/summit/%s.webp" % look
 	if SCOUTS.has(look): return "res://assets/characters/scouts/%s.png" % SCOUTS[look]
 	if NEW_SKINS.has(look):
 		return "res://assets/characters/procedural16/%s/Preview.png" % NEW_SKINS[look]
@@ -177,7 +189,7 @@ static func resolve_weapon(id: String) -> String:
 	return String(LEGACY_WEAPON_MAP.get(id, DEFAULT_WEAPON))
 
 static func _can_equip_look(id: String) -> bool:
-	if free_roster and (ACTIVE_STANDARDS.has(id) or SUPERIOR_LOOKS.has(id)): return true
+	if free_roster and (ACTIVE_STANDARDS.has(id) or is_superior(id)): return true
 	if SUPERIOR_LOOKS.has(id):
 		return _saved_superior_unlocked(id)
 	return LOOKS.has(id) and _saved_standard_unlocked(id)
@@ -226,7 +238,7 @@ static func read_selection() -> Dictionary:
 	return result
 
 static func portrait(look: String) -> Texture2D:
-	return load(portrait_path(look if ALL_LOOKS.has(look) or NEW_STANDARDS.has(look) else "standard"))
+	return load(portrait_path(look if ALL_LOOKS.has(look) or NEW_STANDARDS.has(look) or NEW_CHAMPIONS.has(look) else "standard"))
 
 static func weapon_icon(weapon: String) -> Texture2D:
 	return load("res://assets/characters/arsenal-20/%s-icon.png" % resolve_weapon(weapon))

@@ -1372,7 +1372,7 @@ func _selection_price_icon(button: Button, currency: String, description: String
 func _new_look_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
 	card.name = "LookCard_" + id
-	var superior := FiveLooks.SUPERIOR_LOOKS.has(id)
+	var superior := FiveLooks.is_superior(id)
 	card.custom_minimum_size = Vector2(0, 232)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
@@ -1419,7 +1419,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(bonus)
 	var button := Button.new()
 	button.name = "EquipLook"
-	var amount := int(FiveLooks.SUPERIOR_COSTS[id] if superior else FiveLooks.STANDARD_COSTS.get(id, 0))
+	var amount := int(FiveLooks.SUPERIOR_COSTS.get(id, 0) if superior else FiveLooks.STANDARD_COSTS.get(id, 0))
 	button.text = "Equipped" if selected else ("Unlock %d" % amount if locked else "Equip")
 	button.disabled = selected
 	button.anchor_left = 0.48; button.anchor_right = 1.0

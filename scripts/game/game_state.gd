@@ -1273,6 +1273,7 @@ func _make_locker_board(seed_value: int = -1) -> void:
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	var locked: Array[String] = []
 	for id in catalogue.gallery_superiors():
+		if not catalogue.SUPERIOR_LOOKS.has(id): continue # Free-only looks have no paid locker slot.
 		if not is_superior_unlocked(id): locked.append(String(id))
 	var target := locked[roll.randi_range(0, locked.size() - 1)] if not locked.is_empty() else ""
 	var slot := roll.randi_range(0, 8) if not target.is_empty() else -1

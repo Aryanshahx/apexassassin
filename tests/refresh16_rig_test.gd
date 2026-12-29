@@ -48,7 +48,12 @@ func run() -> void:
 		arcs[str(samples)] = true
 	check(arcs.size() == 20, "each weapon has its own attack motion")
 	tester.free()
-	for free_id in Choice.ACTIVE_STANDARDS + Choice.SUPERIOR_LOOKS:
+	check(Choice.gallery_superiors().size() == 22, "22 active champions")
+	for id in Choice.gallery_superiors():
+		var speed := Choice.speed_multiplier(id)
+		var health := Choice.health_multiplier(id)
+		check(maxf(speed, health) > 1.30 and minf(speed, health) == 1.0, id + " specializes above Standard bonuses")
+	for free_id in Choice.ACTIVE_STANDARDS + Choice.SUPERIOR_LOOKS + Choice.NEW_CHAMPIONS:
 		check(Choice.save_selection(free_id, "energy_sword") and Choice.read_selection().look == free_id, free_id + " free access persists")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == main_before, "temporary access never changes permanent ownership")
 	var profiles := []

@@ -64,14 +64,15 @@ func run() -> void:
 	check(lv.attack_target16 == -1 and g.alive, "proximity alone never starts melee")
 	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive and lv.attack_started16 and lv.player_rig.state == "attack" and gs.cash == cash_before, "attack starts without an immediate kill or premature loot")
-	lv._advance_melee16(0.129)
+	check(is_equal_approx(lv.player_rig.attack_speed16, 1.30), "gameplay strike speed")
+	lv._advance_melee16(0.099)
 	check(g.alive and lv.kills == 0 and gs.cash == cash_before, "target remains unharmed during prepare and lunge")
-	lv.player_rig._process(0.149)
+	lv.player_rig._process(0.115)
 	check(lv.player_rig.pose16.slash.visible, "curved slash appears in the visual impact window")
-	lv._advance_melee16(0.020)
-	check(g.alive and gs.cash == cash_before, "damage still waits just before 0.15 seconds")
+	lv._advance_melee16(0.016)
+	check(g.alive and gs.cash == cash_before, "damage still waits just before 0.1154 seconds")
 	lv._advance_melee16(0.002)
-	check(not g.alive and lv.kills == 1 and gs.cash > cash_before, "impact at 0.15 seconds performs the existing one-hit and saved loot")
+	check(not g.alive and lv.kills == 1 and gs.cash > cash_before, "impact at 0.1154 seconds performs the existing one-hit and saved loot")
 	var cash_after: int = gs.cash
 	lv._advance_melee16(0.5)
 	check(lv.kills == 1 and gs.cash == cash_after, "one strike cannot hit or credit twice")
@@ -90,7 +91,7 @@ func run() -> void:
 	check(g.alive, "double-speed strike does not hit before its 0.075-second impact")
 	lv._advance_melee16(0.002)
 	check(not g.alive and lv.kills == 3, "double-speed strike hits at the correspondingly scaled impact")
-	lv.player_rig.set_attack_speed(1.0)
+	lv.player_rig.set_attack_speed(1.30)
 	# If cover appears after wind-up there is no through-wall hit or loot.
 	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
 	lv.blocking_rects.append(Rect2(origin + Vector2(18,-10), Vector2(4,20)))
@@ -148,7 +149,7 @@ func run() -> void:
 	var wallet_before := [gs.cash, gs.gems]
 	var owned_before: Dictionary = gs.superior_unlocks.duplicate(true)
 	home._open_assassins("superior"); await frames()
-	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 16 and Choice.playable("warrior_monk") == Choice.FEATURED, "sixteen champions replace archived selections")
+	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 22 and Choice.playable("warrior_monk") == Choice.FEATURED, "22 champions replace archived selections")
 	for champion in Choice.CHAMPIONS:
 		var tile := home.find_child("LookCard_" + champion, true, false) as Control
 		var walker = tile.find_child("RunningCharacterWithEquippedWeapon", true, false)
@@ -167,7 +168,7 @@ func run() -> void:
 	check(ui != null and ui.buttons.size() == 9, "saved locker shows nine buttons")
 	check(ui != null and ui.feature_name.text == expected_name, "saved locker features " + expected_name)
 	check(ui != null and ui.feature_art.has_node("PrizeRunner/RunningEquippedCharacter") and ui.feature_art.texture == Choice.portrait("frost_tech"), "saved locker shows the selected Superior portrait")
-	check(ui != null and ui.feature_bonus.text == "+10% HEALTH", "saved locker retains the 10 percent health bonus")
+	check(ui != null and ui.feature_bonus.text == "+35% HEALTH", "saved locker shows the boosted 35 percent health bonus")
 	check(not labels(ui).contains("THREE KEYS") and not labels(ui).contains("NINE LOCKERS") and ui.find_child("LockerSubtitle",true,false) == null, "excluded reference caption is absent")
 	check(ui.diamonds_saved.text.begins_with("0 ") and ui.remaining.text.begins_with("3 "), "reference amounts are not hard-coded")
 	for safe in [Rect2(0,0,720,1280), Rect2(15,55,680,1110), Rect2(0,0,320,568), Rect2(10,10,700,360)]:

@@ -111,12 +111,12 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo", "purple_reaper", "buck"]):
+	if slot == "speed_10" or (Choice.free_roster and slot in ["asp", "hollow", "bamboo", "purple_reaper", "buck"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
+	elif slot == "speed_20" or (Choice.free_roster and slot in ["volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech"]
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -134,10 +134,10 @@ func setup_equipped(kind: String) -> void:
 func setup(kind: String, _role: String = "player") -> void:
 	if visual != null:
 		return
-	if costume.is_empty() and Choice.free_roster and Choice.NEW_STANDARDS.has(kind):
+	if costume.is_empty() and Choice.free_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind)):
 		setup_equipped(kind)
 		return
-	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.free_roster and Choice.NEW_STANDARDS.has(kind)) else "standard"
+	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.free_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind))) else "standard"
 	visual = Node2D.new()
 	visual.name = "TenCharacterVisual"
 	# Legacy art faces left; the supplied art faces right. Both rest facing up
@@ -205,6 +205,12 @@ const ARM_POSES := {
 	"yellow_goggles": [Vector2(21,-16), Vector2(-24,8), Vector2(-26,14), Vector2(12,16)],
 	"reef": [Vector2(-20,12), Vector2(-40,-9), Vector2(30,-8), Vector2(10,36)],
 	"blue_swat": [Vector2(8,-18), Vector2(32,-41), Vector2(-27,5), Vector2(-40,-8)],
+	"vesper": [Vector2(-24,-18),Vector2(6,-30),Vector2(22,12),Vector2(30,22)],
+	"volt": [Vector2(26,14),Vector2(36,6),Vector2(-16,-10),Vector2(-28,-25)],
+	"asp": [Vector2(8,-25),Vector2(-24,-29),Vector2(-26,15),Vector2(-38,34)],
+	"fathom": [Vector2(-24,18),Vector2(-34,5),Vector2(28,6),Vector2(36,19)],
+	"hex": [Vector2(20,3),Vector2(-6,-18),Vector2(-23,-9),Vector2(14,-23)],
+	"anpu": [Vector2(15,-23),Vector2(31,-27),Vector2(-17,14),Vector2(-9,32)],
 	"crag": [Vector2(20,-21), Vector2(5,-30), Vector2(27,20), Vector2(12,40)],
 	"standard": [Vector2(18,-24), Vector2(42,18), Vector2(-25,12), Vector2(-30,-28)],
 	"shadow": [Vector2(-28,20), Vector2(-56,12), Vector2(14,-12), Vector2(20,18)],
@@ -253,7 +259,7 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
 	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
-		var dyes := {"buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
+		var dyes := {"vesper":"ffe9bc","volt":"6aafff","asp":"57f495","fathom":"ff9751","hex":"d382ff","anpu":"ffdb6b", "buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
 		var dye := Color(dyes[design])
 		if not config.has("arm_path"): part_body16.modulate = dye
 		left.modulate = dye
