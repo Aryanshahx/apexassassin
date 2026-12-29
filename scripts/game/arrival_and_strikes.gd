@@ -1,5 +1,8 @@
 extends Node2D
 ## World coordinates and simulation time only. Pauses with the level.
+const Smoke := preload("res://scripts/game/smoke_volume.gd")
+const Glow := preload("res://scripts/game/grass_glow.gd")
+const HOT := 72.0
 const RADIUS := 130.0
 const WARN := 1.45
 const GAP := 1.38
@@ -11,8 +14,31 @@ var age := 0.0
 var active := false
 var next := 11.5
 var shots: Array[Dictionary] = []
-var glows: Array[Vector2] = []
-var hidden_player := false
+var glow := Glow.new()
+var scatter := RandomNumberGenerator.new()
+var previous_site := Vector2.INF
+
+func _ready() -> void:
+	add_child(glow)
+	scatter.randomize()
+	Smoke.prepare()
+
+func _site(level: Node2D) -> Vector2:
+	var region := int(level.region_by_cell.get(level._to_cell(level.player_pos), -1))
+	if region < 0:
+		for i in level.walkable_regions.size():
+			if region < 0 or level.walkable_regions[i].size() > level.walkable_regions[region].size(): region = i
+	if region < 0: return level.player_pos
+	var cells: Array = level.walkable_regions[region]
+	if cells.is_empty(): return level.player_pos
+	var first := scatter.randi_range(0, cells.size()-1)
+	for i in cells.size():
+		var cell: Vector2i = cells[(first + i) % cells.size()]
+		var pos: Vector2 = level._cell_center(cell.x,cell.y)
+		if pos.distance_to(previous_site) > RADIUS and not level._solid(pos):
+			previous_site = pos
+			return pos
+	return level.player_pos
 
 func enter(point: Vector2) -> void:
 	z_index = 15
@@ -22,7 +48,9 @@ func enter(point: Vector2) -> void:
 	active = false
 	next = 11.5
 	shots.clear()
-	glows.clear()
+	previous_site = Vector2.INF
+	glow.actors.clear()
+	glow.queue_redraw()
 	queue_redraw()
 
 func tick(level: Node2D, dt: float, moved: bool) -> void:
@@ -36,13 +64,17 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 		if u < 1.0: level.player_rig.set_moving(true)
 		arriving = u < 1.0
 	active = active or moved
-	if age <= 1.55 + dt or not glows.is_empty(): queue_redraw()
+	if age <= 1.55 + dt: queue_redraw()
 	if not active or level.is_bonus_level: return
 	next -= dt
 	if next <= 0.0:
 		var until_start := next + dt
-		shots.append({"point": level.player_pos, "time": -WARN - until_start, "second": false})
-		shots.append({"point": Vector2.ZERO, "time": -WARN - GAP - until_start, "second": true})
+		for i in 2:
+			var site := _site(level)
+			var start := site + Vector2.from_angle(scatter.randf_range(0,TAU)) * 180.0
+			var bounds := Rect2(level.ORIGIN,Vector2(level.data.width,level.data.height) * float(level.CELL))
+			start = start.clamp(bounds.position,bounds.end)
+			shots.append({"point":start,"start":start,"site":site,"time":-WARN - i * GAP - until_start,"second":i == 1})
 		next += PERIOD
 	if shots.is_empty(): return
 	queue_redraw()
@@ -51,23 +83,22 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 		var previous := float(shot.time)
 		var t := previous + dt
 		shot.time = t
-		if previous < -WARN and t >= -WARN: shot.point = level.player_pos
+		# The beam sweeps for 0.65 seconds and holds still for the final 0.8.
+		shot.point = Vector2(shot.start).lerp(shot.site, smoothstep(-WARN,-0.8,t))
 		if previous < 0.0 and t >= 0.0:
 			level.shake = maxf(level.shake, 7.0)
 			level.strike_sound()
 			if level.player_pos.distance_to(shot.point) <= RADIUS:
 				level._damage_player(500.0)
 				if level.finished: return
+		for pulse in [0.65, 1.30]:
+			if previous < pulse and t >= pulse and level.player_pos.distance_to(shot.point) <= HOT:
+				level._damage_player(75.0)
+				if level.finished: return
 		if t >= LINGER: shots.remove_at(i)
 
 func sync_glows(level: Node2D) -> void:
-	var had := not glows.is_empty()
-	glows.clear()
-	hidden_player = level.in_grass(level.player_pos)
-	if hidden_player: glows.append(level.player_pos)
-	for g in level.guards:
-		if g.alive and level.in_grass(g.pos): glows.append(g.pos)
-	if had or not glows.is_empty(): queue_redraw()
+	glow.sync(level,age)
 
 func _ring(p: Vector2, radius: float, color: Color, power: float) -> void:
 	for width in [17.0, 9.0, 4.0]:
@@ -79,9 +110,6 @@ func _draw() -> void:
 		var u := clampf((age - 0.74) / 0.57, 0.0, 1.0)
 		var power := smoothstep(0.69, 0.83, age) * (1.0 - smoothstep(1.26, 1.5, age))
 		_ring(entry, 44.0 + 530.0 * pow(1.0 - u, 2.6), Color("00baff"), power)
-	for i in glows.size():
-		var hero := hidden_player and i == 0
-		_ring(glows[i], 36.0 if hero else 31.0, Color("38ffbb") if hero else Color("ff6339"), 0.71 + 0.16 * sin(age * 5.0))
 	for shot in shots:
 		if shot.time >= -WARN: _strike(shot.point, shot.time, -1.0 if shot.second else 1.0)
 
@@ -94,6 +122,12 @@ func _strike(p: Vector2, t: float, side: float) -> void:
 	else:
 		var fade := 1.0 - smoothstep(1.1, LINGER, t)
 		for i in 6: draw_circle(p, RADIUS * (1.0 - i * 0.11), Color(0.08,0.055,0.04,0.23 * fade))
+		var heat := 1.0 - smoothstep(1.3,1.62,t)
+		if heat > 0.0:
+			draw_circle(p,HOT,Color(1,0.23,0.02,0.26 * heat))
+			for i in 24:
+				var coal := p + Vector2.from_angle(i * 2.4) * HOT * sqrt(float(i)/24.0)
+				draw_line(coal,coal + Vector2(2,-8),Color(1,0.48,0.06,heat * (0.68 + 0.3 * sin(t*16+i))),3)
 	var axis := Vector2(side * 0.09, -1.0).normalized()
 	var h := maxf(-t, 0.0) * 1800.0
 	var nose := p + axis * h
@@ -103,8 +137,7 @@ func _strike(p: Vector2, t: float, side: float) -> void:
 			var v := i / 32.0
 			var q := nose + axis * (38.0 + v * 980.0) + Vector2(sin(i * 15.2) * v * 22.0, 0)
 			var r := 15.0 + v * 92.0 + maxf(0,t) * 25.0
-			draw_circle(q, r, Color(0.18,0.16,0.16,0.57 * trail))
-			draw_circle(q - Vector2.ONE * r * 0.19, r * 0.82, Color(0.43,0.42,0.41,0.55 * trail))
+			Smoke.puff(self,q,r*1.55,i*2.4+t,Color(0.48,0.46,0.45,0.92 * trail))
 	if t < 0:
 		draw_set_transform(nose, axis.angle() + PI / 2)
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO,Vector2(-9,-18),Vector2(-12,-51),Vector2(12,-51),Vector2(9,-18)]), Color("9c1d13"))
@@ -124,6 +157,5 @@ func _strike(p: Vector2, t: float, side: float) -> void:
 		var d := Vector2.from_angle(i * 2.4)
 		var q := p + d * (0.34 + (i % 9) * 0.09) * RADIUS * spread - Vector2(0,t * 27)
 		var r := 15.0 + (i % 6) * 3 + t * 13
-		draw_circle(q,r,Color(0.19,0.17,0.16,0.75 * smoke))
-		draw_circle(q - Vector2.ONE * r * 0.2,r * 0.82,Color(0.65,0.63,0.61,0.62 * smoke))
+		Smoke.puff(self,q,r*1.95,i*2.4 + t * sin(i),Color(0.74,0.69,0.64,0.76 * smoke))
 		if i % 2 == 0: draw_line(q, q + d * 18, Color(1,0.68,0.20,burst),3)

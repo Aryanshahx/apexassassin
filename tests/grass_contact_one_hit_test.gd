@@ -103,14 +103,24 @@ func _run() -> void:
 	var spawn: Vector2 = lv.player_pos
 	var health: float = lv.player_hp
 	fx.tick(lv, 11.51, true)
-	check(fx.shots.size() == 2 and fx.shots[0].point == spawn, "warning locks the first impact")
-	lv.player_pos += Vector2(200, 0)
-	fx.tick(lv, 1.5, true)
+	var site: Vector2 = fx.shots[0].site
+	var followup: Vector2 = fx.shots[1].site
+	check(site.distance_to(followup) > fx.RADIUS and not lv._solid(site) and not lv._solid(followup), "separate random strike sites are on open floor")
+	var start: Vector2 = fx.shots[0].point
+	fx.tick(lv, 0.7, false)
+	check(fx.shots[0].point == site and start != site, "warning sweeps then locks")
+	lv.player_pos = followup
+	fx.tick(lv, 0.8, true)
 	check(lv.player_hp == health, "moving clear dodges the first missile")
 	fx.tick(lv, 1.4, false)
 	check(lv.player_hp == health - 500.0, "second missile hits its own marked spot once")
+	lv.invuln = 0.0
+	fx.tick(lv, 0.7, false)
+	check(lv.player_hp == health - 575.0, "hot ground damages a player who stays")
+	lv.player_pos = site
+	lv.invuln = 0.0
 	fx.tick(lv, 2.3, false)
-	check(fx.shots.is_empty() and lv.player_hp == health - 500.0, "smoke expires without repeated damage")
+	check(fx.shots.is_empty() and lv.player_hp == health - 575.0, "escaping the hot zone avoids further damage")
 	lv.player_pos = spawn
 	lv.player_hp = health
 	lv.invuln = 0.0
@@ -118,6 +128,9 @@ func _run() -> void:
 	lv.shake = 0.0
 	fx.enter(spawn)
 	var origin: Vector2 = Fixture.open_arena(lv)
+	lv.player_pos = origin
+	var bend: PackedVector2Array = lv._rounded_path(PackedVector2Array([origin + Vector2(80,0),origin + Vector2(80,80)]))
+	check(bend.size() > 3 and bend[-1] == origin + Vector2(80,80), "route bends smoothly and preserves its destination")
 	var g: Dictionary = by_type.guard
 	lv.guards.clear()
 	lv.guards.append(g)
@@ -149,7 +162,7 @@ func _run() -> void:
 	lv._update_guards(0.1)
 	check(not g.sees_player and g.last_seen.is_equal_approx(last_known), "already-alerted guard cannot live-track hidden motion")
 
-	# Grazing the edge of an actor is different from reaching its hiding spot.
+	# Real body overlap exposes a player even inside the grass.
 	g.state = lv.GState.PATROL
 	g.sees_player = false
 	g.touching_player = false
@@ -162,9 +175,15 @@ func _run() -> void:
 	lv.bullets.clear()
 	check(lv._guard_touches_player(g), "actual body footprints overlap without a wall")
 	lv._update_guards(0.016)
-	check(not g.sees_player and g.shots_fired == 0 and not lv._fire(g), "grass conceals grazing contact")
+	fx.sync_glows(lv)
+	check(fx.glow.actors.has(lv.player_rig) and fx.glow.actors.has(g.rig), "grass glow follows the two actual rigs")
+	check(g.sees_player and g.shots_fired == 1, "a guard can fire as soon as bodies overlap in grass")
 	lv._update_stealth_hud()
-	check(lv.status_label.text == "HIDDEN IN GRASS", "HUD agrees with grass cover")
+	check(lv.status_label.text == "SPOTTED!", "HUD reflects exposure on contact")
+	lv.bullets.clear()
+	g.shot_lock = 0.0
+	g.shoot = 0.0
+	g.shots_fired = 0
 	var grazing_pos: Vector2 = lv.player_pos
 	lv.player_pos = g.pos
 	lv._update_guards(0.016)
@@ -177,6 +196,8 @@ func _run() -> void:
 	g.shot_lock = 0.0
 	lv.player_pos = grazing_pos
 	lv.grass_rects.clear()
+	fx.sync_glows(lv)
+	check(fx.glow.actors.is_empty(), "leaving grass clears both glows")
 	g.face = PI
 	lv._update_guards(0.016)
 	check(not g.sees_player and lv.bullets.is_empty() and not lv._fire(g), "rear contact cannot trigger a reflex shot")
@@ -291,6 +312,16 @@ func _run() -> void:
 	g.pos = origin + Vector2(gs.attack_range() + 10.0, 0)
 	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive, "one-hit melee still respects attack range")
+	lv.hunt_target = -1
+	g.pos = origin + Vector2(40,0)
+	g.face = PI
+	lv.player_face = 0.0
+	lv.player_path = PackedVector2Array([origin + Vector2(0,120)])
+	lv._auto_attack()
+	check(g.alive and lv.attack_target16 == -1, "running beside an enemy is safe from automatic melee")
+	lv.player_path = PackedVector2Array([origin + Vector2(120,0)])
+	lv._auto_attack()
+	check(not g.alive and lv.player_path.size() == 1, "crossing a guard attacks and keeps the destination")
 	print("GRASS CONTACT AND ONE-HIT: ", checks, " checks; ", failures, " failures; ", combinations, " look/weapon/enemy combinations")
 	current_scene = null
 	lv.queue_free()

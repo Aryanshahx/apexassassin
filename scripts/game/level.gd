@@ -95,7 +95,6 @@ const GUARD_WALL_MARGIN := 20.0
 const GUARD_AVOID_HOLD := 0.55
 const PLAYER_SCALE := 2.05 * 1.08
 const SHOT_ALERT_RADIUS := 420.0
-const GRASS_CONTACT := 16.0
 const ArrivalFX := preload("res://scripts/game/arrival_and_strikes.gd")
 var arrival_fx: ArrivalFX
 const PLAYER_HIT_RADIUS := 16.0
@@ -1502,8 +1501,10 @@ func _physics_process(delta: float) -> void:
 	_magnetize_key(delta)
 	if locker_ui != null:
 		return
-	# Resolve light contact before melee so a guard can fire immediately even
-	# when the player enters the beam at point-blank range.
+	# Commit a passing backstab before the contact check can trigger a shot.
+	if not player_path.is_empty() and hunt_target < 0:
+		_auto_attack()
+		if finished: return
 	_update_guards(delta)
 	if is_instance_valid(arrival_fx): arrival_fx.sync_glows(self)
 	if finished: return
@@ -1701,7 +1702,7 @@ func _path_to(target: Vector2) -> void:
 				break
 			previous = p
 		if legal and previous.distance_to(target) < 0.1:
-			player_path = candidate
+			player_path = _rounded_path(candidate)
 			return
 	# Cover taps or truly unreachable islands keep the established safe snap-to-
 	# reachable-floor behavior; the grid is a fallback, never the primary route.
@@ -1775,7 +1776,41 @@ func _path_to_grid(target: Vector2) -> void:
 			if cost < best_distance:
 				best_distance = cost
 				best_route = route
-	player_path = _simplify_player_route(best_route)
+	player_path = _rounded_path(_simplify_player_route(best_route))
+
+# Round once when planning. Movement and the highlighted path use identical
+# samples. Reduce the bend until every segment clears the actual obstacles.
+func _rounded_path(path: PackedVector2Array) -> PackedVector2Array:
+	if path.size() < 2: return path
+	var out := PackedVector2Array()
+	var prev := player_pos
+	for i in range(path.size() - 1):
+		var corner := path[i]
+		var after := path[i + 1]
+		var cut := minf(28.0, 0.43 * minf(prev.distance_to(corner), after.distance_to(corner)))
+		var accepted := false
+		while cut >= 1.5:
+			var a := corner.move_toward(prev, cut)
+			var b := corner.move_toward(after, cut)
+			# Bias the controls outwards on a tight corner so the
+			# curve passes through the safe waypoint rather than inside it.
+			var first := corner + (corner - a) / 3.0
+			var last := corner + (corner - b) / 3.0
+			var curve := PackedVector2Array([a])
+			for j in range(1, 7):
+				var t := float(j) / 6.0
+				var q := a.bezier_interpolate(first, last, b, t)
+				if not _los(curve[-1], q): break
+				curve.append(q)
+			if curve.size() == 7:
+				out.append_array(curve)
+				accepted = true
+				break
+			cut *= 0.5
+		if not accepted: out.append(corner)
+		prev = corner
+	out.append(path[-1])
+	return out
 
 func _route_visual_points() -> PackedVector2Array:
 	# This is the actual remaining AStar route, not a straight-line guess.
@@ -1843,11 +1878,38 @@ func _cancel_melee16() -> void:
 	attack_started16 = false
 	attack_elapsed16 = 0.0
 
+# Attack only an actual obstruction ahead. Preserve the destination (including
+# a farther tapped guard) so the run continues when the swing finishes.
+func _route_intercept() -> int:
+	if player_path.is_empty(): return -1
+	var nearest := GameState.attack_range()
+	var picked := -1
+	var start := player_pos
+	var walked := 0.0
+	for waypoint in player_path:
+		var length := start.distance_to(waypoint)
+		if length < 0.001: continue
+		var axis := (waypoint - start) / length
+		for i in guards.size():
+			var g: Dictionary = guards[i]
+			if not g.alive: continue
+			var offset: Vector2 = g.pos - start
+			var along := offset.dot(axis)
+			if along <= 0.0 or along > length or walked + along >= nearest: continue
+			if absf(offset.cross(axis)) > GUARD_TOUCH_RADIUS * absf(g.rig.scale.x): continue
+			if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos,g.pos): continue
+			nearest = walked + along
+			picked = i
+		walked += length
+		if walked >= nearest: break
+		start = waypoint
+	return picked
+
 func _auto_attack() -> void:
 	if attack_cd > 0.0 or attack_target16 >= 0 or finished:
 		return
-	# Only the guard chosen by the press may receive this melee strike.
-	var best := hunt_target
+	var best := _route_intercept()
+	if best < 0: best = hunt_target
 	if best < 0 or best >= guards.size(): return
 	var target: Dictionary = guards[best]
 	if not target.alive or player_pos.distance_to(target.pos) >= GameState.attack_range(): return
@@ -2329,7 +2391,7 @@ func _guard_touches_player(g: Dictionary) -> bool:
 	return g.pos.distance_squared_to(player_pos) <= radius * radius and _los(g.pos, player_pos)
 
 func _grass_contact(g: Dictionary) -> bool:
-	return g.pos.distance_squared_to(player_pos) <= GRASS_CONTACT * GRASS_CONTACT and in_grass(g.pos) and in_grass(player_pos) and _guard_touches_player(g)
+	return in_grass(player_pos) and _guard_touches_player(g)
 
 func _update_guards(delta: float) -> void:
 	_opening_patrol_time += maxf(delta, 0.0)

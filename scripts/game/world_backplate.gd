@@ -6,7 +6,7 @@ const ART := "res://assets/environment/v71/"
 const PIER_FLOOR := preload("res://assets/environment/pier01.png")
 var pier := false
 var bay := 0
-# Surface zero uses pier decking in campaign and the authored floor in bonus maps.
+# Bonus runs use a different environment from the same campaign map.
 const SURFACES := [
     null,
     preload("res://assets/environment/biomes/dunes.webp"),
@@ -83,8 +83,8 @@ func setup(lv: Node2D, cover_layer: bool = false) -> void:
     cover_only = cover_layer
     bay = int(level.data.get("id", 0))
     campaign = bay >= 1 and bay <= 100 and level.get("is_bonus_level") != true
-    pier = campaign
-    biome = (bay - 1) % SURFACES.size() if campaign else 0
+    pier = bay >= 1 and bay <= 100
+    biome = (bay - 1 + (0 if campaign else 2)) % SURFACES.size() if pier else 0
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()
@@ -135,12 +135,14 @@ func _draw_pier_markings() -> void:
     var asphalt := Color("0a29394f")
     var width := float(level.data.width)
     var height := float(level.data.height)
-    for x in [5.5, width - 5.5]:
+    _surface_details(origin,width,height,unit)
+    var margin := 4.0 + float(bay % 4)
+    for x in [margin, width - margin]:
         var start := origin + Vector2(x, 3.0) * unit
         var end := origin + Vector2(x, height - 4.0) * unit
         draw_line(start, end, asphalt, 16.0)
         draw_dashed_line(start, end, amber, 4.0, 22.0)
-    for y in range(5, int(height)-5, 12):
+    for y in range(5 + bay % 5, int(height)-5, 11 + bay % 4):
         var center := origin + Vector2(width*0.5, y) * unit
         draw_line(center - Vector2(120,0), center + Vector2(120,0), asphalt, 22.0)
         for i in range(-7, 8):
@@ -163,10 +165,48 @@ func _draw_pier_markings() -> void:
             var offset := Vector2((digits.length()*18+9)*side,0)
             draw_line(center + offset, center + offset * 1.6, chalk, 3)
 
+# Static biome details use their own seed. No gameplay RNG or new blockers.
+func _surface_details(origin: Vector2, width: float, height: float, unit: float) -> void:
+    var decor := RandomNumberGenerator.new()
+    decor.seed = 4391 * bay + biome
+    for i in clampi(int(width * height / 30.0), 12, 100):
+        var p := origin + Vector2(decor.randf_range(2,width-2),decor.randf_range(2,height-2)) * unit
+        if level._solid(p): continue
+        var tilt := decor.randf_range(-0.45,0.45)
+        draw_set_transform(p,tilt,Vector2.ONE * decor.randf_range(0.62,1.22))
+        match biome:
+            0: # Bolted deck hatches
+                draw_rect(Rect2(-26,-16,52,32),Color("10334468"),false,3.0)
+                for side in [-1,1]:
+                    for y in [-10,10]: draw_circle(Vector2(20*side,y),2,Color("bbdace94"))
+                for y in [-6,0,6]: draw_line(Vector2(-12,y),Vector2(12,y),Color("0a273c55"),2)
+            1: # Crescent sand ridges
+                for j in 3:
+                    draw_arc(Vector2(-6,65+j*9),74-j*2,4.15,5.25,14,Color("a85c243d"),4,true)
+                    draw_arc(Vector2(-6,64+j*9),72-j*2,4.2,5.2,14,Color("ffeca755"),2,true)
+            2: # Branching ice fractures
+                var tip := Vector2(-34,0)
+                for j in 5:
+                    var end := tip + Vector2(14,decor.randf_range(-13,13))
+                    draw_line(tip,end,Color("1b547c52"),3,true)
+                    draw_line(tip+Vector2.UP,end+Vector2.UP,Color("efffff88"),1.6,true)
+                    if j % 2 == 1: draw_line(tip,tip + Vector2(-10,16),Color("c8f5ff99"),1.6,true)
+                    tip = end
+            3: # Moss between broken paving stones
+                for j in 6:
+                    var pos := Vector2(decor.randf_range(-25,25),decor.randf_range(-14,14))
+                    draw_circle(pos,decor.randf_range(5,12),Color("3d682d47"))
+                    draw_line(pos,pos + Vector2(5,-5),Color("b7d77e99"),3,true)
+            4: # Recessed hexagonal service panels
+                draw_arc(Vector2.ZERO,30,0,TAU,7,Color("0c14465e"),4,true)
+                draw_arc(Vector2.ZERO,25,0,TAU,7,Color("8adfff52"),2,true)
+                for j in 3: draw_line(Vector2(j*8-10,4),Vector2(j*8-6,-4),Color("60efff95"),3,true)
+    draw_set_transform(Vector2.ZERO)
+
 func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
     var inset := top.grow(-5.0)
     if not inset.has_area(): return
-    draw_rect(inset, Color("072e4688"))
+    draw_rect(inset, Color(["072e4688","78452158","21527e66","29412566","10193d99"][biome]))
     draw_rect(inset, Color("94c7cbac"), false, 2.0)
     var axis := Vector2.RIGHT if horizontal else Vector2.DOWN
     var span := inset.size.x if horizontal else inset.size.y
@@ -248,7 +288,7 @@ func _prop_art_parts(index: int) -> Array[Dictionary]:
     # Use this same surface in the grass edge pass and the cover pass.
     # Keep progressive skins on every third slot. Mix equipment on square cover
     # deterministically so the grass seam and the cover render always agree.
-    if campaign and index % 3 == 1 and prop.size.aspect() >= 0.85 and prop.size.aspect() <= 1.15:
+    if pier and index % 3 != 0 and prop.size.aspect() >= 0.85 and prop.size.aspect() <= 1.15 and (index % 3 == 1 or not campaign):
         tex = PIER_PROPS[2 + (bay + int(index / 3)) % PIER_PROPS.size()]
     var top := _cover_top_rect(prop)
     var parts: Array[Dictionary] = []

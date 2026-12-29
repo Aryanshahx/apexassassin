@@ -1,4 +1,5 @@
 extends Node2D
+const Smoke := preload("res://scripts/game/smoke_volume.gd")
 ## Cosmetic world-space effects. Collision, damage and timers stay in level.gd.
 # These exact textures also appear on the weapon screen and the in-level HUD.
 const GRENADE := preload("res://assets/ui/reference_selection4/grenade_reference.png")
@@ -27,25 +28,15 @@ func _draw_smoke(cloud: Dictionary) -> void:
 	var fade := minf(1.0, left / 0.8)
 	var grow := 0.40 + 0.60 * smoothstep(0.0, 0.48, age)
 	var radius: float = float(cloud.get("radius", level.PEAK_SMOKE_RADIUS)) * grow
-	# A shaded centre and three drifting rings of soft-edged puffs give the
-	# cloud depth. Its saved effect radius matches concealment/sight rules.
-	draw_circle(centre + Vector2(0, 4), radius * 0.95, Color(0.20, 0.29, 0.32, 0.22 * fade))
-	draw_circle(centre, radius * 0.82, Color(0.59, 0.69, 0.70, 0.23 * fade))
-	for i in range(18):
-		var angle := TAU * float(i) / 18.0 + age * (0.12 if i % 2 == 0 else -0.10)
-		var ring := 0.30 + 0.32 * float(i % 3) / 2.0
-		var drift := sin(age * 1.3 + float(i) * 2.17) * radius * 0.035
-		var p := centre + Vector2.from_angle(angle) * (radius * ring + drift)
-		var puff := radius * (0.28 + 0.055 * float(i % 4))
-		draw_circle(p + Vector2(0, 5), puff * 1.05, Color(0.31, 0.39, 0.41, 0.10 * fade))
-		draw_circle(p, puff, Color(0.72, 0.80, 0.80, 0.13 * fade))
-		draw_circle(p + Vector2(-puff * 0.18, -puff * 0.18), puff * 0.56, Color(0.91, 0.94, 0.91, 0.09 * fade))
-	# Pale coiling wisps move gently instead of leaving a static grey disk.
-	for i in range(5):
-		var angle := age * 0.34 + float(i) * TAU / 5.0
-		var p := centre + Vector2.from_angle(angle) * radius * 0.42
-		draw_arc(p, radius * 0.21, angle, angle + PI * 1.1, 18, Color(0.91, 0.96, 0.95, 0.22 * fade), 2.0, true)
-	# The thrown canister disappears on landing; only the animated cloud remains.
+	# Interleaved lit and shaded lobes rise, expand and turn at different speeds.
+	for i in 16:
+		var phase := i * 2.4
+		var drift := age * (0.12 if i % 2 == 0 else -0.08)
+		var offset := Vector2.from_angle(phase + drift) * (0.52 if i < 10 else 0.24)
+		offset.y -= sin(phase + age * 1.6) * 0.06
+		var size := radius * (0.63 + 0.07 * sin(age * 1.7 + phase))
+		var shade := Color("66727e") if i < 6 else Color("e5eced") if i < 12 else Color("ffffff")
+		Smoke.puff(self, centre + offset * radius, size, phase + drift * 3.0, Color(shade,0.69 * fade))
 
 func _draw_flight(flight: Dictionary) -> void:
 	var ratio := clampf(float(flight.t) / float(flight.duration), 0.0, 1.0)
@@ -85,7 +76,7 @@ func _draw_blast(blast: Dictionary) -> void:
 		var spread := radius * (0.12 + 0.54 * t) * (0.75 + 0.1 * float(i % 4))
 		var p := centre + Vector2.from_angle(angle) * spread + Vector2.UP * radius * t * 0.13
 		var size := radius * (0.14 + 0.13 * t) * (1.0 - 0.30 * t)
-		draw_circle(p + Vector2(2, 4), size * 1.25, Color(0.22, 0.19, 0.16, 0.25 * fade))
+		Smoke.puff(self, p, size * 2.6, angle + t, Color(0.52,0.46,0.41,0.85 * fade))
 		draw_circle(p, size, Color(0.95, 0.30 + 0.18 * float(i % 3), 0.05, 0.60 * fade))
 		draw_circle(p + Vector2(-size * 0.12, -size * 0.15), size * 0.58, Color(1.0, 0.77, 0.23, 0.65 * fade * fade))
 	for i in range(20):
