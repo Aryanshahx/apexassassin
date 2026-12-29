@@ -83,14 +83,16 @@ func _run() -> void:
 	# Every milestone schedules one bonus stage after its normal win. Reloading
 	# the save retains the queue and completing never advances normal levels.
 	gs.pending_bonus_level = 0; gs.completed_bonus_levels = {}; gs.active_bonus_level = 0
-	for n in range(10, 101, 10):
+	check(gs.TOTAL_LEVELS == 2000, "campaign includes all 2,000 levels")
+	for n in range(10, gs.TOTAL_LEVELS + 1, 10):
 		gs.current_level = n; gs.unlocked_level = n
 		gs.complete_level(2, false, 2)
-		check(gs.pending_bonus_level == n and gs.current_level == mini(n + 1, 100), "level %d queues its bonus after normal progress" % n)
+		check(gs.pending_bonus_level == n and gs.current_level == mini(n + 1, gs.TOTAL_LEVELS), "level %d queues its bonus after normal progress" % n)
 		var next: int = gs.current_level
-		if n == 10:
+		if n in [10, 100, gs.TOTAL_LEVELS]:
 			gs.load_game()
-			check(gs.pending_bonus_level == 10 and gs.current_level == 11, "queued bonus survives save and restart")
+			check(gs.pending_bonus_level == n and gs.current_level == next, "queued bonus %d survives save and restart" % n)
+		if n == 10:
 			gs.start_level(11)
 			await process_frame; await process_frame
 			var lv = current_scene
@@ -105,7 +107,8 @@ func _run() -> void:
 			check(lv.bonus_badge != null and not lv.key_on_floor, "bonus is identified and does not duplicate normal key")
 		var cash: int = gs.cash; var gems: int = gs.gems
 		check(gs.complete_bonus_level(n, 2), "bonus %d completes" % n)
-		check(gs.current_level == next and gs.pending_bonus_level == 0 and gs.cash == cash + 100 + n * 5 and gs.gems == gems + 10, "bonus %d pays once without changing normal level" % n)
+		var expected_bonus: int = 100 + n * 5 if n <= 100 else 600 + (n - 100) * 65 / 100
+		check(gs.current_level == next and gs.pending_bonus_level == 0 and gs.cash == cash + expected_bonus and gs.gems == gems + 10, "bonus %d pays once without changing normal level" % n)
 		check(not gs.complete_bonus_level(n, 2), "bonus %d cannot pay twice" % n)
 		gs.current_level = n; gs.complete_level(0, false, 1)
 		check(gs.pending_bonus_level == 0, "replaying milestone %d does not requeue its paid bonus" % n)
