@@ -2178,7 +2178,11 @@ func _alarm_others(source: Dictionary) -> void:
 		if source.pos.distance_to(other.pos) > SHOT_ALERT_RADIUS: continue
 		if int(guard_region_by_cell.get(_to_cell(other.pos), -2)) != area:
 			continue
-		if other.state != GState.ALERT: other["responding_to_shot"] = true
+		# Reinforcements can refresh a nearby pursuer's stale target, but
+		# cannot recruit another wave and chain the alarm across the map.
+		if other.state != GState.ALERT:
+			if source.get("responding_to_shot", false): continue
+			other["responding_to_shot"] = true
 		_alert_guard(other, reported)
 
 func _investigate(g: Dictionary, p: Vector2) -> void:
@@ -2609,8 +2613,7 @@ func _fire(g: Dictionary) -> bool:
 	g.shot_lock = float(g.shot_interval) * (0.80 if supported else 1.0)
 	g.rig.play_anim("shoot", true)
 	Sfx.play("shot")
-	# Reinforcements cannot relay the same sighting across the entire map.
-	if not g.get("responding_to_shot", false): _alarm_others(g)
+	_alarm_others(g)
 	return true
 
 func _choose_roam_target(g: Dictionary) -> bool:

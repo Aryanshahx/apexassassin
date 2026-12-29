@@ -91,6 +91,13 @@ func _run() -> void:
 	check(not lv.bullets.is_empty(), "spotter fires after the short reaction delay")
 	check(nearby.state == lv.GState.ALERT and nearby.last_seen.distance_to(lv.player_pos) < 0.01, "gunshot informs a nearby guard of the player's location")
 	check(far.state == lv.GState.PATROL, "gunshot leaves a distant guard on patrol")
+	# The responder is within earshot of both guards. Its shot can correct
+	# an existing pursuit without passing the alarm on to a fresh patrol.
+	spotter.last_seen = origin
+	nearby.pos = origin + Vector2(0, 150)
+	lv._alarm_others(nearby)
+	check(spotter.last_seen.is_equal_approx(lv.player_pos), "responder refreshes the original pursuer's target")
+	check(far.state == lv.GState.PATROL, "responder cannot chain a shot alert to a new patrol")
 	nearby.state = lv.GState.SEARCH
 	nearby.last_seen = lv.player_pos
 	nearby.search_t = 1.0
