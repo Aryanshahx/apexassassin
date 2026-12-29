@@ -10,8 +10,10 @@ const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
 # Free access is independent from permanent ownership and paid locker rewards.
 static var free_roster := true
-const NEW_STANDARDS := ["buck", "snap", "zuri", "bandit", "pixel"]
+const TRAIL_TEAM := ["russet", "nitro", "trek", "echo", "mei"]
+const NEW_STANDARDS := TRAIL_TEAM + ["buck", "snap", "zuri", "bandit", "pixel"]
 const SCOUTS := {
+	"russet":"russet", "nitro":"nitro", "trek":"trek", "echo":"echo", "mei":"mei",
 	"buck":"buck", "snap":"snap", "zuri":"zuri", "bandit":"bandit", "pixel":"pixel",
 	"speed_10": "pilot", "health_10": "frog", "speed_20": "cherry",
 	"health_20": "wizard", "speed_30": "hardhat", "health_30": "panda"
@@ -60,6 +62,7 @@ const WEAPON_PRICES := {
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
 const LOOK_LABELS := {
+	"russet":"Russet", "nitro":"Nitro", "trek":"Trek", "echo":"Echo", "mei":"Mei",
 	"buck":"Buck", "snap":"Snap", "zuri":"Zuri", "bandit":"Bandit", "pixel":"Pixel",
 	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
 	"speed_20": "Cherry", "health_20": "Merlin", "speed_30": "Rivet", "health_30": "Patches",
@@ -90,8 +93,8 @@ const LOOK_LABELS := {
 const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
-const SPEED_MULTIPLIERS := {"vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
-const HEALTH_MULTIPLIERS := {"volt": 1.45, "fathom": 1.50, "anpu": 1.55, "health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
+const SPEED_MULTIPLIERS := {"nitro":1.30, "echo":1.15, "russet":1.20, "vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
+const HEALTH_MULTIPLIERS := {"trek":1.25, "mei":1.15, "volt": 1.45, "fathom": 1.50, "anpu": 1.55, "health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
 
 # Reuse the articulated limb sets independently of the head and costume.
 const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_monk","red_samurai","purple_reaper","gold_knight","neon_cyber","crimson_blade","blue_swat","frost_tech","crimson_blade","yellow_goggles","green_ghillie","purple_reaper","neon_cyber","warrior_monk"]
@@ -138,6 +141,7 @@ static func visible_slot(look: String) -> String:
 
 static func portrait_path(look: String) -> String:
 	if NEW_CHAMPIONS.has(look): return "res://assets/characters/summit/%s.webp" % look
+	if TRAIL_TEAM.has(look): return "res://assets/characters/scouts/%s.webp" % look
 	if SCOUTS.has(look): return "res://assets/characters/scouts/%s.png" % SCOUTS[look]
 	if NEW_SKINS.has(look):
 		return "res://assets/characters/procedural16/%s/Preview.png" % NEW_SKINS[look]

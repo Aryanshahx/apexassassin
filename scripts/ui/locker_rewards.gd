@@ -298,13 +298,13 @@ func _show_runner(frame: TextureRect, id: String) -> void:
 	if id == GameState.VAULT_CHARACTER:
 		var classic := ClassicRunner.new()
 		classic.setup(id)
-		classic.scale = Vector2.ONE * minf(frame.size.x, frame.size.y) / 90.0
+		classic.scale = Vector2.ONE * minf(frame.size.x, frame.size.y) / 70.0
 		classic.position = frame.size * 0.5
 		classic.set_moving(true)
 		actor = classic
 	else:
 		var runner := Runner.new()
-		runner.display_zoom = 0.92
+		runner.display_zoom = 1.19
 		runner.configure(id, Choice.read_selection().weapon)
 		runner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		actor = runner

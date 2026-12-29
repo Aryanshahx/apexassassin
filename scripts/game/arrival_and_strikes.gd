@@ -6,15 +6,19 @@ const MISSILE := preload("res://assets/fx/missile.webp")
 const FLIGHT := 0.68
 const HOT := 72.0
 const RADIUS := 130.0
-const WARN := 1.45
-const GAP := 1.38
+const WARN := 1.30
+const SENSOR := 88.0
 const LINGER := 2.2
-const PERIOD := 25.0
+const REARM := 4.5
 var arriving := true
 var entry := Vector2.ZERO
 var age := 0.0
 var active := false
-var next := 11.5
+var beam := Vector2.INF
+var destination := Vector2.INF
+var cooldown := 0.0
+var scars := PackedVector2Array()
+var ground := Node2D.new()
 var shots: Array[Dictionary] = []
 var glow := Glow.new()
 var scatter := RandomNumberGenerator.new()
@@ -22,6 +26,9 @@ var previous_site := Vector2.INF
 
 func _ready() -> void:
 	add_child(glow)
+	ground.name = "StrikeScars"
+	ground.show_behind_parent = true
+	ground.draw.connect(_draw_scars)
 	scatter.randomize()
 	Smoke.prepare()
 
@@ -48,7 +55,11 @@ func enter(point: Vector2) -> void:
 	entry = point
 	age = 0.0
 	active = false
-	next = 11.5
+	beam = Vector2.INF
+	destination = Vector2.INF
+	cooldown = 0.0
+	scars.clear()
+	ground.queue_redraw()
 	shots.clear()
 	previous_site = Vector2.INF
 	glow.actors.clear()
@@ -67,29 +78,34 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 		arriving = u < 1.0
 	active = active or moved
 	if age <= 1.55 + dt: queue_redraw()
-	if not active or level.is_bonus_level: return
-	next -= dt
-	if next <= 0.0:
-		var until_start := next + dt
-		for i in 2:
-			var site := _site(level)
-			var start := site + Vector2.from_angle(scatter.randf_range(0,TAU)) * 180.0
-			var bounds := Rect2(level.ORIGIN,Vector2(level.data.width,level.data.height) * float(level.CELL))
-			start = start.clamp(bounds.position,bounds.end)
-			shots.append({"point":start,"start":start,"site":site,"time":-WARN - i * GAP - until_start,"second":i == 1})
-		next += PERIOD
-	if shots.is_empty(): return
+	if level.is_bonus_level: return
 	queue_redraw()
+	cooldown = maxf(0.0, cooldown - dt)
+	if not beam.is_finite():
+		beam = _site(level)
+		destination = _site(level)
+	var old := beam
+	beam = beam.move_toward(destination, 185.0 * dt)
+	if beam.is_equal_approx(destination): destination = _site(level)
+	# Scan continuously. Only contact locks a strike, and its target stays put.
+	if active and shots.is_empty() and cooldown <= 0.0:
+		var closest := old if old == beam else Geometry2D.get_closest_point_to_segment(level.player_pos, old, beam)
+		if closest.distance_to(level.player_pos) <= SENSOR:
+			shots.append({"point":Vector2(level.player_pos), "time":-WARN, "second":scatter.randf() < 0.5})
+			cooldown = WARN + REARM
+			level.strike_sound()
+			return
 	for i in range(shots.size() - 1, -1, -1):
 		var shot := shots[i]
 		var previous := float(shot.time)
 		var t := previous + dt
 		shot.time = t
-		# The beam sweeps for 0.65 seconds and holds still for the final 0.8.
-		shot.point = Vector2(shot.start).lerp(shot.site, smoothstep(-WARN,-0.8,t))
 		if previous < 0.0 and t >= 0.0:
 			level.shake = maxf(level.shake, 7.0)
-			level.strike_sound()
+			level.strike_impact()
+			scars.append(shot.point)
+			if scars.size() > 32: scars.remove_at(0)
+			ground.queue_redraw()
 			if level.player_pos.distance_to(shot.point) <= RADIUS:
 				level._damage_player(500.0)
 				if level.finished: return
@@ -107,7 +123,27 @@ func _ring(p: Vector2, radius: float, color: Color, power: float) -> void:
 		draw_arc(p, radius, 0, TAU, 64, Color(color, power * 3.8 / width), width, true)
 	draw_arc(p, radius, 0, TAU, 64, Color(Color.WHITE, power * 0.9), 1.7, true)
 
+func _draw_scars() -> void:
+	for p in scars:
+		for j in 6:
+			ground.draw_circle(p, 98.0 - j * 10, Color(0.095,0.054,0.03,0.14))
+		for j in 13:
+			var d := Vector2.from_angle(j * 2.4 + p.x)
+			var bend := p + d.rotated(0.12) * 66.0
+			var tip := p + d * (91.0 + 21.0 * sin(j * 3.7))
+			ground.draw_polyline(PackedVector2Array([p + d * 30, bend, tip]), Color(0.08,0.04,0.02,0.68), 2.4, true)
+			ground.draw_line(bend, bend + d.rotated(-0.7)*19, Color(0.12,0.07,0.04,0.55), 1.6, true)
+			ground.draw_circle(tip + d * 7, 3.0 + sin(j), Color(0.14,0.1,0.08,0.48))
+
 func _draw() -> void:
+	if beam.is_finite() and cooldown > 0.0:
+		draw_circle(beam, SENSOR, Color(0.62,0.76,0.88,0.10))
+		draw_arc(beam, SENSOR, 0.0, TAU, 64, Color(0.62,0.76,0.88,0.32), 2.0, true)
+	elif beam.is_finite():
+		for j in 7:
+			draw_circle(beam, SENSOR - j * 10, Color(1,0.83,0.33,0.065))
+		_ring(beam, SENSOR, Color("ffbf37"), 0.76 + 0.15 * sin(age*5))
+
 	if age > 0.69 and age < 1.5:
 		var u := clampf((age - 0.74) / 0.57, 0.0, 1.0)
 		var power := smoothstep(0.69, 0.83, age) * (1.0 - smoothstep(1.26, 1.5, age))

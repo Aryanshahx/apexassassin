@@ -325,6 +325,8 @@ func _ready() -> void:
 	map_blood = BloodDecals.new()
 	map_blood.setup(self)
 	add_child(map_blood)
+	arrival_fx = ArrivalFX.new()
+	add_child(arrival_fx.ground)
 	# A separate retained cover layer sits above path/flashlights and below
 	# actors, so the original obstacle/lighting appearance remains unchanged.
 	map_cover = WorldBackplate.new()
@@ -341,7 +343,6 @@ func _ready() -> void:
 	map_grass = GrassCanopy.new()
 	map_grass.setup(self)
 	add_child(map_grass)
-	arrival_fx = ArrivalFX.new()
 	add_child(arrival_fx)
 	arrival_fx.enter(player_pos)
 	player_rig.modulate.a = 0.0
@@ -388,6 +389,10 @@ func _update_camera(delta: float) -> void:
 		return
 	var safe := ScreenUtil.safe_rect(get_viewport())
 	var map_rect := Rect2(ORIGIN, Vector2(float(data.width), float(data.height)) * CELL)
+	var opening := is_instance_valid(arrival_fx) and arrival_fx.age < 0.95
+	var framing := lerpf(0.79, 1.0, smoothstep(0.0, 0.95, arrival_fx.age)) if opening else 1.0
+	cam_scale = maxf(0.1, safe.size.x / (CAM_VIEW_CELLS * CELL)) * framing
+	scale = Vector2.ONE * cam_scale
 	# Keep the player a little below centre so the HUD does not cover them.
 	var focus := safe.position + Vector2(safe.size.x * 0.5, safe.size.y * 0.54)
 	var target := focus - player_pos * cam_scale
@@ -398,7 +403,7 @@ func _update_camera(delta: float) -> void:
 	var min_y := safe.end.y - map_rect.end.y * cam_scale
 	var max_y := safe.position.y - map_rect.position.y * cam_scale
 	target.y = (min_y + max_y) * 0.5 if min_y > max_y else clampf(target.y, min_y, max_y)
-	base_position = base_position.lerp(target, minf(1.0, delta * 9.0))
+	base_position = target if opening else base_position.lerp(target, minf(1.0, delta * 9.0))
 	position = base_position
 
 func _apply_shake(delta: float) -> void:
@@ -1192,7 +1197,7 @@ func _build_guards() -> void:
 		add_child(mark)
 		guards.append({
 			"id": index, "variant": variant, "weapon": String(profile.weapon), "diamond_carrier": index == diamond_carrier, "shot_damage": float(profile.damage) * damage_scale,
-			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08), "spread": float(profile.spread),
+			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08) / 1.30, "spread": float(profile.spread),
 			"shots_fired": 0, "mark": mark,
 			"pos": rig.position, "home_pos": rig.position, "face": deg_to_rad(float(g.face)),
 			"route": route, "ri": 0, "wait": rng.randf_range(0.0, 1.2),
@@ -1788,7 +1793,7 @@ func _rounded_path(path: PackedVector2Array) -> PackedVector2Array:
 	for i in range(path.size() - 1):
 		var corner := path[i]
 		var after := path[i + 1]
-		var cut := minf(28.0, 0.43 * minf(prev.distance_to(corner), after.distance_to(corner)))
+		var cut := minf(76.0, 0.48 * minf(prev.distance_to(corner), after.distance_to(corner)))
 		var accepted := false
 		while cut >= 1.5:
 			var a := corner.move_toward(prev, cut)
@@ -1798,12 +1803,13 @@ func _rounded_path(path: PackedVector2Array) -> PackedVector2Array:
 			var first := corner + (corner - a) / 3.0
 			var last := corner + (corner - b) / 3.0
 			var curve := PackedVector2Array([a])
-			for j in range(1, 7):
-				var t := float(j) / 6.0
+			var steps := clampi(ceili(cut / 3.0), 8, 26)
+			for j in range(1, steps + 1):
+				var t := float(j) / float(steps)
 				var q := a.bezier_interpolate(first, last, b, t)
 				if not _los(curve[-1], q): break
 				curve.append(q)
-			if curve.size() == 7:
+			if curve.size() == steps + 1:
 				out.append_array(curve)
 				accepted = true
 				break
@@ -1824,8 +1830,8 @@ func _route_visual_points() -> PackedVector2Array:
 			points.append(waypoint)
 	return points if points.size() > 1 else PackedVector2Array()
 
-func _route_arrow_points() -> PackedVector2Array:
-	var route := _route_visual_points()
+func _route_arrow_points(route := PackedVector2Array()) -> PackedVector2Array:
+	if route.is_empty(): route = _route_visual_points()
 	if route.size() < 2:
 		return PackedVector2Array()
 	var tip: Vector2 = route[route.size() - 1]
@@ -1862,7 +1868,7 @@ func _draw_route() -> void:
 	draw_polyline(points, Color(0.34, 0.10, 0.00, 0.80), 7.0, true)
 	draw_polyline(points, Color(1.0, 0.65, 0.08, 0.97), 3.2, true)
 	# A small arrowhead belongs to the actual path endpoint, not a tap pulse.
-	var arrow := _route_arrow_points()
+	var arrow := _route_arrow_points(points)
 	if arrow.size() == 3:
 		draw_colored_polygon(arrow, Color(1.0, 0.67, 0.08, 0.98))
 
@@ -2392,7 +2398,23 @@ func _guard_touches_player(g: Dictionary) -> bool:
 	return g.pos.distance_squared_to(player_pos) <= radius * radius and _los(g.pos, player_pos)
 
 func _grass_contact(g: Dictionary) -> bool:
-	return in_grass(player_pos) and _guard_touches_player(g)
+	return (in_grass(player_pos) or in_grass(g.pos)) and _guard_touches_player(g)
+
+func _sweep_grass(g: Dictionary) -> void:
+	# Sweep reachable lanes from the last sighting, never the hidden player.
+	var first := (int(g.id) + int(g.get("sweep_index", 0))) % 8
+	for i in 8:
+		var dir := Vector2.from_angle((first + i) * PI / 4.0)
+		for reach in [92.0, 52.0, 28.0]:
+			var point: Vector2 = g.pos + dir * reach
+			if in_grass(point) and _guard_step_clear(g, point):
+				g.sweep_index = (first + i + 3) % 8
+				g.last_seen = point
+				g.grass_search = true
+				g.path.clear()
+				g.pi = 0
+				g.route_goal = point
+				return
 
 func _update_guards(delta: float) -> void:
 	_opening_patrol_time += maxf(delta, 0.0)
@@ -2418,7 +2440,7 @@ func _update_guards(delta: float) -> void:
 			continue
 		var rear_close: bool = _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range()
 		var exposed := not player_concealed and not rear_close and not _grass_between(g.pos, player_pos)
-		var body_touch := (exposed and _guard_touches_player(g)) or (player_concealed and _grass_contact(g))
+		var body_touch := _guard_touches_player(g) and (exposed or player_concealed or in_grass(g.pos))
 		var first_body_touch := body_touch and not bool(g.get("touching_player", false))
 		g.touching_player = body_touch
 		var smoke_screen := _peak_smoke_blocks(g.pos, player_pos)
@@ -2516,7 +2538,9 @@ func _update_guards(delta: float) -> void:
 				if g.state == GState.ALERT:
 					# Keep a committed path until its goal has moved materially. The
 					# old unconditional 0.2-second reset caused doorway jitter/stalls.
-					var entering_grass := player_concealed and (bool(g.get("grass_search", false)) or in_grass(g.last_seen))
+					if not sees and in_grass(g.pos) and (g.pos.distance_to(g.last_seen) < 15.0 or g.blocked_t > 0.6):
+						_sweep_grass(g)
+					var entering_grass := not sees and (bool(g.get("grass_search", false)) or in_grass(g.last_seen) or in_grass(g.pos))
 					var goal: Vector2 = g.last_seen if entering_grass else _pursuit_goal(g, g.last_seen)
 					g.alert_repath -= delta
 					if g.alert_repath <= 0.0:
@@ -2547,7 +2571,12 @@ func _update_guards(delta: float) -> void:
 						g.blocked_t = 0.0
 			GState.SEARCH:
 				g.search_t -= delta
-				g.face += delta * 1.6
+				if in_grass(g.pos):
+					if not bool(g.get("grass_search", false)) or g.pos.distance_to(g.last_seen) < 14.0 or g.blocked_t > 0.6:
+						_sweep_grass(g)
+					if bool(g.get("grass_search", false)): _seek(g, g.last_seen, delta, g.speed)
+				else:
+					g.face += delta * 1.6
 				if g.search_t <= 0:
 					g.state = GState.PATROL
 					g.alert = 0.0
@@ -3391,7 +3420,9 @@ func _update_peak_skills(delta: float) -> void:
 		peak_visual.queue_redraw()
 
 func strike_sound() -> void:
-	Sfx.play("peak_grenade", -4.0)
+	Sfx.play("airstrike", -5.0)
+
+func strike_impact() -> void:
 	GameState.vibrate(35)
 
 func _peak_land(kind: String, point: Vector2, effect_radius: float = -1.0) -> void:

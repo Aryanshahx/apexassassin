@@ -113,6 +113,12 @@ func _run() -> void:
 	# v0.5.3: wider follow camera. It must show 15 cells across, not shrink to fit the map.
 	var cam_safe := ScreenUtil.safe_rect(root)
 	check(level.CAM_VIEW_CELLS == 15.0, "camera shows 15 cells across")
+	level.arrival_fx.age = 0.0
+	level._update_camera(1.0)
+	var wide: float = level.cam_scale
+	level.arrival_fx.age = 1.0
+	level._update_camera(1.0)
+	check(level.cam_scale > wide, "entry zooms in")
 	check(absf(level.cam_scale - cam_safe.size.x / (15.0 * level.CELL)) < 0.001, "camera zoom uses viewport width")
 	var pre_camera_player: Vector2 = level.player_pos
 	level.player_pos = level._cell_center(int(level.data.width) / 2, int(level.data.height) / 2)

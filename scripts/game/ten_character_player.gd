@@ -111,12 +111,12 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot in ["asp", "hollow", "bamboo", "purple_reaper", "buck"]):
+	if slot == "speed_10" or (Choice.free_roster and slot in ["russet", "asp", "hollow", "bamboo", "purple_reaper", "buck"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot in ["volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
+	elif slot == "speed_20" or (Choice.free_roster and slot in ["nitro", "volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper"]
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper", "mei", "echo"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -191,6 +191,11 @@ func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
 # Body art is 520 x 720. Offsets move each elbow and fist independently.
 # X is forward, Y is lateral. Keep the neck and shoulder roots fixed.
 const ARM_POSES := {
+	"russet": [Vector2(-12,-24),Vector2(12,-28),Vector2(24,16),Vector2(-8,31)],
+	"nitro": [Vector2(15,13),Vector2(33,-5),Vector2(-13,18),Vector2(-25,19)],
+	"trek": [Vector2(-24,3),Vector2(-32,-18),Vector2(12,8),Vector2(26,31)],
+	"echo": [Vector2(22,-13),Vector2(-2,-24),Vector2(-17,-6),Vector2(-31,-20)],
+	"mei": [Vector2(5,-17),Vector2(18,11),Vector2(22,9),Vector2(38,-14)],
 	"buck": [Vector2(15,-14),Vector2(-29,9),Vector2(-20,12),Vector2(17,24)],
 	"snap": [Vector2(-20,-14),Vector2(-32,18),Vector2(23,16),Vector2(36,-21)],
 	"zuri": [Vector2(-8,8),Vector2(27,-28),Vector2(-12,-4),Vector2(-30,15)],
@@ -259,7 +264,7 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
 	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
-		var dyes := {"vesper":"ffe9bc","volt":"6aafff","asp":"57f495","fathom":"ff9751","hex":"d382ff","anpu":"ffdb6b", "buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
+		var dyes := {"russet":"ff915a","nitro":"cef750","trek":"f5cd84","echo":"44eced","mei":"ff77be", "vesper":"ffe9bc","volt":"6aafff","asp":"57f495","fathom":"ff9751","hex":"d382ff","anpu":"ffdb6b", "buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
 		var dye := Color(dyes[design])
 		if not config.has("arm_path"): part_body16.modulate = dye
 		left.modulate = dye

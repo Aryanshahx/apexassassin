@@ -42,7 +42,7 @@ func _run() -> void:
 	var interval_by_type := {"scout": 0.325 * cadence, "guard": 0.5 * cadence, "heavy": 0.725 * cadence}
 	for kind in ["scout", "guard", "heavy"]:
 		var g: Dictionary = by_type[kind]
-		check(is_equal_approx(g.shot_damage, damage_by_type[kind]) and is_equal_approx(g.shot_interval, interval_by_type[kind]), kind + " has its own damage and fire interval")
+		check(is_equal_approx(g.shot_damage, damage_by_type[kind]) and is_equal_approx(g.shot_interval, interval_by_type[kind] / 1.30), kind + " has its own damage and fire interval")
 		lv.guards.clear()
 		lv.guards.append(g)
 		g.pos = origin

@@ -96,31 +96,43 @@ func _run() -> void:
 	if by_type.size() != 12:
 		quit(1)
 		return
+	for kind in by_type:
+		var base: float = lv.ENEMY_PROFILES[kind].interval
+		check(is_equal_approx(by_type[kind].shot_interval, base * 0.92 / 1.30), kind + " level 100 fires 30 percent faster")
 	var fx = lv.arrival_fx
 	fx.enter(lv.player_pos)
+	lv._update_camera(1.0)
+	var wide_scale: float = lv.cam_scale
 	fx.tick(lv, 15.0, false)
+	lv._update_camera(1.0)
+	check(lv.cam_scale > wide_scale and fx.beam.is_finite(), "camera settles and scanner moves before first input")
+	check(root.get_node("Sfx").streams.get("airstrike") is AudioStreamMP3, "airstrike MP3 imported")
 	check(fx.shots.is_empty(), "idle spawn never starts a strike")
 	var spawn: Vector2 = lv.player_pos
 	var health: float = lv.player_hp
-	fx.tick(lv, 11.51, true)
-	var site: Vector2 = fx.shots[0].site
-	var followup: Vector2 = fx.shots[1].site
-	check(site.distance_to(followup) > fx.RADIUS and not lv._solid(site) and not lv._solid(followup), "separate random strike sites are on open floor")
-	var start: Vector2 = fx.shots[0].point
-	fx.tick(lv, 0.7, false)
-	check(fx.shots[0].point == site and start != site, "warning sweeps then locks")
-	lv.player_pos = followup
-	fx.tick(lv, 0.8, true)
-	check(lv.player_hp == health, "moving clear dodges the first missile")
-	fx.tick(lv, 1.4, false)
-	check(lv.player_hp == health - 500.0, "second missile hits its own marked spot once")
+	fx.beam = spawn + Vector2(250,0)
+	fx.destination = spawn + Vector2(400,0)
+	fx.tick(lv, 0.25, true)
+	check(fx.beam.x > spawn.x + 250 and fx.shots.is_empty(), "spotlight roams without timed missile fire")
+	lv.player_pos = fx.beam
+	var site: Vector2 = lv.player_pos
+	fx.tick(lv, 0.02, true)
+	check(fx.shots.size() == 1 and fx.shots[0].point == site, "entering the beam marks the contact point")
+	lv.player_pos = spawn
+	fx.tick(lv, 1.31, false)
+	check(lv.player_hp == health and fx.scars.has(site), "escaping avoids impact and leaves a crater")
+	fx.tick(lv, 4.6, false)
+	fx.beam = spawn
+	fx.tick(lv, 0.02, true)
+	fx.tick(lv, 1.31, false)
+	check(lv.player_hp == health - 500.0, "a new contact hits once after warning")
 	lv.invuln = 0.0
 	fx.tick(lv, 0.7, false)
 	check(lv.player_hp == health - 575.0, "hot ground damages a player who stays")
 	lv.player_pos = site
 	lv.invuln = 0.0
 	fx.tick(lv, 2.3, false)
-	check(fx.shots.is_empty() and lv.player_hp == health - 575.0, "escaping the hot zone avoids further damage")
+	check(fx.shots.is_empty() and fx.scars.size() == 2 and lv.player_hp == health - 575.0, "leaving avoids further damage and both scars persist")
 	lv.player_pos = spawn
 	lv.player_hp = health
 	lv.invuln = 0.0
@@ -130,7 +142,7 @@ func _run() -> void:
 	var origin: Vector2 = Fixture.open_arena(lv)
 	lv.player_pos = origin
 	var bend: PackedVector2Array = lv._rounded_path(PackedVector2Array([origin + Vector2(80,0),origin + Vector2(80,80)]))
-	check(bend.size() > 3 and bend[-1] == origin + Vector2(80,80), "route bends smoothly and preserves its destination")
+	check(bend.size() > 12 and bend[-1] == origin + Vector2(80,80), "route bends smoothly and preserves its destination")
 	var g: Dictionary = by_type.guard
 	lv.guards.clear()
 	lv.guards.append(g)
@@ -162,6 +174,20 @@ func _run() -> void:
 	lv._update_guards(0.1)
 	check(not g.sees_player and g.last_seen.is_equal_approx(last_known), "already-alerted guard cannot live-track hidden motion")
 
+	g.speed = 68.0
+	g.pos = origin
+	g.last_seen = origin
+	g.path.clear()
+	for step in 12: lv._update_guards(1.0 / 60.0)
+	check(g.pos.distance_to(origin) > 6.0 and not g.sees_player, "guard sweeps grass after reaching the old sighting")
+	g.state = lv.GState.SEARCH
+	g.search_t = 1.0
+	var sweep_start: Vector2 = g.pos
+	for step in 12: lv._update_guards(1.0 / 60.0)
+	check(g.pos.distance_to(sweep_start) > 5.0, "searching guards keep walking in grass")
+	g.pos = origin
+	g.speed = 0.0
+	g.path.clear()
 	# Real body overlap exposes a player even inside the grass.
 	g.state = lv.GState.PATROL
 	g.sees_player = false
