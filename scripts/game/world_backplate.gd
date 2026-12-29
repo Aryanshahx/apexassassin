@@ -3,6 +3,8 @@ extends Node2D
 ## Visible cover occupies level.wall_rects/crate_rects. The existing movement,
 ## bullet and vision blockers add their normal 4-unit collision clearance.
 const ART := "res://assets/environment/v71/"
+const PIER_FLOOR := preload("res://assets/environment/pier01.png")
+var pier := false
 const FLOOR_TILE := 64.0
 const FLOORS := {
     "warehouse": preload("res://assets/environment/v71/floor_warehouse.png"),
@@ -58,6 +60,7 @@ var draw_count := 0
 func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
+    pier = int(level.data.get("id", 0)) == 1 and level.get("is_bonus_level") != true
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()
@@ -70,12 +73,13 @@ func _draw() -> void:
         _draw_cover()
     else:
         _draw_floor()
+        if pier: _draw_pier_markings()
         _draw_source_grass()
         _draw_floor_details()
         _draw_ambient_light()
 
 func _draw_floor() -> void:
-    var tex: Texture2D = FLOORS.get(theme, FLOORS["warehouse"])
+    var tex: Texture2D = PIER_FLOOR if pier else FLOORS.get(theme, FLOORS["warehouse"])
     var size: Vector2 = Vector2(float(level.data.width),float(level.data.height)) * float(level.CELL)
     var area := Rect2(level.ORIGIN,size)
     draw_rect(area,Color("282b2d"))
@@ -93,6 +97,53 @@ func _draw_floor() -> void:
             if clipped.size.x > 0.0 and clipped.size.y > 0.0:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
                 draw_texture_rect_region(tex,clipped,source)
+
+# Paint sits beneath grass, cover and actors. Nothing here adds collision.
+func _draw_pier_markings() -> void:
+    var origin: Vector2 = level.ORIGIN
+    var unit := float(level.CELL)
+    var amber := Color("ffc858a8")
+    var chalk := Color("d6f6ed78")
+    var asphalt := Color("0a29394f")
+    for x in [5.5, 18.5]:
+        var start := origin + Vector2(x, 3.0) * unit
+        var end := origin + Vector2(x, 44.0) * unit
+        draw_line(start, end, asphalt, 16.0)
+        draw_dashed_line(start, end, amber, 4.0, 22.0)
+    for y in [5, 17, 29, 41]:
+        var center := origin + Vector2(12, y) * unit
+        draw_line(center - Vector2(120,0), center + Vector2(120,0), asphalt, 22.0)
+        for i in range(-7, 8):
+            var pt := center + Vector2(i * 15, 0)
+            draw_line(pt + Vector2(-5,8), pt + Vector2(5,-8), amber, 6.0, true)
+    # Stencilled bay numbers in the two open approaches.
+    for y in [4, 42.5]:
+        var center := origin + Vector2(10, y) * unit
+        draw_rect(Rect2(center - Vector2(28,19),Vector2(23,38)), chalk, false, 6.0)
+        draw_line(center + Vector2(15,-22),center + Vector2(15,22),chalk,7)
+        draw_line(center + Vector2(4,-12),center + Vector2(15,-19),chalk,6)
+        for side in [-1, 1]:
+            var offset := Vector2(45 * side,0)
+            draw_line(center + offset, center + offset * 1.8, chalk, 3)
+
+func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
+    var inset := top.grow(-5.0)
+    if not inset.has_area(): return
+    draw_rect(inset, Color("072e4688"))
+    draw_rect(inset, Color("94c7cbac"), false, 2.0)
+    var axis := Vector2.RIGHT if horizontal else Vector2.DOWN
+    var span := inset.size.x if horizontal else inset.size.y
+    if span < 42.0: return
+    for side in [-1, 1]:
+        var cap: Vector2 = inset.get_center() + axis * side * (span * 0.5 - 11.0)
+        var across := axis.orthogonal() * 8.0
+        draw_line(cap - across, cap + across, Color("ffbb44"), 7.0)
+    if minf(inset.size.x, inset.size.y) >= 90:
+        var middle := inset.get_center()
+        for i in range(-3,4):
+            var vent := middle + Vector2(0, i*11)
+            draw_line(vent - Vector2(38,0), vent + Vector2(38,0), Color("112939"), 6.0)
+            draw_line(vent - Vector2(38,3), vent + Vector2(38,-3), Color("71949c"), 2.0)
 
 # Profiles are cached for each supplied texture and contact side. Each entry
 # stores how far the artwork is transparent before its visible silhouette,
@@ -293,6 +344,7 @@ func _draw_ambient_light() -> void:
         var point := _lamp_outside(level.wall_rects[i],i)
         if is_inf(point.x): continue
         var color := Color(1.0,0.92,0.78,0.75) if theme != "night" else Color(0.68,0.80,1.0,0.55)
+        if pier: color = Color("7feaffbd")
         draw_texture_rect(GLOW,Rect2(point-Vector2.ONE*86.0,Vector2.ONE*172.0),false,color)
 
 func _progressive_prop_name(number: int, index: int) -> String:
@@ -321,6 +373,7 @@ func _draw_cover() -> void:
         var horizontal := r.size.x >= r.size.y
         var tex: Texture2D = WALL_H if horizontal else WALL_V
         draw_texture_rect(tex,top,false)
+        if pier: _draw_pier_cover(top, horizontal)
         if kind == "gate":
             var mark: Texture2D = MARK_H if horizontal else MARK_V
             draw_texture_rect(mark,top.grow(-4.0),false,Color(1,1,1,0.9))

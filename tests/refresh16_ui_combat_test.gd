@@ -145,7 +145,7 @@ func run() -> void:
 	var wallet_before := [gs.cash, gs.gems]
 	var owned_before: Dictionary = gs.superior_unlocks.duplicate(true)
 	home._open_assassins("superior"); await frames()
-	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 1 and Choice.playable("crag") == Choice.FEATURED, "single champion replaces archived selections")
+	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 6 and Choice.playable("crag") == Choice.FEATURED, "six champions replace archived selections")
 	home._on_look_pressed(Choice.FEATURED); await frames()
 	check(Choice.read_selection().look == Choice.FEATURED and [gs.cash, gs.gems] == wallet_before and gs.superior_unlocks == owned_before, "free Superior selection preserves wallets and permanent unlocks")
 	home._close_overlay(); await frames()

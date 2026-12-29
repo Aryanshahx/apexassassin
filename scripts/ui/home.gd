@@ -1388,8 +1388,8 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
-	icon.display_zoom = 1.09 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.12
-	icon.display_offset = Vector2.ZERO
+	icon.display_zoom = 1.20 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.12
+	icon.display_offset = Vector2(0, 5) if FiveLooks.free_roster else Vector2.ZERO
 	icon.preview_idle = false
 	icon.configure(id, FiveLooks.read_selection().weapon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

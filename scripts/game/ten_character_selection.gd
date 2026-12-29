@@ -70,12 +70,12 @@ const LOOK_LABELS := {
 	"neon_cyber": "Night Bat",
 	"warrior_monk": "Morel",
 	"reef": "Ripfin",
-	"hollow": "Lantern",
+	"hollow": "Nemo",
 	"bamboo": "Bao",
-	"hornet": "Buzz Ace",
-	"marsh": "Gator",
-	"astral": "Astro",
-	"relay": "Bit Bot",
+	"hornet": "Pip",
+	"marsh": "Oni",
+	"astral": "Prism",
+	"relay": "Frost",
 	"crag": "Ram Skull"
 }
 const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
@@ -103,14 +103,16 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
-# Keep the paid catalogue for legacy saves. Free play features one champion.
+# Keep the paid catalogue for legacy saves. Free play reuses six save slots, preserving existing ownership.
 const FEATURED := "gold_knight"
 
+const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet"]
+
 static func gallery_superiors() -> Array:
-	return [FEATURED] if free_roster else SUPERIOR_LOOKS
+	return CHAMPIONS if free_roster else SUPERIOR_LOOKS
 
 static func playable(look: String) -> String:
-	if free_roster and SUPERIOR_LOOKS.has(look): return FEATURED
+	if free_roster and SUPERIOR_LOOKS.has(look) and not CHAMPIONS.has(look): return FEATURED
 	return look
 
 static func visible_slot(look: String) -> String:

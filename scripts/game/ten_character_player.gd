@@ -103,12 +103,12 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10":
+	if slot == "speed_10" or (Choice.free_roster and slot == "hollow"):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20":
+	elif slot == "speed_20" or (Choice.free_roster and slot == "astral"):
 		costume = PARTS16["piper"].duplicate()
-	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and slot == Choice.FEATURED):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED]
+	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -170,6 +170,25 @@ func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
 	visual.add_child(part)
 	return part
 
+# Body art is 520 x 720. Offsets move each elbow and fist independently.
+# X is forward, Y is lateral. Keep the neck and shoulder roots fixed.
+const ARM_POSES := {
+	"standard": [Vector2(18,-24), Vector2(42,18), Vector2(-25,12), Vector2(-30,-28)],
+	"shadow": [Vector2(-28,20), Vector2(-56,12), Vector2(14,-12), Vector2(20,18)],
+	"speed_10": [Vector2(16,8), Vector2(54,-28), Vector2(-14,-25), Vector2(-35,-46)],
+	"health_10": [Vector2(-16,-28), Vector2(-50,-52), Vector2(10,10), Vector2(-10,35)],
+	"speed_20": [Vector2(36,12), Vector2(-10,20), Vector2(-32,-18), Vector2(-54,-5)],
+	"health_20": [Vector2(-35,24), Vector2(5,10), Vector2(30,4), Vector2(55,12)],
+	"speed_30": [Vector2(32,-22), Vector2(40,-46), Vector2(38,17), Vector2(42,38)],
+	"health_30": [Vector2(-15,-19), Vector2(-48,5), Vector2(-22,15), Vector2(-45,-20)],
+	"gold_knight": [Vector2(16,-25),Vector2(40,-14),Vector2(26,10),Vector2(14,25)],
+	"marsh": [Vector2(-28,-20),Vector2(-65,-55),Vector2(33,8),Vector2(51,18)],
+	"hollow": [Vector2(26,-18),Vector2(-32,-40),Vector2(-25,16),Vector2(-52,30)],
+	"relay": [Vector2(22,23),Vector2(64,12),Vector2(-34,-21),Vector2(-56,-36)],
+	"astral": [Vector2(-25,22),Vector2(-52,18),Vector2(12,0),Vector2(52,-24)],
+	"hornet": [Vector2(31,4),Vector2(6,-58),Vector2(-32,2),Vector2(-25,28)]
+}
+
 func _setup_parts16(config: Dictionary) -> void:
 	var folder := "res://assets/characters/procedural16/" + String(config.folder) + "/"
 	var foot: Texture2D = load(folder + "Foot.png")
@@ -198,10 +217,10 @@ func _setup_parts16(config: Dictionary) -> void:
 	part_body16 = _part16("Body", load(folder + "Body.png"), config.body_pivot)
 	knife_arm16 = KnifeArm.new()
 	part_body16.add_child(knife_arm16)
-	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow)
-	if Choice.SCOUTS.has(current_look) or current_look == Choice.FEATURED:
-		var design := String(Choice.SCOUTS.get(current_look, "valkyrie"))
-		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "valkyrie":"ffdc97"}
+	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
+	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
+		var design := String(Choice.SCOUTS.get(current_look, current_look))
+		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575"}
 		var dye := Color(dyes[design])
 		part_body16.modulate = dye
 		left.modulate = dye
@@ -209,7 +228,7 @@ func _setup_parts16(config: Dictionary) -> void:
 		var head_art := Choice.portrait(current_look)
 		var extent := head_art.get_size()
 		# South-facing heads rotate once into the same local +X as the glove.
-		var south := design in ["pilot", "hardhat", "panda", "valkyrie"]
+		var south := Choice.CHAMPIONS.has(design) or design in ["pilot", "hardhat", "panda"]
 		var anchor := Vector2(0.5, 0.5) if south else Vector2(0.57 if design == "wizard" else 0.51, 0.5)
 		part_head16 = _part16("Head", head_art, extent * anchor)
 		var angles := {"frog": -21, "cherry": -15, "wizard": -30}
@@ -727,7 +746,11 @@ class KnifeArm extends Polygon2D:
 	var rest := PackedVector2Array()
 	var weights := PackedFloat32Array()
 
-	func setup(sprite: Sprite2D, anchor: Node2D, pivot: Vector2) -> void:
+	var shaped := false
+	var last_amount := -1.0
+	var fist_rest: Vector2
+
+	func setup(sprite: Sprite2D, anchor: Node2D, pivot: Vector2, pose: Array) -> void:
 		body = sprite
 		hand = anchor
 		elbow = pivot
@@ -738,26 +761,45 @@ class KnifeArm extends Polygon2D:
 		texture_filter = body.texture_filter
 		visible = false
 		var size := texture.get_size()
-		rest = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, 330), Vector2(0, 330)])
-		weights.resize(4)
-		var faces := [PackedInt32Array([0, 1, 2, 3])]
-		# Blend across the upper arm only. All vertices under the fist
-		# rotate rigidly about the elbow, including the grip itself.
-		for x in [0.0, 260.0, 308.0, 355.0, grip.x, size.x]:
-			var i := rest.size()
-			for y in [330.0, grip.y, size.y]:
-				rest.append(Vector2(x, y))
-				weights.append(clampf((x - 260.0) / 95.0, 0.0, 1.0))
-			if i > 4:
-				for j in [i, i + 1]:
-					faces.append(PackedInt32Array([j - 3, j, j + 1, j - 2]))
+		var source := PackedVector2Array()
+		var faces := []
+		shaped = not pose.is_empty()
+		fist_rest = grip
+		if shaped:
+			elbow += Vector2(pose[2])
+			fist_rest += Vector2(pose[3])
+		# Two strips meet on the transparent gap between the gloves. Blend
+		# from the shoulder to the elbow, then toward a rigid hand.
+		for side in [0, 1]:
+			var knife: bool = side == 1
+			var joint := pivot if knife else Vector2(302, 90)
+			var end := grip if knife else Vector2(414, 240)
+			var first := rest.size()
+			var columns := [0.0, 190.0, 255.0, 302.0]
+			if knife: columns.append(joint.x)
+			columns.append_array([end.x, size.x])
+			for x in columns:
+				var i := rest.size()
+				for y in ([330.0, end.y, size.y] if knife else [0.0, end.y, 330.0]):
+					var v := Vector2(x, y)
+					source.append(v)
+					var weight := smoothstep(190.0, joint.x, x)
+					if y == 330.0 and x <= 302.0: weight = 0.0
+					if shaped:
+						var along := smoothstep(joint.x, end.x, x)
+						v += Vector2(pose[side*2]).lerp(pose[side*2+1], along) * weight
+					rest.append(v)
+					weights.append(weight if knife else 0.0)
+				if i > first:
+					for j in [i, i + 1]:
+						faces.append(PackedInt32Array([j - 3, j, j + 1, j - 2]))
 		polygon = rest
-		uv = rest
+		uv = source
 		polygons = faces
+		if shaped: apply(0.0)
 
-	# Called after the base pose has restored the hand for this frame.
 	func apply(amount: float) -> void:
-		if is_zero_approx(amount):
+		if is_zero_approx(amount) and not shaped:
 			if visible:
 				visible = false
 				body.self_modulate.a = 1.0
@@ -765,12 +807,14 @@ class KnifeArm extends Polygon2D:
 		visible = true
 		body.self_modulate.a = 0.0
 		var angle := deg_to_rad(30.0) * amount
-		var points := rest.duplicate()
-		for i in range(4, rest.size()):
-			var target := elbow + (rest[i] - elbow).rotated(angle)
-			points[i] = rest[i].lerp(target, weights[i])
-		polygon = points
-		var fist := elbow + (grip - elbow).rotated(angle)
+		if amount != last_amount:
+			last_amount = amount
+			var points := rest.duplicate()
+			for i in range(rest.size()):
+				if weights[i] == 0.0: continue
+				var target := elbow + (rest[i] - elbow).rotated(angle)
+				points[i] = rest[i].lerp(target, weights[i])
+			polygon = points
+		var fist := elbow + (fist_rest - elbow).rotated(angle)
 		hand.position = body.transform * (body.offset + fist)
-		# Straighten the blade at contact while the shoulders turn 25 degrees.
 		hand.rotation = body.rotation + neutral_angle + deg_to_rad(16.0) * amount

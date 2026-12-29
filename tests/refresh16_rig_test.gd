@@ -51,12 +51,13 @@ func run() -> void:
 	for free_id in Choice.ACTIVE_STANDARDS + Choice.SUPERIOR_LOOKS:
 		check(Choice.save_selection(free_id, "energy_sword") and Choice.read_selection().look == free_id, free_id + " free access persists")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == main_before, "temporary access never changes permanent ownership")
-	for slot in Choice.NEW_SKINS.keys() + Choice.SCOUTS.keys() + [Choice.FEATURED]:
+	var profiles := []
+	for slot in Choice.NEW_SKINS.keys() + Choice.SCOUTS.keys() + Choice.CHAMPIONS:
 		var live := Rig.new()
 		root.add_child(live)
 		live.setup_equipped(slot)
 		live.set_process(false)
-		if Choice.SCOUTS.has(slot) or slot == Choice.FEATURED:
+		if Choice.SCOUTS.has(slot) or Choice.CHAMPIONS.has(slot):
 			check(live.part_head16.texture == Choice.portrait(slot), slot + " has its own head artwork")
 		else:
 			check(live.part_body16.texture.resource_path.ends_with("/" + str(Choice.NEW_SKINS[slot]) + "/Body.png"), slot + " uses its new costume")
@@ -67,6 +68,8 @@ func run() -> void:
 		live.play_anim("attack", true)
 		live._process(0.15)
 		var arm := live.knife_arm16
+		check(arm.shaped and not profiles.has(arm.rest), slot + " has a distinct arm silhouette")
+		profiles.append(arm.rest)
 		check(arm.visible and arm.to_global(arm.polygon[arm.uv.find(arm.grip)]).distance_to(live.wrist.global_position) < 0.001, slot + " weapon follows the new glove")
 		live.free()
 	for id in Choice.FREE_ADDED_LOOKS:
