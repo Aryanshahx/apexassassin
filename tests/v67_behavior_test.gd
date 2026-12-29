@@ -105,7 +105,7 @@ func _run() -> void:
 	lv._update_guards(1.0 / 60.0)
 	check(witness.state == lv.GState.ALERT and not playing(sfx, suspect), "another flashlight during an existing alarm does not replay suspect2")
 
-	# A shot from one spotter informs both near and distant connected witnesses.
+	# A shot informs only the nearby witness.
 	reset_guard(source, origin, lv.GState.PATROL)
 	reset_guard(witness, origin + Vector2(0, 200), lv.GState.PATROL, 0.0)
 	reset_guard(far, origin + Vector2(0, 550), lv.GState.PATROL, 0.0)
@@ -118,8 +118,8 @@ func _run() -> void:
 	for frame in range(34):
 		lv._update_guards(1.0 / 60.0)
 	check(not lv.bullets.is_empty(), "spotter fires after its short reaction delay")
-	check(witness.state == lv.GState.ALERT and far.state == lv.GState.ALERT, "gunfire alerts all guards in the same connected area, including distant ones")
-	check(witness.last_seen.distance_to(lv.player_pos) < 0.01 and far.last_seen.distance_to(lv.player_pos) < 0.01, "gunfire reports the live player location")
+	check(witness.state == lv.GState.ALERT and far.state == lv.GState.PATROL, "gunfire alerts only nearby guards")
+	check(witness.last_seen.distance_to(lv.player_pos) < 0.01 and far.last_seen.distance_to(lv.player_pos) > 0.01, "gunfire reports the live player location")
 	check(not playing(sfx, suspect), "gunfire and informed guards do not replay suspect2")
 
 	# All kills, even stealth backstabs, alert nearby but not distant guards.
@@ -138,7 +138,7 @@ func _run() -> void:
 	lv.player_pos = origin + Vector2(-40, 0)
 	lv.attack_cd = 0.0
 	stop_audio(sfx)
-	lv._auto_attack()
+	lv.hunt_target = 0; lv._auto_attack()
 	check(source.alive, "rear melee waits for impact before the takedown")
 	lv._advance_melee16(0.4)
 	check(not source.alive, "real rear melee performs the timed takedown")

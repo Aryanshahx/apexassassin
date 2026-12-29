@@ -78,57 +78,6 @@ var cover_only := false
 var theme := "warehouse"
 var draw_count := 0
 
-# A separate canvas item keeps the static floor and grass cached as gusts move.
-# The deterministic phases never consume gameplay randomness.
-class WindLayer extends Node2D:
-    const FLOW := [Vector2(108,-15), Vector2(170,22), Vector2(-81,99), Vector2(64,42), Vector2(-122,0)]
-    var region: Rect2
-    var style := 0
-    var clock := 0.0
-    var pending := 0.0
-
-    func _process(delta: float) -> void:
-        pending += delta
-        if pending < 1.0 / 30.0: return
-        clock += pending
-        pending = 0.0
-        queue_redraw()
-
-    func _draw() -> void:
-        if not region.has_area(): return
-        var flow: Vector2 = FLOW[style]
-        var axis := flow.normalized()
-        var time := clock + 0.49 * sin(clock * 1.45)
-        var count := clampi(int(region.get_area() / 24000.0), 24, 96)
-        for i in count:
-            var phase := i * 2.39996
-            var travel := flow * time * (0.7 + 0.09 * (i % 8))
-            var wave := sin(phase + clock * 2.2)
-            var x := fposmod(phase * 137.5 + travel.x, region.size.x)
-            var y := fposmod(i * 193.73 + travel.y + wave * 10.0, region.size.y)
-            var p := region.position + Vector2(x,y)
-            var edge := minf(minf(x,region.size.x-x),minf(y,region.size.y-y))
-            var fade := smoothstep(0.0, 55.0, edge) * (0.65 + wave * 0.32)
-            match style:
-                0: # Pier spray
-                    draw_line(p,p-axis*18.0,Color(0.74,0.95,1.0,fade*0.38),1.6,true)
-                    draw_circle(p,1.8,Color(0.88,1,1,fade*0.6))
-                1: # Windblown sand
-                    draw_line(p,p-axis*(22.0+12.0*wave),Color(1,0.84,0.5,fade*0.33),2.5,true)
-                    draw_circle(p+Vector2(5,5),1.7,Color(1,0.9,0.62,fade*0.65))
-                2: # Drifting snow
-                    draw_circle(p,1.6+float(i%3)*0.75,Color(1,1,1,fade*0.9))
-                    draw_line(p,p-axis*10.0,Color(0.88,0.96,1,fade*0.35),1.6,true)
-                3: # Tumbling leaves
-                    var tip := Vector2.from_angle(clock*2.3+phase)*4.0
-                    draw_line(p-tip,p+tip,Color(0.73,0.89,0.31,fade*0.8),3.6,true)
-                    draw_line(p,p+tip,Color(0.98,0.87,0.42,fade),1.5,true)
-                4: # Air vents
-                    draw_line(p,p-axis*16.0,Color(0.38,0.89,1,fade*0.55),1.5,true)
-                    draw_line(p+Vector2(5,4),p+Vector2(13,4),Color(0.72,0.93,1,fade*0.3),1.0,true)
-
-var wind: WindLayer
-
 func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
@@ -136,16 +85,6 @@ func setup(lv: Node2D, cover_layer: bool = false) -> void:
     campaign = bay >= 1 and bay <= 100 and level.get("is_bonus_level") != true
     pier = campaign
     biome = (bay - 1) % SURFACES.size() if campaign else 0
-    if wind != null:
-        wind.free()
-        wind = null
-    if campaign and not cover_only:
-        wind = WindLayer.new()
-        wind.name = "EnvironmentWind"
-        wind.style = biome
-        wind.clock = bay * 1.73
-        wind.region = Rect2(level.ORIGIN, Vector2(level.data.width,level.data.height) * float(level.CELL))
-        add_child(wind)
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()

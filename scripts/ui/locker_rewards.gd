@@ -283,18 +283,49 @@ func _character_art(id: String) -> Texture2D:
 	if id == GameState.VAULT_CHARACTER: return SECRET_TEX
 	return DIAMOND_TEX
 
+const Runner := preload("res://scripts/ui/animated_look_preview.gd")
+const ClassicRunner := preload("res://scripts/game/v72_sprite_rig.gd")
+
+func _show_runner(frame: TextureRect, id: String) -> void:
+	var old := frame.get_node_or_null("PrizeRunner")
+	frame.self_modulate.a = 1.0 if id.is_empty() else 0.0
+	if old != null:
+		if old.get_meta("prize") == id: return
+		frame.remove_child(old)
+		old.queue_free()
+	if id.is_empty(): return
+	var actor: Node
+	if id == GameState.VAULT_CHARACTER:
+		var classic := ClassicRunner.new()
+		classic.setup(id)
+		classic.scale = Vector2.ONE * minf(frame.size.x, frame.size.y) / 90.0
+		classic.position = frame.size * 0.5
+		classic.set_moving(true)
+		actor = classic
+	else:
+		var runner := Runner.new()
+		runner.display_zoom = 0.92
+		runner.configure(id, Choice.read_selection().weapon)
+		runner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		actor = runner
+	actor.name = "PrizeRunner"
+	actor.set_meta("prize", id)
+	frame.add_child(actor)
+
 func _refresh_feature() -> void:
 	var board: Dictionary = GameState.locker_board
 	var legacy := int(board.get("reward_version", 1)) < 2
 	var target := GameState.VAULT_CHARACTER if legacy else String(board.get("character_id", ""))
 	feature_bonus.text = ""
 	if int(board.get("character_slot", -1)) < 0 or (not legacy and not Choice.SUPERIOR_LOOKS.has(target)):
+		_show_runner(feature_art, "")
 		feature_art.texture = DIAMOND_TEX
 		feature_label.text = "DIAMOND VAULT"
 		feature_name.text = "DIAMONDS"
 		feature_note.text = "Every locker contains diamonds."
 		return
 	feature_art.texture = _character_art(target)
+	_show_runner(feature_art, target)
 	feature_label.text = "CLASSIC REWARD" if legacy else "FEATURED SUPERIOR"
 	feature_name.text = _character_name(target).to_upper()
 	if not legacy: feature_bonus.text = Choice.bonus_label(target)
@@ -361,6 +392,7 @@ func _refresh() -> void:
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if String(prize.kind) == "character":
 			artwork.texture = _character_art(_reward_id(prize))
+			_show_runner(artwork, _reward_id(prize))
 			caption.text = _character_name(_reward_id(prize)).to_upper()
 			sub.text = "UNLOCKED ✓"
 		else:

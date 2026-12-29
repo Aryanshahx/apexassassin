@@ -59,7 +59,10 @@ func run() -> void:
 	g.pos = origin + Vector2(40, 0); g.face = 0.0; g.state = lv.GState.ALERT; g.alive = true; g.hp = 9999; g.rig.visible = true
 	lv.attack_cd = 0.0; lv._cancel_melee16()
 	var cash_before: int = gs.cash
+	lv.hunt_target = -1
 	lv._auto_attack()
+	check(lv.attack_target16 == -1 and g.alive, "proximity alone never starts melee")
+	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive and lv.attack_started16 and lv.player_rig.state == "attack" and gs.cash == cash_before, "attack starts without an immediate kill or premature loot")
 	lv._advance_melee16(0.129)
 	check(g.alive and lv.kills == 0 and gs.cash == cash_before, "target remains unharmed during prepare and lunge")
@@ -74,7 +77,7 @@ func run() -> void:
 	check(lv.kills == 1 and gs.cash == cash_after, "one strike cannot hit or credit twice")
 	# Aim does not snap even when an enemy is behind the player.
 	g.alive = true; g.hp = 9999; g.pos = origin + Vector2(40, 0); g.rig.visible = true
-	lv.player_face = PI; lv.attack_cd = 0.0; lv._cancel_melee16(); lv._auto_attack()
+	lv.player_face = PI; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
 	angle_before = lv.player_face
 	lv._advance_melee16(1.0 / 60.0)
 	check(not lv.attack_started16 and g.alive and absf(angle_difference(angle_before, lv.player_face)) <= deg_to_rad(18.001), "attack aim obeys the same turn limit")
@@ -83,26 +86,26 @@ func run() -> void:
 	# Configured attack speed scales the impact and visual timing together.
 	g.alive = true; g.hp = 9999; g.rig.visible = true
 	lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.player_rig.set_attack_speed(2.0)
-	lv._auto_attack(); lv._advance_melee16(0.074)
+	lv.hunt_target = 0; lv._auto_attack(); lv._advance_melee16(0.074)
 	check(g.alive, "double-speed strike does not hit before its 0.075-second impact")
 	lv._advance_melee16(0.002)
 	check(not g.alive and lv.kills == 3, "double-speed strike hits at the correspondingly scaled impact")
 	lv.player_rig.set_attack_speed(1.0)
 	# If cover appears after wind-up there is no through-wall hit or loot.
-	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv._auto_attack()
+	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
 	lv.blocking_rects.append(Rect2(origin + Vector2(18,-10), Vector2(4,20)))
 	cash_before = gs.cash; lv._advance_melee16(0.2)
 	check(g.alive and lv.attack_target16 < 0 and gs.cash == cash_before, "new cover cancels a pending hit without credit")
 	lv.blocking_rects.clear()
 	# A facing guard dies immediately, with the animation independent of damage.
 	g.face = PI; g.state = lv.GState.ALERT; g.pos = origin + Vector2(40, 0)
-	lv.player_face = 0.0; lv.attack_cd = 0.0; lv._auto_attack()
+	lv.player_face = 0.0; lv.attack_cd = 0.0; lv.hunt_target = 0; lv._auto_attack()
 	lv.invuln = 0.0; lv.player_hp = 100.0
 	check(lv._damage_player(1.0) and lv.player_hp == 99.0 and not g.alive and lv.kills == 4, "front strike lands before the next damage tick")
 	lv._advance_melee16(0.16)
 	check(not g.alive and lv.kills == 4 and lv.strike_flash > 0.0 and not lv.strike_silent, "front impact kills the alert guard exactly once")
 	g.alive = true; g.hp = 9999; g.rig.visible = true; g.face = 0.0
-	lv.attack_cd = 0.0; lv._auto_attack()
+	lv.attack_cd = 0.0; lv.hunt_target = 0; lv._auto_attack()
 	lv.invuln = 0.0; lv.player_hp = 1.0
 	var same_rig: Node2D = lv.player_rig
 	check(lv._damage_player(2.0) and lv.finished and lv.attack_target16 < 0 and lv.player_rig.dead and lv.player_path.is_empty(), "death stops controls and enters the existing defeat flow")
@@ -163,7 +166,7 @@ func run() -> void:
 	var expected_name := String(Choice.LOOK_LABELS["frost_tech"]).to_upper()
 	check(ui != null and ui.buttons.size() == 9, "saved locker shows nine buttons")
 	check(ui != null and ui.feature_name.text == expected_name, "saved locker features " + expected_name)
-	check(ui != null and ui.feature_art.texture == Choice.portrait("frost_tech"), "saved locker shows the selected Superior portrait")
+	check(ui != null and ui.feature_art.has_node("PrizeRunner/RunningEquippedCharacter") and ui.feature_art.texture == Choice.portrait("frost_tech"), "saved locker shows the selected Superior portrait")
 	check(ui != null and ui.feature_bonus.text == "+10% HEALTH", "saved locker retains the 10 percent health bonus")
 	check(not labels(ui).contains("THREE KEYS") and not labels(ui).contains("NINE LOCKERS") and ui.find_child("LockerSubtitle",true,false) == null, "excluded reference caption is absent")
 	check(ui.diamonds_saved.text.begins_with("0 ") and ui.remaining.text.begins_with("3 "), "reference amounts are not hard-coded")

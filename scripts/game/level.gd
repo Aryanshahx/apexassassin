@@ -93,7 +93,11 @@ const GUARD_GAP := 78.0
 # Body clearance beyond the universal four-unit blocker: wider than before.
 const GUARD_WALL_MARGIN := 20.0
 const GUARD_AVOID_HOLD := 0.55
-const PLAYER_SCALE := 2.05
+const PLAYER_SCALE := 2.05 * 1.08
+const SHOT_ALERT_RADIUS := 420.0
+const GRASS_CONTACT := 16.0
+const ArrivalFX := preload("res://scripts/game/arrival_and_strikes.gd")
+var arrival_fx: ArrivalFX
 const PLAYER_HIT_RADIUS := 16.0
 const PLAYER_LIGHT_RADIUS := 22.0
 # Body-to-body touch, not the much larger flashlight/vision cone.
@@ -338,6 +342,10 @@ func _ready() -> void:
 	map_grass = GrassCanopy.new()
 	map_grass.setup(self)
 	add_child(map_grass)
+	arrival_fx = ArrivalFX.new()
+	add_child(arrival_fx)
+	arrival_fx.enter(player_pos)
+	player_rig.modulate.a = 0.0
 	peak_visual = PeakSkillVisuals.new()
 	peak_visual.setup(self)
 	add_child(peak_visual)
@@ -1486,13 +1494,18 @@ func _physics_process(delta: float) -> void:
 			drag_dirty = false
 			_path_to(drag_target)
 	_update_hunt()
+	var before_step := player_pos
 	_move_player(delta)
+	if is_instance_valid(arrival_fx):
+		arrival_fx.tick(self, delta, before_step != player_pos)
+		if finished: return
 	_magnetize_key(delta)
 	if locker_ui != null:
 		return
 	# Resolve light contact before melee so a guard can fire immediately even
 	# when the player enters the beam at point-blank range.
 	_update_guards(delta)
+	if is_instance_valid(arrival_fx): arrival_fx.sync_glows(self)
 	if finished: return
 	_advance_melee16(delta)
 	if finished: return
@@ -1833,16 +1846,12 @@ func _cancel_melee16() -> void:
 func _auto_attack() -> void:
 	if attack_cd > 0.0 or attack_target16 >= 0 or finished:
 		return
-	var best := -1
-	var best_d := GameState.attack_range()
-	for i in range(guards.size()):
-		var g: Dictionary = guards[i]
-		if not g.alive: continue
-		var d: float = player_pos.distance_to(g.pos)
-		if d < best_d and _los(player_pos, g.pos):
-			best_d = d
-			best = i
-	if best < 0: return
+	# Only the guard chosen by the press may receive this melee strike.
+	var best := hunt_target
+	if best < 0 or best >= guards.size(): return
+	var target: Dictionary = guards[best]
+	if not target.alive or player_pos.distance_to(target.pos) >= GameState.attack_range(): return
+	if not _los(player_pos, target.pos): return
 	attack_target16 = best
 	rear_strike16 = _behind_guard(guards[best])
 	attack_started16 = false
@@ -1928,7 +1937,6 @@ func _kill_guard(index: int, silent := false) -> void:
 	_spawn_loot_effect(g.pos, money, diamonds)
 	_refresh_wallet()
 	# Any takedown, including a backstab, alerts nearby reachable guards.
-	# Unlike a gunshot this is local: distant guards stay on patrol.
 	var area := int(guard_region_by_cell.get(_to_cell(g.pos), -1))
 	for other in guards:
 		if not other.alive or other.pos.distance_to(g.pos) > KILL_ALERT_RADIUS:
@@ -2159,8 +2167,7 @@ func _any_guard_alerted() -> bool:
 	return false
 
 func _alarm_others(source: Dictionary) -> void:
-	# The connected, guard-traversable area defines who hears the alarm. This
-	# does not depend on each witness's cone or an arbitrary 480-pixel radius.
+	# Only a shot broadcasts, never receipt of the report.
 	var area := int(guard_region_by_cell.get(_to_cell(source.pos), -1))
 	if area < 0:
 		return
@@ -2168,8 +2175,10 @@ func _alarm_others(source: Dictionary) -> void:
 	for other in guards:
 		if int(other.id) == int(source.id) or not other.alive:
 			continue
+		if source.pos.distance_to(other.pos) > SHOT_ALERT_RADIUS: continue
 		if int(guard_region_by_cell.get(_to_cell(other.pos), -2)) != area:
 			continue
+		if other.state != GState.ALERT: other["responding_to_shot"] = true
 		_alert_guard(other, reported)
 
 func _investigate(g: Dictionary, p: Vector2) -> void:
@@ -2315,6 +2324,9 @@ func _guard_touches_player(g: Dictionary) -> bool:
 	var radius := PLAYER_HIT_RADIUS + GUARD_TOUCH_RADIUS * absf(float(g.rig.scale.x))
 	return g.pos.distance_squared_to(player_pos) <= radius * radius and _los(g.pos, player_pos)
 
+func _grass_contact(g: Dictionary) -> bool:
+	return g.pos.distance_squared_to(player_pos) <= GRASS_CONTACT * GRASS_CONTACT and in_grass(g.pos) and in_grass(player_pos) and _guard_touches_player(g)
+
 func _update_guards(delta: float) -> void:
 	_opening_patrol_time += maxf(delta, 0.0)
 	_update_medic_support(delta)
@@ -2324,6 +2336,7 @@ func _update_guards(delta: float) -> void:
 			_sync_guard_marker(g)
 			continue
 		var previous_position: Vector2 = g.pos
+		if g.state != GState.ALERT: g["responding_to_shot"] = false
 		g.light_age += delta
 		# Shot lock tracks actual shots independently of the ordinary sight
 		# reaction timer, even while vision is lost in the grass.
@@ -2338,7 +2351,7 @@ func _update_guards(delta: float) -> void:
 			continue
 		var rear_close: bool = _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range()
 		var exposed := not player_concealed and not rear_close and not _grass_between(g.pos, player_pos)
-		var body_touch := exposed and _guard_touches_player(g)
+		var body_touch := (exposed and _guard_touches_player(g)) or (player_concealed and _grass_contact(g))
 		var first_body_touch := body_touch and not bool(g.get("touching_player", false))
 		g.touching_player = body_touch
 		var smoke_screen := _peak_smoke_blocks(g.pos, player_pos)
@@ -2561,8 +2574,9 @@ func _sniper_lead(g: Dictionary, target: Vector2, muzzle_offset: float) -> Vecto
 
 func _fire(g: Dictionary) -> bool:
 	# Do not let a direct fire request bypass concealment or rear melee.
-	if in_grass(player_pos) or _grass_between(g.pos, player_pos): return false
-	if _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range(): return false
+	if not _grass_contact(g):
+		if in_grass(player_pos) or _grass_between(g.pos, player_pos): return false
+		if _behind_guard(g) and g.pos.distance_to(player_pos) <= GameState.attack_range(): return false
 	if _rear_target16(g): return false
 	if not _los(g.pos, player_pos) or (_peak_smoke_blocks(g.pos, player_pos) and not _guard_touches_player(g)):
 		return false
@@ -2595,7 +2609,8 @@ func _fire(g: Dictionary) -> bool:
 	g.shot_lock = float(g.shot_interval) * (0.80 if supported else 1.0)
 	g.rig.play_anim("shoot", true)
 	Sfx.play("shot")
-	_alarm_others(g)
+	# Reinforcements cannot relay the same sighting across the entire map.
+	if not g.get("responding_to_shot", false): _alarm_others(g)
 	return true
 
 func _choose_roam_target(g: Dictionary) -> bool:
@@ -3098,14 +3113,16 @@ func _update_effects(delta: float) -> void:
 func _update_stealth_hud() -> void:
 	var seen := false
 	var touched := false
+	var found_in_grass := false
 	for g in guards:
 		if g.alive and g.state == GState.ALERT:
 			seen = true
 		if _guard_touches_player(g):
 			touched = true
+			if _grass_contact(g) and not _rear_target16(g): found_in_grass = true
 	var status := "EXPOSED"
 	var colour := Color("ffd23f")
-	if in_grass(player_pos):
+	if in_grass(player_pos) and not found_in_grass:
 		status = "HIDDEN IN GRASS"
 		colour = Color("7CFC7C")
 	elif _peak_in_smoke(player_pos) and not touched:
@@ -3161,6 +3178,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if guards[i].alive and guards[i].pos.distance_to(local) < nearest:
 				nearest = guards[i].pos.distance_to(local)
 				picked = i
+		if picked != attack_target16 and not attack_started16: _cancel_melee16()
 		if picked >= 0:
 			hunt_target = picked
 			repath = 0.0
@@ -3306,6 +3324,10 @@ func _update_peak_skills(delta: float) -> void:
 	if is_instance_valid(peak_visual) and (had_effects or not peak_smoke.is_empty() or not peak_flights.is_empty() or not peak_explosions.is_empty()):
 		peak_visual.queue_redraw()
 
+func strike_sound() -> void:
+	Sfx.play("peak_grenade", -4.0)
+	GameState.vibrate(35)
+
 func _peak_land(kind: String, point: Vector2, effect_radius: float = -1.0) -> void:
 	var radius := effect_radius if effect_radius > 0.0 else peak_skill_radius(kind)
 	if kind == "smoke":
@@ -3443,9 +3465,7 @@ func _grass_between(origin: Vector2, target: Vector2) -> bool:
 	return _raycast_distance(origin, (target - origin) / distance, distance, patches) < distance - 0.001
 
 func _draw_cone(g: Dictionary) -> void:
-	if in_grass(g.pos):
-		g.light_valid = false
-		return
+	# Light remains visible. Grass concealment is evaluated by guard AI.
 	var rays := 40
 	var vision: float = g.vision
 	# Reuse the collision-clipped local light mesh for only a few frames. Move
@@ -3457,10 +3477,6 @@ func _draw_cone(g: Dictionary) -> void:
 		for rect in blocking_rects:
 			if reach.intersects(rect, true):
 				nearby.append(rect)
-		for group in grass_groups:
-			var patch: Rect2 = group.bounds
-			if reach.intersects(patch, true):
-				nearby.append(patch)
 		var segments: Array[PackedVector2Array] = []
 		var points := PackedVector2Array([Vector2.ZERO])
 		for i in range(rays + 1):
@@ -3697,6 +3713,7 @@ func _resume_from_revive15(attempt: int, paid: bool) -> void:
 	if not finished or revived_once15 or attempt <= 0 or attempt != attempt_id15: return
 	revived_once15 = true
 	player_pos = _nearest_safe_revive15()
+	if is_instance_valid(arrival_fx): arrival_fx.enter(player_pos)
 	player_velocity = Vector2.ZERO
 	player_path.clear()
 	hunt_target = -1

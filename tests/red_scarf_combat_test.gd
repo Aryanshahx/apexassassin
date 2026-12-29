@@ -90,7 +90,7 @@ func _run() -> void:
 		lv._update_guards(1.0 / 60.0)
 	check(not lv.bullets.is_empty(), "spotter fires after the short reaction delay")
 	check(nearby.state == lv.GState.ALERT and nearby.last_seen.distance_to(lv.player_pos) < 0.01, "gunshot informs a nearby guard of the player's location")
-	check(far.state == lv.GState.ALERT, "gunshot also alerts a distant guard in the same connected area")
+	check(far.state == lv.GState.PATROL, "gunshot leaves a distant guard on patrol")
 	nearby.state = lv.GState.SEARCH
 	nearby.last_seen = lv.player_pos
 	nearby.search_t = 1.0
@@ -148,6 +148,8 @@ func _run() -> void:
 	lv.finished = false
 	lv.total = 99
 	var hp_before_contact: float = lv.player_hp
+	lv.hunt_target = 0
+	lv.repath = 0.25
 	lv._physics_process(1.0 / 60.0)
 	check(spotter.alive and lv.attack_target16 >= 0, "point-blank melee begins a timed attack rather than an instant kill")
 	for frame in range(20):

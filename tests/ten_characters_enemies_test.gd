@@ -100,7 +100,7 @@ func _run() -> void:
 	distant.pos = origin + Vector2(0, 520); distant.state = lv.GState.PATROL; distant.alive = true
 	lv.player_pos = origin + Vector2(100, 0)
 	lv._alarm_others(spotter)
-	check(witness.state == lv.GState.ALERT and distant.state == lv.GState.ALERT, "gunfire still alerts the whole connected area")
+	check(witness.state == lv.GState.ALERT and distant.state == lv.GState.PATROL, "gunfire reaches 400 units but not 520")
 	lv._sync_guard_marker(witness)
 	check(witness.mark.visible and witness.mark.text == "?", "red alert marker remains available")
 	# Collision geometry and gameplay stats are unchanged; rendered torso size is

@@ -40,7 +40,10 @@ func _update_actor() -> void:
 	rig = PlayerRig.new()
 	rig.name = "RunningEquippedCharacter"
 	add_child(rig)
-	rig.setup_equipped(appearance)
+	if Choice.playable(appearance) != appearance and Choice.SUPERIOR_LOOKS.has(appearance):
+		rig.setup(appearance) # Preserve the actual prize on archived boards.
+	else:
+		rig.setup_equipped(appearance)
 	rig.set_knife(weapon)
 	rig.set_moving(not preview_idle)
 	_layout_actor()

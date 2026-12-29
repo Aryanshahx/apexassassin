@@ -96,6 +96,27 @@ func _run() -> void:
 	if by_type.size() != 12:
 		quit(1)
 		return
+	var fx = lv.arrival_fx
+	fx.enter(lv.player_pos)
+	fx.tick(lv, 15.0, false)
+	check(fx.shots.is_empty(), "idle spawn never starts a strike")
+	var spawn: Vector2 = lv.player_pos
+	var health: float = lv.player_hp
+	fx.tick(lv, 11.51, true)
+	check(fx.shots.size() == 2 and fx.shots[0].point == spawn, "warning locks the first impact")
+	lv.player_pos += Vector2(200, 0)
+	fx.tick(lv, 1.5, true)
+	check(lv.player_hp == health, "moving clear dodges the first missile")
+	fx.tick(lv, 1.4, false)
+	check(lv.player_hp == health - 500.0, "second missile hits its own marked spot once")
+	fx.tick(lv, 2.3, false)
+	check(fx.shots.is_empty() and lv.player_hp == health - 500.0, "smoke expires without repeated damage")
+	lv.player_pos = spawn
+	lv.player_hp = health
+	lv.invuln = 0.0
+	lv.damage_taken = 0
+	lv.shake = 0.0
+	fx.enter(spawn)
 	var origin: Vector2 = Fixture.open_arena(lv)
 	var g: Dictionary = by_type.guard
 	lv.guards.clear()
@@ -128,7 +149,7 @@ func _run() -> void:
 	lv._update_guards(0.1)
 	check(not g.sees_player and g.last_seen.is_equal_approx(last_known), "already-alerted guard cannot live-track hidden motion")
 
-	# Grass and rear attacks suppress contact shots. Front contact still fires.
+	# Grazing the edge of an actor is different from reaching its hiding spot.
 	g.state = lv.GState.PATROL
 	g.sees_player = false
 	g.touching_player = false
@@ -141,9 +162,20 @@ func _run() -> void:
 	lv.bullets.clear()
 	check(lv._guard_touches_player(g), "actual body footprints overlap without a wall")
 	lv._update_guards(0.016)
-	check(not g.sees_player and g.shots_fired == 0 and not lv._fire(g), "grass conceals even at contact")
+	check(not g.sees_player and g.shots_fired == 0 and not lv._fire(g), "grass conceals grazing contact")
 	lv._update_stealth_hud()
 	check(lv.status_label.text == "HIDDEN IN GRASS", "HUD agrees with grass cover")
+	var grazing_pos: Vector2 = lv.player_pos
+	lv.player_pos = g.pos
+	lv._update_guards(0.016)
+	check(g.sees_player and g.shots_fired == 1, "a guard directly on the player fires inside grass")
+	lv.bullets.clear()
+	g.state = lv.GState.PATROL
+	g.sees_player = false
+	g.touching_player = false
+	g.shots_fired = 0
+	g.shot_lock = 0.0
+	lv.player_pos = grazing_pos
 	lv.grass_rects.clear()
 	g.face = PI
 	lv._update_guards(0.016)
@@ -221,7 +253,7 @@ func _run() -> void:
 				lv.player_face = 0.0
 				lv._cancel_melee16()
 				var before: int = lv.kills
-				lv._auto_attack()
+				lv.hunt_target = 0; lv._auto_attack()
 				if lv.attack_target16 >= 0 and lv.attack_started16: lv._advance_melee16(0.15)
 				check(not g.alive and g.hp == 0 and lv.kills == before + 1, "%s/%s one-hits high-HP %s from the front" % [look, weapon, kind])
 				combinations += 1
@@ -242,7 +274,7 @@ func _run() -> void:
 	g.shot_lock = 0.0; g.shoot = 0.0; g.sees_player = false
 	var old_backstabs: int = lv.backstabs
 	var old_money: int = lv.money_collected
-	lv._auto_attack()
+	lv.hunt_target = 0; lv._auto_attack()
 	var shots_before: int = g.shots_fired
 	lv._update_guards(0.10)
 	check(g.shots_fired == shots_before and not g.sees_player, "rear target cannot counterfire during wind-up")
@@ -253,11 +285,11 @@ func _run() -> void:
 	g.pos = origin + Vector2(40, 0)
 	lv.attack_cd = 0.0
 	lv.blocking_rects.append(Rect2(origin + Vector2(18, -10), Vector2(4, 20)))
-	lv._auto_attack()
+	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive, "one-hit melee still cannot attack through a wall")
 	lv.blocking_rects.clear()
 	g.pos = origin + Vector2(gs.attack_range() + 10.0, 0)
-	lv._auto_attack()
+	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive, "one-hit melee still respects attack range")
 	print("GRASS CONTACT AND ONE-HIT: ", checks, " checks; ", failures, " failures; ", combinations, " look/weapon/enemy combinations")
 	current_scene = null

@@ -144,7 +144,7 @@ func run_checks() -> void:
 		level.attack_cd = 0.0
 		var kills: int = level.kills
 		level.player_face = 0.0
-		level._auto_attack()
+		level.hunt_target = 0; level._auto_attack()
 		check(level.kills == kills + 1, "aligned front strike lands immediately")
 		level._advance_melee16(0.40)
 		player._process(0.075)

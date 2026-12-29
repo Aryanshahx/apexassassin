@@ -1,5 +1,5 @@
 extends SceneTree
-## Same-connected-area alarms, outside-cone LOS fire, exact doubled cadence,
+## Local gunshot alarms, outside-cone LOS fire, exact doubled cadence,
 ## blood-only kills, audio byte identity and event hooks. Use isolated saves.
 var checks := 0
 var failures := 0
@@ -80,8 +80,8 @@ func _run() -> void:
 	check(suspect is AudioStream and is_playing(sfx, suspect), "first spotting triggers the selected suspect MP3")
 	for frame in range(35):
 		lv._update_guards(1.0 / 60.0)
-	check(witness.state == lv.GState.ALERT and far.state == lv.GState.ALERT, "gunfire alerts the same connected area, including beyond 480 units")
-	check(witness.last_seen.distance_to(lv.player_pos) < 0.01 and far.last_seen.distance_to(lv.player_pos) < 0.01, "the alarm communicates the player's position without the witnesses' original cones")
+	check(witness.state == lv.GState.ALERT and far.state == lv.GState.PATROL, "gunfire alerts only nearby guards")
+	check(witness.last_seen.distance_to(lv.player_pos) < 0.01 and far.last_seen.distance_to(lv.player_pos) > 0.01, "the alarm communicates the player's position without the witnesses' original cones")
 	check(witness.sees_player and lv.bullets.size() >= 2, "an informed witness turns and fires when it has direct LOS, even outside its original cone")
 	# The temporary alarm tracks the live position even behind cover, but
 	# physical cover still prevents aiming and shooting.
@@ -134,7 +134,7 @@ func _run() -> void:
 	var cash_before: int = gs.cash
 	var gems_before: int = gs.gems
 	stop_audio(sfx)
-	lv._auto_attack()
+	lv.hunt_target = 0; lv._auto_attack()
 	check(witness.alive, "stab does not kill before the impact")
 	lv._advance_melee16(0.4)
 	check(stab is AudioStream and is_playing(sfx, stab), "a real stab triggers the selected stab MP3")
