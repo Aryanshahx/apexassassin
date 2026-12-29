@@ -59,14 +59,14 @@ const LOOK_LABELS := {
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
 	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
 	# IDs stay tied to the original save slots; only the visible names/art change.
-	"crimson_blade": "Cinder Fox",
-	"frost_tech": "Nautilus",
+	"crimson_blade": "Jinx",
+	"frost_tech": "Depth",
 	"gold_knight": "Aurelia",
 	"yellow_goggles": "Cog",
-	"green_ghillie": "Dust Jack",
+	"green_ghillie": "Nyra",
 	"blue_swat": "Coral",
-	"purple_reaper": "Dr Rook",
-	"red_samurai": "Sun Regent",
+	"purple_reaper": "Vesper",
+	"red_samurai": "Roar",
 	"neon_cyber": "Night Bat",
 	"warrior_monk": "Morel",
 	"reef": "Brine",
@@ -103,10 +103,10 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
-# Keep the paid catalogue for legacy saves. Free play reuses eleven save slots, preserving existing ownership.
+# Keep the paid catalogue for legacy saves. Free play reuses sixteen save slots, preserving existing ownership.
 const FEATURED := "gold_knight"
 
-const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag"]
+const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag", "crimson_blade", "frost_tech", "green_ghillie", "red_samurai", "purple_reaper"]
 
 static func gallery_superiors() -> Array:
 	return CHAMPIONS if free_roster else SUPERIOR_LOOKS

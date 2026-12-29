@@ -1373,7 +1373,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	var card := Panel.new()
 	card.name = "LookCard_" + id
 	var superior := FiveLooks.SUPERIOR_LOOKS.has(id)
-	card.custom_minimum_size = Vector2(0, 204 if superior else 232)
+	card.custom_minimum_size = Vector2(0, 232)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.clip_contents = true
 	var locked := not FiveLooks.free_roster and not (GameState.is_superior_unlocked(id) if superior else GameState.is_standard_unlocked(id))
@@ -1388,7 +1388,8 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(picture)
 	var icon := AnimatedLookPreview.new()
 	icon.name = "RunningCharacterWithEquippedWeapon"
-	icon.display_zoom = 1.38 if FiveLooks.ACTIVE_STANDARDS.has(id) else 1.12
+	icon.collection_card = true
+	icon.display_zoom = 1.38
 	icon.display_offset = Vector2(0, 5) if FiveLooks.free_roster else Vector2.ZERO
 	icon.preview_idle = false
 	icon.configure(id, FiveLooks.read_selection().weapon)

@@ -6,6 +6,18 @@ const ART := "res://assets/environment/v71/"
 const PIER_FLOOR := preload("res://assets/environment/pier01.png")
 var pier := false
 var bay := 0
+# A null surface keeps the original map theme. Bonus maps always use it.
+const SURFACES := [
+    null,
+    preload("res://assets/environment/biomes/dunes.webp"),
+    preload("res://assets/environment/biomes/glacier.webp"),
+    preload("res://assets/environment/biomes/ruins.webp"),
+    preload("res://assets/environment/biomes/orbit.webp")
+]
+const WALL_TINT := ["ffffff", "ffd3a0", "c0eaff", "aec99e", "9daedf"]
+const LIGHT_TINT := ["ffffff", "ffb458", "86edff", "cdff80", "62caff"]
+var biome := 0
+var campaign := false
 const PIER_PROPS := {
     2: preload("res://assets/environment/pier/winch.png"),
     3: preload("res://assets/environment/pier/cooler.png"),
@@ -70,7 +82,9 @@ func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
     bay = int(level.data.get("id", 0))
-    pier = bay >= 1 and bay <= 5 and level.get("is_bonus_level") != true
+    campaign = bay >= 1 and bay <= 100 and level.get("is_bonus_level") != true
+    pier = campaign and bay <= 5
+    biome = (bay - 1) % SURFACES.size() if campaign else 0
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()
@@ -90,23 +104,27 @@ func _draw() -> void:
 
 func _draw_floor() -> void:
     var tex: Texture2D = PIER_FLOOR if pier else FLOORS.get(theme, FLOORS["warehouse"])
+    var span := FLOOR_TILE
+    if biome > 0:
+        tex = SURFACES[biome]
+        span = 384.0
     var size: Vector2 = Vector2(float(level.data.width),float(level.data.height)) * float(level.CELL)
     var area := Rect2(level.ORIGIN,size)
     draw_rect(area,Color("282b2d"))
     # Source tile edges are at half-cell offset. Align the chosen 2-cell floor
     # artwork with those edges, clipping boundary repetitions to the arena.
     var shift := float(level.data.get("source_tile_offset", 0.5)) * float(level.CELL)
-    var start: Vector2 = level.ORIGIN + Vector2.ONE * (shift - FLOOR_TILE)
-    var nx := ceili((size.x + FLOOR_TILE * 2.0) / FLOOR_TILE)
-    var ny := ceili((size.y + FLOOR_TILE * 2.0) / FLOOR_TILE)
-    var factor := tex.get_size() / FLOOR_TILE
+    var start: Vector2 = level.ORIGIN + Vector2.ONE * (shift - span)
+    var nx := ceili((size.x + span * 2.0) / span)
+    var ny := ceili((size.y + span * 2.0) / span)
+    var factor := tex.get_size() / span
     for y in range(ny):
         for x in range(nx):
-            var tile := Rect2(start + Vector2(x,y) * FLOOR_TILE,Vector2.ONE * FLOOR_TILE)
+            var tile := Rect2(start + Vector2(x,y) * span,Vector2.ONE * span)
             var clipped := tile.intersection(area)
             if clipped.size.x > 0.0 and clipped.size.y > 0.0:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
-                draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[bay]) if pier else Color.WHITE)
+                draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[bay]) if pier and biome == 0 else Color.WHITE)
 
 # Paint sits beneath grass, cover and actors. Nothing here adds collision.
 func _draw_pier_markings() -> void:
@@ -230,8 +248,10 @@ func _prop_art_parts(index: int) -> Array[Dictionary]:
     var newer := _progressive_prop_name(int(level.data.id), index)
     var tex: Texture2D = NEW_PROPS[newer] if not newer.is_empty() else PROPS.get(kind, PROPS["crate_wood"])
     # Use this same surface in the grass edge pass and the cover pass.
-    if pier and PIER_PROPS.has(bay) and index % 3 != 1 and prop.size.aspect() >= 0.85 and prop.size.aspect() <= 1.15:
-        tex = PIER_PROPS[bay]
+    # Keep progressive skins on every third slot. Mix equipment on square cover
+    # deterministically so the grass seam and the cover render always agree.
+    if campaign and index % 3 == 1 and prop.size.aspect() >= 0.85 and prop.size.aspect() <= 1.15:
+        tex = PIER_PROPS[2 + (bay + int(index / 3)) % PIER_PROPS.size()]
     var top := _cover_top_rect(prop)
     var parts: Array[Dictionary] = []
     if newer.is_empty() and kind.begins_with("crate_") and prop.size.x > prop.size.y * 1.4:
@@ -368,7 +388,8 @@ func _draw_ambient_light() -> void:
         var point := _lamp_outside(level.wall_rects[i],i)
         if is_inf(point.x): continue
         var color := Color(1.0,0.92,0.78,0.75) if theme != "night" else Color(0.68,0.80,1.0,0.55)
-        if pier: color = Color("7feaffbd") if bay == 1 else Color(Color(STRIPE[bay]),0.65)
+        if biome > 0: color = Color(Color(LIGHT_TINT[biome]), 0.68)
+        elif pier: color = Color("7feaffbd") if bay == 1 else Color(Color(STRIPE[bay]),0.65)
         draw_texture_rect(GLOW,Rect2(point-Vector2.ONE*86.0,Vector2.ONE*172.0),false,color)
 
 func _progressive_prop_name(number: int, index: int) -> String:
@@ -396,7 +417,7 @@ func _draw_cover() -> void:
         var top := _cover_top_rect(r)
         var horizontal := r.size.x >= r.size.y
         var tex: Texture2D = WALL_H if horizontal else WALL_V
-        draw_texture_rect(tex,top,false)
+        draw_texture_rect(tex,top,false,Color(WALL_TINT[biome]))
         if pier: _draw_pier_cover(top, horizontal)
         if kind == "gate":
             var mark: Texture2D = MARK_H if horizontal else MARK_V

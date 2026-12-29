@@ -111,12 +111,12 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo"]):
+	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo", "purple_reaper"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat"]):
+	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay", "reef"]
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay", "reef", "frost_tech"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
@@ -188,6 +188,11 @@ func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
 # Body art is 520 x 720. Offsets move each elbow and fist independently.
 # X is forward, Y is lateral. Keep the neck and shoulder roots fixed.
 const ARM_POSES := {
+	"crimson_blade": [Vector2(14,8), Vector2(36,-34), Vector2(-18,16), Vector2(10,-20)],
+	"frost_tech": [Vector2(-14,-22), Vector2(-28,-16), Vector2(30,8), Vector2(12,32)],
+	"green_ghillie": [Vector2(-14,20), Vector2(28,26), Vector2(-10,-8), Vector2(-26,10)],
+	"red_samurai": [Vector2(21,-24), Vector2(-34,6), Vector2(12,20), Vector2(36,24)],
+	"purple_reaper": [Vector2(-18,15), Vector2(12,38), Vector2(-16,-8), Vector2(-28,-16)],
 	"bamboo": [Vector2(-15,-12), Vector2(36,15), Vector2(9,-22), Vector2(34,-26)],
 	"yellow_goggles": [Vector2(21,-16), Vector2(-24,8), Vector2(-26,14), Vector2(12,16)],
 	"reef": [Vector2(-20,12), Vector2(-40,-9), Vector2(30,-8), Vector2(10,36)],
@@ -240,7 +245,7 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
 	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
-		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157"}
+		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
 		var dye := Color(dyes[design])
 		if not config.has("arm_path"): part_body16.modulate = dye
 		left.modulate = dye

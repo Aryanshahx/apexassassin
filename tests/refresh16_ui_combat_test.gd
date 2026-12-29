@@ -145,7 +145,11 @@ func run() -> void:
 	var wallet_before := [gs.cash, gs.gems]
 	var owned_before: Dictionary = gs.superior_unlocks.duplicate(true)
 	home._open_assassins("superior"); await frames()
-	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 11 and Choice.playable("warrior_monk") == Choice.FEATURED, "eleven champions replace archived selections")
+	check(home.find_child("SuperiorCharacterGrid", true, false).get_child_count() == 16 and Choice.playable("warrior_monk") == Choice.FEATURED, "sixteen champions replace archived selections")
+	for champion in Choice.CHAMPIONS:
+		var tile := home.find_child("LookCard_" + champion, true, false) as Control
+		var walker = tile.find_child("RunningCharacterWithEquippedWeapon", true, false)
+		check(tile.custom_minimum_size.y == 232 and walker.collection_card and is_equal_approx(walker.display_zoom, 1.38) and walker.rig.moving, champion + " uses full-size walking preview")
 	home._on_look_pressed(Choice.FEATURED); await frames()
 	check(Choice.read_selection().look == Choice.FEATURED and [gs.cash, gs.gems] == wallet_before and gs.superior_unlocks == owned_before, "free Superior selection preserves wallets and permanent unlocks")
 	home._close_overlay(); await frames()

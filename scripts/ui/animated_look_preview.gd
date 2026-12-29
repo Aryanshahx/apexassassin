@@ -9,6 +9,7 @@ var appearance := "standard"
 var weapon := "energy_sword"
 # Collection cards can use more of their illustrated window without changing
 # the home-stage scale or any gameplay rig.
+var collection_card := false
 var display_zoom := 1.0
 var display_offset := Vector2.ZERO
 # Home and collection cards walk in place by default.
@@ -53,7 +54,11 @@ func _layout_actor() -> void:
 	# Superior now includes actual feet. Leave room for their entire stride and
 	# long weapons, instead of cutting the bottom of the animated card.
 	var superior := Choice.SUPERIOR_LOOKS.has(appearance)
-	if superior and size.x > size.y: dim = minf(dim, size.y * 0.72)
+	if collection_card:
+		# Reserve space for the longest blade and the selection bounce on wide cards.
+		dim = minf(dim, size.y * 0.78)
+	elif superior and size.x > size.y:
+		dim = minf(dim, size.y * 0.72)
 	var fit := 1.0
 	# Menu portraits have their own framing, independent of world size.
 	if not rig.costume.is_empty():

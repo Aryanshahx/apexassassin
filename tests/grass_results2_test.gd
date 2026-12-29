@@ -123,6 +123,7 @@ func _run() -> void:
 			for side in range(4):
 				_check_alpha_profile(world,texture,side)
 				profiles += 1
+	var shared := {}; var environments := {}
 	var shapes := {}; var attached := 0; var open := 0; var samples := 0; var patches := 0; var overlap_approaches := 0
 	for n in range(1,101):
 		var lv = Level.new(); lv._load_level(n); lv._build_grid(); lv._build_walkable_regions()
@@ -130,6 +131,12 @@ func _run() -> void:
 		var original_guard_blockers: Array = lv.guard_blocking_rects.duplicate()
 		lv._build_grass()
 		world.setup(lv,false)
+		environments[world.biome] = true
+		for i in lv.crate_rects.size():
+			var skin: Texture2D = world._prop_art_parts(i)[0].texture
+			if skin in World.PIER_PROPS.values():
+				if not shared.has(skin): shared[skin] = {}
+				shared[skin][n] = true
 		var player_region := int(lv.region_by_cell.get(lv._to_cell(lv.player_pos),-1))
 		var seen := {}; var tile_sum := 0; var have_prop := false
 		check(lv.grass_groups.size() in [2,3], "level %d keeps two or three patches" % n)
@@ -211,6 +218,9 @@ func _run() -> void:
 		lv.free()
 	check(open >= 20 and attached >= 100 and shapes.size() == 3, "open grass is retained where it fits and all three sizes occur")
 	check(overlap_approaches >= 100, "partial prop overlaps are exercised across the real maps")
+	check(environments.size() == 5, "all campaign environments are used")
+	for skin in World.PIER_PROPS.values():
+		check(shared.get(skin,{}).size() > 1, "equipment appears on multiple levels")
 	world.free()
 	print("GRASS-RESULTS-2: ",checks," checks, ",failures," failures; ",patches," patches; ",attached," attached, ",open," open; ",samples," exposed samples; ",profiles," prop-alpha profiles; ",overlap_approaches," overlap approaches; shapes ",shapes)
 	quit(1 if failures else 0)
