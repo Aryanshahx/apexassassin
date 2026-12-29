@@ -33,11 +33,16 @@ const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_
 const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360, "reef": 240, "hollow": 240, "bamboo": 300, "hornet": 300, "marsh": 360, "astral": 360, "relay": 360, "crag": 360}
 # A queued old locker must retain the replacement reward promised at creation.
 const LEGACY_SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
-const WEAPONS := ["knife", "combat_knife", "karambit", "energy_sword", "dagger", "cleaver", "mace", "battle_axe", "spear", "trident", "lightning_blade", "flame_sword", "shadow_blade", "plasma_blade", "toxic_blade", "chainsaw", "scythe", "hammer", "magic_staff", "ninja_sword"]
+const WEAPONS := ["knife", "combat_knife", "karambit", "energy_sword", "dagger", "cleaver", "mace", "battle_axe", "spear", "trident", "lightning_blade", "flame_sword", "shadow_blade", "plasma_blade", "toxic_blade", "chainsaw", "scythe", "hammer", "magic_staff", "ninja_sword", "icefall", "auger", "sakura", "snapjaw", "starfork"]
 const DEFAULT_WEAPON := "energy_sword"
 # The existing starter stays free. Each other visual weapon has one published
 # currency and price; all retain the same combat stats as before.
 const WEAPON_PRICES := {
+	"icefall": {"currency": "cash", "amount": 2800},
+	"auger": {"currency": "cash", "amount": 4200},
+	"sakura": {"currency": "cash", "amount": 5500},
+	"snapjaw": {"currency": "diamonds", "amount": 90},
+	"starfork": {"currency": "diamonds", "amount": 140},
 	"energy_sword": {"currency": "free", "amount": 0},
 	"knife": {"currency": "cash", "amount": 500},
 	"combat_knife": {"currency": "cash", "amount": 800},
@@ -90,7 +95,7 @@ const LOOK_LABELS := {
 	"vesper": "Vesper", "volt": "Volt", "asp": "Asp",
 	"fathom": "Fathom", "hex": "Hex", "anpu": "Anpu"
 }
-const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
+const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin", "icefall": "Icefall", "auger": "Brass Auger", "sakura": "Bloom Club", "snapjaw": "Snapjaw", "starfork": "Star Fork"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
 const SPEED_MULTIPLIERS := {"nitro":1.30, "echo":1.15, "russet":1.20, "vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}

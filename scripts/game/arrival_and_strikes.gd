@@ -22,7 +22,11 @@ var ground := Node2D.new()
 var shots: Array[Dictionary] = []
 var glow := Glow.new()
 var scatter := RandomNumberGenerator.new()
-var previous_site := Vector2.INF
+const SWEEP_SPEED := 85.0
+var sectors := {}
+var route: Array[int] = []
+var last_sector := -1
+var spotlight := GradientTexture2D.new()
 
 func _ready() -> void:
 	add_child(glow)
@@ -30,24 +34,37 @@ func _ready() -> void:
 	ground.show_behind_parent = true
 	ground.draw.connect(_draw_scars)
 	scatter.randomize()
+	var falloff := Gradient.new()
+	falloff.offsets = PackedFloat32Array([0.0, 0.64, 0.86, 0.91, 1.0])
+	falloff.colors = PackedColorArray([Color("fffeeaae"), Color("fffce985"), Color("fffde869"), Color("fffef33a"), Color("fffff100")])
+	spotlight.gradient = falloff
+	spotlight.width = 256
+	spotlight.height = 256
+	spotlight.fill = GradientTexture2D.FILL_RADIAL
+	spotlight.fill_from = Vector2(0.5, 0.5)
+	spotlight.fill_to = Vector2(1, 0.5)
 	Smoke.prepare()
 
 func _site(level: Node2D) -> Vector2:
-	var region := int(level.region_by_cell.get(level._to_cell(level.player_pos), -1))
-	if region < 0:
-		for i in level.walkable_regions.size():
-			if region < 0 or level.walkable_regions[i].size() > level.walkable_regions[region].size(): region = i
-	if region < 0: return level.player_pos
-	var cells: Array = level.walkable_regions[region]
-	if cells.is_empty(): return level.player_pos
-	var first := scatter.randi_range(0, cells.size()-1)
-	for i in cells.size():
-		var cell: Vector2i = cells[(first + i) % cells.size()]
-		var pos: Vector2 = level._cell_center(cell.x,cell.y)
-		if pos.distance_to(previous_site) > RADIUS and not level._solid(pos):
-			previous_site = pos
-			return pos
-	return level.player_pos
+	# The light can cross walls. Visit every populated sector once per sweep.
+	if sectors.is_empty():
+		var extent := Vector2(level.data.width, level.data.height) * float(level.CELL)
+		for region in level.walkable_regions:
+			for cell in region:
+				var point: Vector2 = level._cell_center(cell.x, cell.y)
+				var uv: Vector2 = (point - level.ORIGIN) / extent
+				var key := clampi(int(uv.x * 3), 0, 2) + 3 * clampi(int(uv.y * 3), 0, 2)
+				if not sectors.has(key): sectors[key] = []
+				sectors[key].append(point)
+	if sectors.is_empty(): return level.player_pos
+	if route.is_empty(): route.assign(sectors.keys())
+	var index := scatter.randi_range(0, route.size() - 1)
+	if route.size() > 1 and route[index] == last_sector:
+		index = (index + 1) % route.size()
+	last_sector = route[index]
+	route.remove_at(index)
+	var points: Array = sectors[last_sector]
+	return points[scatter.randi_range(0, points.size() - 1)]
 
 func enter(point: Vector2) -> void:
 	z_index = 15
@@ -61,7 +78,9 @@ func enter(point: Vector2) -> void:
 	scars.clear()
 	ground.queue_redraw()
 	shots.clear()
-	previous_site = Vector2.INF
+	sectors.clear()
+	route.clear()
+	last_sector = -1
 	glow.actors.clear()
 	glow.queue_redraw()
 	queue_redraw()
@@ -85,7 +104,7 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 		beam = _site(level)
 		destination = _site(level)
 	var old := beam
-	beam = beam.move_toward(destination, 185.0 * dt)
+	beam = beam.move_toward(destination, SWEEP_SPEED * dt)
 	if beam.is_equal_approx(destination): destination = _site(level)
 	# Scan continuously. Only contact locks a strike, and its target stays put.
 	if active and shots.is_empty() and cooldown <= 0.0:
@@ -136,13 +155,10 @@ func _draw_scars() -> void:
 			ground.draw_circle(tip + d * 7, 3.0 + sin(j), Color(0.14,0.1,0.08,0.48))
 
 func _draw() -> void:
-	if beam.is_finite() and cooldown > 0.0:
-		draw_circle(beam, SENSOR, Color(0.62,0.76,0.88,0.10))
-		draw_arc(beam, SENSOR, 0.0, TAU, 64, Color(0.62,0.76,0.88,0.32), 2.0, true)
-	elif beam.is_finite():
-		for j in 7:
-			draw_circle(beam, SENSOR - j * 10, Color(1,0.83,0.33,0.065))
-		_ring(beam, SENSOR, Color("ffbf37"), 0.76 + 0.15 * sin(age*5))
+	if beam.is_finite():
+		var radius := SENSOR / 0.89
+		var color := Color.WHITE if cooldown <= 0.0 else Color(0.65, 0.8, 1.0, 0.32)
+		draw_texture_rect(spotlight, Rect2(beam - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, color)
 
 	if age > 0.69 and age < 1.5:
 		var u := clampf((age - 0.74) / 0.57, 0.0, 1.0)

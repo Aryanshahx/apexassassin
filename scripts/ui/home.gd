@@ -1565,7 +1565,7 @@ func _on_assassin_changed() -> void:
 func _open_knives() -> void:
 	var box := _screen_base("Choose Melee Weapon", true, true)
 	_add_peak_skills(box)
-	box.add_child(_reference_heading_line("20 weapons • all use your current combat stats", Color.WHITE, Color("42dfff"), "WeaponCollectionCaption", 20, 0.16, 34.0))
+	box.add_child(_reference_heading_line("%d weapons • all use your current combat stats" % FiveLooks.WEAPONS.size(), Color.WHITE, Color("42dfff"), "WeaponCollectionCaption", 20, 0.16, 34.0))
 	var grid := GridContainer.new()
 	grid.name = "TwentyWeaponGrid"
 	grid.columns = 3
@@ -2050,7 +2050,12 @@ func _claim_streak_node(win: int) -> void:
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until: return
 	if not GameState.can_claim_streak_node(win):
 		var count: int = GameState.streak_node_count(win)
-		var message := "REWARD STORAGE FULL — CLAIM WHEN SPACE IS AVAILABLE" if count > 0 else "WIN %d TO EARN THIS REWARD" % win
+		var number: int = streak_road.displayed_win(win)
+		var message := "WIN %d TO EARN THIS REWARD" % number
+		if count > 0:
+			message = "REWARD STORAGE FULL — CLAIM WHEN SPACE IS AVAILABLE"
+		elif number <= GameState.win_streak:
+			message = "WIN %d REWARD ALREADY COLLECTED" % number
 		_refresh_streak_screen(message)
 		return
 	var reward: Dictionary = GameState.claim_streak_node(win)

@@ -101,6 +101,12 @@ func _run() -> void:
 		check(is_equal_approx(by_type[kind].shot_interval, base * 0.92 / 1.30), kind + " level 100 fires 30 percent faster")
 	var fx = lv.arrival_fx
 	fx.enter(lv.player_pos)
+	var visited_sectors := {}
+	for step in 9:
+		fx._site(lv)
+		visited_sectors[fx.last_sector] = true
+	check(visited_sectors.size() == 9, "the moving light visits all nine sectors before repeating")
+	fx.enter(lv.player_pos)
 	lv._update_camera(1.0)
 	var wide_scale: float = lv.cam_scale
 	fx.tick(lv, 15.0, false)
@@ -113,7 +119,7 @@ func _run() -> void:
 	fx.beam = spawn + Vector2(250,0)
 	fx.destination = spawn + Vector2(400,0)
 	fx.tick(lv, 0.25, true)
-	check(fx.beam.x > spawn.x + 250 and fx.shots.is_empty(), "spotlight roams without timed missile fire")
+	check(is_equal_approx(fx.beam.x, spawn.x + 271.25) and fx.shots.is_empty(), "spotlight roams without timed missile fire")
 	lv.player_pos = fx.beam
 	var site: Vector2 = lv.player_pos
 	fx.tick(lv, 0.02, true)

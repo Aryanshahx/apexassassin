@@ -60,7 +60,7 @@ func run_checks() -> void:
 	var cooldown: float = gs.attack_cooldown()
 	check(gs.selected_assassin == "fiesta" and gs.selected_knife == "frost", "legacy chosen stats loaded")
 	check(gs.cash == 512 and gs.gems == 733 and gs.keys_collected == 1, "legacy wallet and key progress loaded")
-	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 20, "twelve Standard characters and twenty melee weapons")
+	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 25, "twelve Standard characters and twenty-five melee weapons")
 	check(Choice.read_selection() == {"look":"standard","weapon":"energy_sword"}, "safe cosmetic defaults on first run")
 	check(not Choice.save_selection("unknown", "aurora"), "invalid look rejected")
 	check(not Choice.save_selection("standard", "unknown"), "invalid weapon rejected")
@@ -111,7 +111,7 @@ func run_checks() -> void:
 	await process_frame
 	await process_frame
 	var weapon_grid := home.find_child("TwentyWeaponGrid",true,false)
-	check(weapon_grid != null and weapon_grid.get_child_count() == 20, "home displays the twenty pictured melee weapon cards")
+	check(weapon_grid != null and weapon_grid.get_child_count() == 25, "home displays the twenty-five pictured melee weapon cards")
 	check(home.find_child("StatUpgradesButton",true,false) == null, "stat upgrade navigation is removed")
 	home._on_new_weapon_pressed("thor")
 	await process_frame

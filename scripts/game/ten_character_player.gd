@@ -403,7 +403,10 @@ const SWINGS := {
 	"shadow_blade": Vector4(36, -21, -33, 2), "plasma_blade": Vector4(-34, 13, 50, 1),
 	"toxic_blade": Vector4(19, -18, -27, 4), "chainsaw": Vector4(-12, 3, 9, 6),
 	"scythe": Vector4(50, -26, -42, 0), "hammer": Vector4(-52, 20, 29, 0),
-	"magic_staff": Vector4(22, -7, 17, 1), "ninja_sword": Vector4(-31, 14, 35, 5)
+	"magic_staff": Vector4(22, -7, 17, 1), "ninja_sword": Vector4(-31, 14, 35, 5),
+	"icefall": Vector4(-29, 6, 21, 2), "auger": Vector4(-5, 4, 10, 9),
+	"sakura": Vector4(46, -21, -41, 0), "snapjaw": Vector4(27, -19, -11, 1),
+	"starfork": Vector4(-16, 6, -22, 6)
 }
 
 func _pose_weapon() -> void:

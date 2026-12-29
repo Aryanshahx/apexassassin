@@ -63,7 +63,7 @@ func _run() -> void:
 	# A genuinely fresh account owns exactly the starter, not every old free weapon.
 	check(not FileAccess.file_exists(gs.SAVE_PATH) and not FileAccess.file_exists(Choice.SAVE_PATH), "fresh disposable account has no prior saves")
 	check(gs.is_weapon_unlocked(Choice.DEFAULT_WEAPON) and Choice.read_selection().weapon == Choice.DEFAULT_WEAPON, "starter is free and equipped")
-	check(Choice.WEAPON_PRICES.size() == 20 and Choice.WEAPONS.size() == 20, "all twenty weapons have canonical prices")
+	check(Choice.WEAPON_PRICES.size() == 25 and Choice.WEAPONS.size() == 25, "all twenty-five weapons have canonical prices")
 	check(int(Choice.WEAPON_PRICES.energy_sword.amount) == 0 and str(Choice.WEAPON_PRICES.energy_sword.currency) == "free", "starter has no charge")
 	check(not gs.is_weapon_unlocked("knife") and not Choice.save_selection("standard", "knife"), "a locked weapon cannot bypass ownership")
 	check(not gs.is_weapon_unlocked("unknown") and not gs.buy_weapon("unknown", "cash", 1), "unknown IDs never map to a free purchase")
@@ -91,7 +91,7 @@ func _run() -> void:
 		check(gs.cash == before_cash - (amount if kind == "cash" else 0) and gs.gems == before_gems - (amount if kind == "diamonds" else 0), id + " charges only its listed wallet once")
 		check(not gs.buy_weapon(id, kind, amount) and gs.is_weapon_unlocked(id), id + " cannot be charged twice")
 		check(Choice.save_selection("standard", id) and Choice.read_selection().weapon == id, id + " equips and persists after purchase")
-	check(ordinary == 10 and premium == 9, "ordinary weapons use cash and premium weapons use diamonds")
+	check(ordinary == 13 and premium == 11, "ordinary weapons use cash and premium weapons use diamonds")
 	gs.weapon_unlocks["future_weapon"] = true; gs.save_game(); gs.weapon_unlocks = {}; gs.load_game()
 	for id in Choice.WEAPONS: check(gs.is_weapon_unlocked(id), id + " ownership survives reload")
 	check(bool(gs.weapon_unlocks.get("future_weapon", false)), "unknown future ownership is retained")

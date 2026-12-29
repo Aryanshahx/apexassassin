@@ -46,7 +46,7 @@ func run() -> void:
 			var handle := point(Meta.WEAPON_GRIP[weapon])
 			check(tester.weapon_art.to_global(handle).distance_to(tester.wrist.global_position) < 0.01, weapon + " remains in fist during attack")
 		arcs[str(samples)] = true
-	check(arcs.size() == 20, "each weapon has its own attack motion")
+	check(arcs.size() == 25, "each weapon has its own attack motion")
 	tester.free()
 	check(Choice.gallery_superiors().size() == 22, "22 active champions")
 	for id in Choice.gallery_superiors():

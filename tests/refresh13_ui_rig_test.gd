@@ -82,12 +82,18 @@ func run() -> void:
 	check(home.overlay!=null and home.overlay.name=="WinStreakOverlay" and home.find_child("WinStreakMilestones",true,false)==null and home.find_child("StreakClaimBankTitle",true,false)==null, "streak opens the road without the old cash/key/diamond grids")
 	var road = home.streak_road
 	check(road!=null and road.hit_targets.size()==13 and int(road.reward_at(30).get("amount",0))==9 and road.KEY==key_texture, "road has 13 numbered reward targets, nine keys at 30, and the home key")
+	for wins in [31, 56, 57, 59, 84]:
+		road.current_streak = wins
+		var slot: int = ((wins - 1) % 28) + 1
+		check(road.displayed_win(slot) == wins and road.displayed_win(30) == 30, "late streak tracks repeated slots and keeps the one-time bonus")
+	home._refresh_streak_screen()
 	var node3: Button=button(home,"StreakNode3")
 	home.collection_scroll.ensure_control_visible(node3);await frames()
 	var cash_before: int=gs.cash
 	await touch(node3)
 	check(gs.cash==cash_before+100 and gs.streak_node_count(3)==0, "real touch on win 3 claims its own cash reward")
 	await touch(node3)
+	check(home.streak_status.text.contains("ALREADY COLLECTED"), "a second tap reports collection instead of asking for a completed win")
 	check(gs.cash==cash_before+100, "a second touch does not pay the same node again")
 	gs.streak_pending.cash=1;gs.streak_node_pending={};gs.save_game();home._refresh_streak_screen();await frames()
 	node3=button(home,"StreakNode3");home.collection_scroll.ensure_control_visible(node3);await frames()
@@ -192,7 +198,7 @@ func run() -> void:
 		check(actor.leg_a.visible and actor.leg_b.visible and actor.ankle_a.visible and actor.ankle_b.visible, id+" keeps its feet at idle")
 		actor.die();actor._process(0.10)
 		check(actor.leg_a.visible and actor.leg_b.visible and rig_fits(preview), id+" keeps the death pose intact without clipping")
-	check(frames_tested==18*20*8, "all eighteen Superior characters and twenty weapons exercised across eight poses")
+	check(frames_tested==18*25*8, "all eighteen Superior characters and twenty-five weapons exercised across eight poses")
 	home._close_overlay();await frames();home._open_shop();await frames()
 	var header_key:=home.overlay.find_child("KeysHeaderIcon",true,false) as TextureRect
 	var shop_card: Node=home.overlay.find_child("ShopKeysInfo",true,false)

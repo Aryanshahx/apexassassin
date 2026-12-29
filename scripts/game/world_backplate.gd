@@ -41,7 +41,7 @@ const WALL_H := preload("res://assets/environment/v71/wall_h.png")
 const WALL_V := preload("res://assets/environment/v71/wall_v.png")
 const GRASS := preload("res://assets/environment/stealth-grass.png")
 const GRASS_SEAM := preload("res://assets/environment/stealth-grass-seamless.png")
-const BLOOD_TEX := preload("res://assets/fx/blood_splatter_game.png")
+const Stains := preload("res://scripts/game/blood_decals.gd")
 const MARK_H := preload("res://assets/environment/v71/hazard_mark_h.png")
 const MARK_V := preload("res://assets/environment/v71/hazard_mark_v.png")
 const GLOW := preload("res://assets/environment/v71/glow_warm.png")
@@ -97,9 +97,7 @@ func _draw() -> void:
         _draw_cover()
     else:
         _draw_floor()
-        if pier: _draw_pier_markings()
         _draw_source_grass()
-        _draw_floor_details()
         _draw_ambient_light()
 
 func _draw_floor() -> void:
@@ -125,83 +123,6 @@ func _draw_floor() -> void:
             if clipped.size.x > 0.0 and clipped.size.y > 0.0:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
                 draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[biome+1]) if pier and biome == 0 else Color.WHITE)
-
-# Paint sits beneath grass, cover and actors. Nothing here adds collision.
-func _draw_pier_markings() -> void:
-    var origin: Vector2 = level.ORIGIN
-    var unit := float(level.CELL)
-    var amber := Color(Color(STRIPE[biome+1]), 0.68)
-    var chalk := Color("d6f6ed78")
-    var asphalt := Color("0a29394f")
-    var width := float(level.data.width)
-    var height := float(level.data.height)
-    _surface_details(origin,width,height,unit)
-    var margin := 4.0 + float(bay % 4)
-    for x in [margin, width - margin]:
-        var start := origin + Vector2(x, 3.0) * unit
-        var end := origin + Vector2(x, height - 4.0) * unit
-        draw_line(start, end, asphalt, 16.0)
-        draw_dashed_line(start, end, amber, 4.0, 22.0)
-    for y in range(5 + bay % 5, int(height)-5, 11 + bay % 4):
-        var center := origin + Vector2(width*0.5, y) * unit
-        draw_line(center - Vector2(120,0), center + Vector2(120,0), asphalt, 22.0)
-        for i in range(-7, 8):
-            var pt := center + Vector2(i * 15, 0)
-            draw_line(pt + Vector2(-5,8), pt + Vector2(5,-8), amber, 6.0, true)
-    # Stencilled bay numbers in the two open approaches.
-    for y in [4, height - 5.5]:
-        var center := origin + Vector2(width * 0.5, y) * unit
-        var digits := "%02d" % bay
-        var strokes := ["abcdef","bc","abged","abgcd","fgbc","afgcd","afgcde","abc","abcdefg","abfgcd"]
-        var ends := [Vector2(-11,-19),Vector2(11,-19),Vector2(11,0),Vector2(11,19),Vector2(-11,19),Vector2(-11,0)]
-        for j in digits.length():
-            var pos := center + Vector2((j - (digits.length()-1)*0.5)*36,0)
-            for i in 7:
-                if strokes[int(digits[j])].contains("abcdefg"[i]):
-                    var a: Vector2 = ends[i if i < 6 else 5]
-                    var b: Vector2 = ends[(i+1)%6 if i < 6 else 2]
-                    draw_line(pos+a,pos+b,chalk,6)
-        for side in [-1, 1]:
-            var offset := Vector2((digits.length()*18+9)*side,0)
-            draw_line(center + offset, center + offset * 1.6, chalk, 3)
-
-# Static biome details use their own seed. No gameplay RNG or new blockers.
-func _surface_details(origin: Vector2, width: float, height: float, unit: float) -> void:
-    var decor := RandomNumberGenerator.new()
-    decor.seed = 4391 * bay + biome
-    for i in clampi(int(width * height / 30.0), 12, 100):
-        var p := origin + Vector2(decor.randf_range(2,width-2),decor.randf_range(2,height-2)) * unit
-        if level._solid(p): continue
-        var tilt := decor.randf_range(-0.45,0.45)
-        draw_set_transform(p,tilt,Vector2.ONE * decor.randf_range(0.62,1.22))
-        match biome:
-            0: # Bolted deck hatches
-                draw_rect(Rect2(-26,-16,52,32),Color("10334468"),false,3.0)
-                for side in [-1,1]:
-                    for y in [-10,10]: draw_circle(Vector2(20*side,y),2,Color("bbdace94"))
-                for y in [-6,0,6]: draw_line(Vector2(-12,y),Vector2(12,y),Color("0a273c55"),2)
-            1: # Crescent sand ridges
-                for j in 3:
-                    draw_arc(Vector2(-6,65+j*9),74-j*2,4.15,5.25,14,Color("a85c243d"),4,true)
-                    draw_arc(Vector2(-6,64+j*9),72-j*2,4.2,5.2,14,Color("ffeca755"),2,true)
-            2: # Branching ice fractures
-                var tip := Vector2(-34,0)
-                for j in 5:
-                    var end := tip + Vector2(14,decor.randf_range(-13,13))
-                    draw_line(tip,end,Color("1b547c52"),3,true)
-                    draw_line(tip+Vector2.UP,end+Vector2.UP,Color("efffff88"),1.6,true)
-                    if j % 2 == 1: draw_line(tip,tip + Vector2(-10,16),Color("c8f5ff99"),1.6,true)
-                    tip = end
-            3: # Moss between broken paving stones
-                for j in 6:
-                    var pos := Vector2(decor.randf_range(-25,25),decor.randf_range(-14,14))
-                    draw_circle(pos,decor.randf_range(5,12),Color("3d682d47"))
-                    draw_line(pos,pos + Vector2(5,-5),Color("b7d77e99"),3,true)
-            4: # Recessed hexagonal service panels
-                draw_arc(Vector2.ZERO,30,0,TAU,7,Color("0c14465e"),4,true)
-                draw_arc(Vector2.ZERO,25,0,TAU,7,Color("8adfff52"),2,true)
-                for j in 3: draw_line(Vector2(j*8-10,4),Vector2(j*8-6,-4),Color("60efff95"),3,true)
-    draw_set_transform(Vector2.ZERO)
 
 func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
     var inset := top.grow(-5.0)
@@ -399,21 +320,6 @@ func _draw_source_grass() -> void:
         if is_equal_approx(tile.size.x, float(level.GRASS_TILE)) and is_equal_approx(tile.size.y, float(level.GRASS_TILE)):
             draw_texture_rect(GRASS, tile, false, Color(1, 1, 1, 0.54))
 
-func _draw_floor_details() -> void:
-    # Existing precomputed details are purely cosmetic, remain walkable, and
-    # do not add new traps or blockers. Both designs match the selected set.
-    for detail in level.floor_details:
-        var center: Vector2 = detail.pos
-        if str(detail.kind) == "drain":
-            draw_texture_rect(FLOOR_GRATE,Rect2(center-Vector2.ONE*18.0,Vector2.ONE*36.0),false,Color(1,1,1,0.88))
-        else:
-            draw_set_transform(center,float(detail.rot),Vector2.ONE)
-            var ink := Color(0.80,0.79,0.62,0.38) if theme != "snow" else Color(0.35,0.45,0.49,0.42)
-            draw_line(Vector2(-14,0),Vector2(12,0),ink,3.0)
-            draw_line(Vector2(12,0),Vector2(4,-7),ink,3.0)
-            draw_line(Vector2(12,0),Vector2(4,7),ink,3.0)
-            draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
-
 func _lamp_outside(r: Rect2, index: int) -> Vector2:
     # Mounted on the wall; its light is floor-only and does not affect AI.
     if index < 4 or index % 7 != 0 or r.size.x < FLOOR_TILE:
@@ -474,24 +380,17 @@ func _draw_prop_blood() -> void:
     # Paint only the overlap with a real prop/wall; its texture remains visible
     # underneath. Unclipped floor decals are already drawn in the level layer.
     var covers: Array = level.wall_rects + level.crate_rects
-    var source_size := BLOOD_TEX.get_size()
     for splat in level.blood_splats:
+        var stain := Stains.stain_for(splat)
+        var source_size := stain.get_size()
         var side := float(splat.get("size", 132.0))
         var image_rect := Rect2(Vector2(splat.pos) - Vector2.ONE * side * 0.5, Vector2.ONE * side)
         for cover: Rect2 in covers:
             var clipped := _prop_stain_overlap(splat, cover)
             if clipped.size.x <= 0.0 or clipped.size.y <= 0.0:
                 continue
-            # A clipped, offset dark rim plus the illustrated glossy highlights
-            # makes the stain read as a raised wet layer on the prop surface.
-            # Both passes stay inside the real cover rectangle.
-            var shadow_rect := Rect2(image_rect.position + Vector2(1.5, 2.5), image_rect.size)
-            var shadow_clip := shadow_rect.intersection(cover)
-            if shadow_clip.has_area():
-                var shadow_source := Rect2((shadow_clip.position - shadow_rect.position) / side * source_size, shadow_clip.size / side * source_size)
-                draw_texture_rect_region(BLOOD_TEX, shadow_clip, shadow_source, Color(0.25, 0.05, 0.06, 0.46))
             var source := Rect2((clipped.position - image_rect.position) / side * source_size, clipped.size / side * source_size)
-            draw_texture_rect_region(BLOOD_TEX, clipped, source, Color(1, 1, 1, 0.96))
+            draw_texture_rect_region(stain, clipped, source, Color(1, 1, 1, 0.96))
 
 func _prop_stain_overlap(splat: Dictionary, cover: Rect2) -> Rect2:
     var side := float(splat.get("size", 132.0))

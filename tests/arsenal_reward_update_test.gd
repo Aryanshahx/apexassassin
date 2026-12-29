@@ -134,7 +134,7 @@ func _run() -> void:
 
 	# Every supplied illustrated weapon is the only visible active catalogue;
 	# its pixel grip and all character rig attachments remain independently held.
-	check(Choice.WEAPONS.size() == 20 and Choice.WEAPON_LABELS.size() == 20, "twenty pictured weapons are available")
+	check(Choice.WEAPONS.size() == 25 and Choice.WEAPON_LABELS.size() == 25, "twenty-five pictured weapons are available")
 	for old_id in Choice.LEGACY_WEAPON_MAP:
 		check(Choice.resolve_weapon(old_id) == Choice.LEGACY_WEAPON_MAP[old_id], "legacy weapon maps safely: " + old_id)
 	for weapon in Choice.WEAPONS:

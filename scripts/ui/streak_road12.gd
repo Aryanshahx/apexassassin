@@ -36,6 +36,12 @@ func configure(value: int, rewards: Array, cycle: int, counts: Dictionary = {}, 
 	if is_inside_tree(): _sync_hit_targets()
 	queue_redraw()
 
+# Save slots 1..28 repeat every four seven-win cycles. Slot 30 is
+# independent and pays only once per continuous streak.
+func displayed_win(slot: int) -> int:
+	if current_streak <= LAST_WIN or slot >= 29: return slot
+	return slot + ((current_streak - 1) / 28) * 28
+
 func reward_at(win: int) -> Dictionary:
 	if win <= 0 or win > LAST_WIN: return {}
 	if win == LAST_WIN: return {"wins": 30, "kind": "key", "amount": 9}
@@ -68,7 +74,7 @@ func _sync_hit_targets() -> void:
 			hit_targets[win] = target
 		var button: Button = hit_targets[win]
 		var reward := reward_at(win)
-		button.tooltip_text = "Win %d: %d %s — tap the number" % [win, int(reward.amount), String(reward.kind)]
+		button.tooltip_text = "Win %d: %d %s — tap the number" % [displayed_win(win), int(reward.amount), String(reward.kind)]
 	_layout_hit_targets()
 
 func _layout_hit_targets() -> void:
@@ -119,27 +125,30 @@ func _tile(edge: Color, fill: Color) -> StyleBoxFlat:
 	return _tiles[key]
 
 func _draw() -> void:
-	var reached := mini(current_streak, LAST_WIN)
+	var reached := current_streak if current_streak <= LAST_WIN else ((current_streak - 1) % 28) + 1
 	var pulse := 0.5 + 0.5 * sin(clock * 4.2)
-	for n in range(1, LAST_WIN):
+	for n in range(1, 28 if current_streak > LAST_WIN else LAST_WIN):
 		var a := point_for(n)
 		var b := point_for(n + 1)
 		draw_line(a, b, Color("021e53"), 15, true)
 		draw_line(a, b, Color("ffca44") if n < reached else Color("2165ae"), 8, true)
 	for n in range(1, LAST_WIN + 1):
 		var pos := point_for(n)
+		if n == 29 and current_streak > LAST_WIN:
+			_text("BONUS", pos, 100, 19, Color("ffda59"))
+			continue
 		var reward := reward_at(n)
 		var count := int(pending.get(str(n), 0))
 		var ready := count > 0 and bool(claimable.get(str(n), false))
 		var here := n == reached
-		var passed := n <= reached
+		var passed := n <= reached or (n == LAST_WIN and current_streak >= LAST_WIN)
 		var gold := Color("ffda59")
 		if reward.is_empty():
 			if here: draw_circle(pos, 31 + pulse * 4, Color(1, 0.8, 0.2, 0.22), true, -1, true)
 			draw_circle(pos + Vector2(0, 3), 24, Color("001843"), true, -1, true)
 			draw_circle(pos, 24, gold if passed else Color("4287ca"), true, -1, true)
 			draw_circle(pos, 20, Color("c77409") if passed else Color("123f83"), true, -1, true)
-			_text(str(n), pos, 46, 22, Color.WHITE, 2)
+			_text(str(displayed_win(n)), pos, 46, 22, Color.WHITE, 2)
 			continue
 		var edge := Color("96ff8a") if ready else (gold if passed or count > 0 else Color("4b9ee7"))
 		var fill := Color("087854") if ready else (Color("164797") if edge == gold else Color("103c80"))
@@ -153,7 +162,7 @@ func _draw() -> void:
 		var target: Button = hit_targets[n]
 		if target.has_focus() or target.is_pressed():
 			draw_arc(pos, 58, 0, TAU, 40, Color.WHITE, 2, true)
-		_text(str(n), pos + Vector2(0, -38), 90, 22, Color.WHITE, 2)
+		_text(str(displayed_win(n)), pos + Vector2(0, -38), 90, 22, Color.WHITE, 2)
 		var kind := String(reward.kind)
 		var icon: Texture2D = CASH if kind == "cash" else (DIAMOND if kind == "diamonds" else KEY)
 		var icon_size := icon.get_size() * (47.0 / maxf(icon.get_width(), icon.get_height()))
@@ -161,6 +170,10 @@ func _draw() -> void:
 		draw_texture_rect(icon, Rect2(pos - icon_size * 0.5 - Vector2(0, lift), icon_size), false)
 		var suffix := "CASH" if kind == "cash" else ("GEMS" if kind == "diamonds" else ("KEYS" if int(reward.amount) != 1 else "KEY"))
 		_text("%d %s" % [int(reward.amount), suffix], pos + Vector2(0, 36), 98, 17, gold if n == LAST_WIN else Color.WHITE, 2)
+		if passed and count == 0:
+			var done := pos + Vector2(36, -39)
+			draw_circle(done, 12, Color("108a56"), true, -1, true)
+			draw_polyline(PackedVector2Array([done + Vector2(-6, 0), done + Vector2(-2, 4), done + Vector2(6, -5)]), Color.WHITE, 3, true)
 		if count > 0:
 			var badge := pos + Vector2(38, -42)
 			draw_circle(badge, 15, Color("062548"), true, -1, true)

@@ -235,7 +235,7 @@ func _run() -> void:
 	home._open_knives(); await process_frame
 	check(home.find_child("PeakSkillsHeading",true,false) != null, "Peak Skills appears in Knives")
 	var grid = home.find_child("TwentyWeaponGrid",true,false)
-	check(grid != null and grid.get_child_count() == 20, "all 20 weapon choices remain in Knives")
+	check(grid != null and grid.get_child_count() == 25, "all 25 weapon choices remain in Knives")
 	check(home.find_child("BuyGrenade",true,false) != null and home.find_child("BuySmoke",true,false) != null, "both replacement controls are present")
 	var stock_before: int = gs.peak_skill_count("grenade")
 	home.find_child("BuyGrenade",true,false).pressed.emit(); await process_frame

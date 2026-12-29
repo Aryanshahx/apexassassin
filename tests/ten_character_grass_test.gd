@@ -40,7 +40,7 @@ func _run() -> void:
 	var migrated := Choice.read_selection()
 	check(migrated.look == "standard" and migrated.weapon == "hammer", "new roster defaults to approved Standard and migrates the existing weapon")
 	check(_read(Choice.LEGACY_SELECTION_PATH) == sentinel, "migration does not modify the legacy selection file")
-	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 20, "twelve Standard characters and twenty interchangeable weapons")
+	check(Choice.LOOKS.size() == 12 and Choice.WEAPONS.size() == 25, "twelve Standard characters and twenty-five interchangeable weapons")
 	check(not Choice.save_selection("missing", "thor"), "invalid character is not persisted")
 	check(not Choice.save_selection("standard", "missing"), "invalid weapon is not persisted")
 	check(not FileAccess.file_exists(Choice.SAVE_PATH), "invalid input does not create a selection file")

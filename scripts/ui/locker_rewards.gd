@@ -298,13 +298,18 @@ func _show_runner(frame: TextureRect, id: String) -> void:
 	if id == GameState.VAULT_CHARACTER:
 		var classic := ClassicRunner.new()
 		classic.setup(id)
-		classic.scale = Vector2.ONE * minf(frame.size.x, frame.size.y) / 70.0
+		classic.scale = Vector2.ONE * minf(frame.size.x, frame.size.y) / 50.0
 		classic.position = frame.size * 0.5
 		classic.set_moving(true)
 		actor = classic
 	else:
 		var runner := Runner.new()
-		runner.display_zoom = 1.19
+		runner.display_zoom = 1.19 * 1.4
+		# Run across the wide card so the blade and feet fit at full stride.
+		runner.display_offset = Vector2(0, frame.size.y * 0.095)
+		runner.pivot_offset = frame.size * 0.5
+		runner.rotation = PI * 0.5
+		runner.ready.connect(func(): runner.clip_contents = false, CONNECT_ONE_SHOT)
 		runner.configure(id, Choice.read_selection().weapon)
 		runner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		actor = runner
