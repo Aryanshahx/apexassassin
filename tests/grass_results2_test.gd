@@ -116,7 +116,7 @@ func _run() -> void:
 	var world := World.new()
 	_check_seam_fixtures(world)
 	var unique := {}; var profiles := 0
-	for catalogue: Dictionary in [World.PROPS,World.NEW_PROPS]:
+	for catalogue: Dictionary in [World.PROPS,World.NEW_PROPS,World.PIER_PROPS]:
 		for texture: Texture2D in catalogue.values():
 			if unique.has(texture.resource_path): continue
 			unique[texture.resource_path] = true
@@ -133,6 +133,8 @@ func _run() -> void:
 		var player_region := int(lv.region_by_cell.get(lv._to_cell(lv.player_pos),-1))
 		var seen := {}; var tile_sum := 0; var have_prop := false
 		check(lv.grass_groups.size() in [2,3], "level %d keeps two or three patches" % n)
+		check(world.pier == (n <= 5), "pier art is scoped to levels one through five")
+		if n <= 5: check(lv.grass_groups.size() == 2, "two grass patches in bay %d" % n)
 		for group: Dictionary in lv.grass_groups:
 			patches += 1
 			var bounds: Rect2 = group.bounds

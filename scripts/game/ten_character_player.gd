@@ -99,21 +99,36 @@ func _v(a: Array) -> Vector2:
 # costume separately, without rewriting the player's selection or unlocks.
 var costume: Dictionary = {}
 
+# Sprite-space neck, knife elbow and grasp, measured on 520 x 720 body art.
+const SPECIAL_ARMS := {
+	"relay": ["frost", Vector2(115,377), Vector2(316,597), Vector2(410,481)],
+	"astral": ["prism", Vector2(120,377), Vector2(296,601), Vector2(402,482)],
+	"marsh": ["oni", Vector2(105,352), Vector2(316,585), Vector2(411,456)],
+	"speed_10": ["skipper", Vector2(115,357), Vector2(300,570), Vector2(401,493)]
+}
+
 func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot == "hollow"):
+	if slot == "speed_10" or (Choice.free_roster and slot in ["hollow", "bamboo"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot == "astral"):
+	elif slot == "speed_20" or (Choice.free_roster and slot in ["astral", "blue_swat"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
-		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay"]
+		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "relay", "reef"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
 		costume.elbow = Vector2(347, 607) if briar else Vector2(350, 611)
 		costume.weapon_anchor = Vector2(315, 73) if briar else Vector2(312, 28)
+	if SPECIAL_ARMS.has(slot) and not costume.is_empty():
+		var anatomy: Array = SPECIAL_ARMS[slot]
+		costume.arm_path = "res://assets/characters/hands38/%s.png" % anatomy[0]
+		costume.body_pivot = anatomy[1]
+		costume.elbow = anatomy[2]
+		costume.weapon_anchor = Vector2(anatomy[3]) - Vector2(anatomy[1])
+		costume.character_scale = 26.0 / 708.0
 	setup(kind)
 
 func setup(kind: String, _role: String = "player") -> void:
@@ -173,6 +188,11 @@ func _part16(node_name: String, texture: Texture2D, pivot: Vector2) -> Sprite2D:
 # Body art is 520 x 720. Offsets move each elbow and fist independently.
 # X is forward, Y is lateral. Keep the neck and shoulder roots fixed.
 const ARM_POSES := {
+	"bamboo": [Vector2(-15,-12), Vector2(36,15), Vector2(9,-22), Vector2(34,-26)],
+	"yellow_goggles": [Vector2(21,-16), Vector2(-24,8), Vector2(-26,14), Vector2(12,16)],
+	"reef": [Vector2(-20,12), Vector2(-40,-9), Vector2(30,-8), Vector2(10,36)],
+	"blue_swat": [Vector2(8,-18), Vector2(32,-41), Vector2(-27,5), Vector2(-40,-8)],
+	"crag": [Vector2(20,-21), Vector2(5,-30), Vector2(27,20), Vector2(12,40)],
 	"standard": [Vector2(18,-24), Vector2(42,18), Vector2(-25,12), Vector2(-30,-28)],
 	"shadow": [Vector2(-28,20), Vector2(-56,12), Vector2(14,-12), Vector2(20,18)],
 	"speed_10": [Vector2(16,8), Vector2(54,-28), Vector2(-14,-25), Vector2(-35,-46)],
@@ -182,10 +202,10 @@ const ARM_POSES := {
 	"speed_30": [Vector2(32,-22), Vector2(40,-46), Vector2(38,17), Vector2(42,38)],
 	"health_30": [Vector2(-15,-19), Vector2(-48,5), Vector2(-22,15), Vector2(-45,-20)],
 	"gold_knight": [Vector2(16,-25),Vector2(40,-14),Vector2(26,10),Vector2(14,25)],
-	"marsh": [Vector2(-28,-20),Vector2(-65,-55),Vector2(33,8),Vector2(51,18)],
+	"marsh": [Vector2(-18,-10),Vector2(-20,-12),Vector2(15,4),Vector2(28,7)],
 	"hollow": [Vector2(26,-18),Vector2(-32,-40),Vector2(-25,16),Vector2(-52,30)],
 	"relay": [Vector2(22,23),Vector2(64,12),Vector2(-34,-21),Vector2(-56,-36)],
-	"astral": [Vector2(-25,22),Vector2(-52,18),Vector2(12,0),Vector2(52,-24)],
+	"astral": [Vector2(-12,7),Vector2(-21,8),Vector2(12,0),Vector2(28,-8)],
 	"hornet": [Vector2(31,4),Vector2(6,-58),Vector2(-32,2),Vector2(-25,28)]
 }
 
@@ -214,15 +234,15 @@ func _setup_parts16(config: Dictionary) -> void:
 	weapon_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	weapon_art.rotation = PI
 	wrist.add_child(weapon_art)
-	part_body16 = _part16("Body", load(folder + "Body.png"), config.body_pivot)
+	part_body16 = _part16("Body", load(str(config.get("arm_path", folder + "Body.png"))), config.body_pivot)
 	knife_arm16 = KnifeArm.new()
 	part_body16.add_child(knife_arm16)
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
 	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
-		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575"}
+		var dyes := {"pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157"}
 		var dye := Color(dyes[design])
-		part_body16.modulate = dye
+		if not config.has("arm_path"): part_body16.modulate = dye
 		left.modulate = dye
 		right.modulate = dye
 		var head_art := Choice.portrait(current_look)
@@ -776,7 +796,7 @@ class KnifeArm extends Polygon2D:
 			var end := grip if knife else Vector2(414, 240)
 			var first := rest.size()
 			var columns := [0.0, 190.0, 255.0, 302.0]
-			if knife: columns.append(joint.x)
+			if knife and joint.x > 340.0: columns.append(joint.x)
 			columns.append_array([end.x, size.x])
 			for x in columns:
 				var i := rest.size()

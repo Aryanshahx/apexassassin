@@ -5,6 +5,15 @@ extends Node2D
 const ART := "res://assets/environment/v71/"
 const PIER_FLOOR := preload("res://assets/environment/pier01.png")
 var pier := false
+var bay := 0
+const PIER_PROPS := {
+    2: preload("res://assets/environment/pier/winch.png"),
+    3: preload("res://assets/environment/pier/cooler.png"),
+    4: preload("res://assets/environment/pier/toolbox.png"),
+    5: preload("res://assets/environment/pier/power.png")
+}
+const ENAMEL := ["ffffff", "ffffff", "ffd7aa", "abedff", "ced8ef", "859bc5"]
+const STRIPE := ["ffffff", "ffc858", "ff9335", "78faff", "ff6251", "ffdd42"]
 const FLOOR_TILE := 64.0
 const FLOORS := {
     "warehouse": preload("res://assets/environment/v71/floor_warehouse.png"),
@@ -60,7 +69,8 @@ var draw_count := 0
 func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
-    pier = int(level.data.get("id", 0)) == 1 and level.get("is_bonus_level") != true
+    bay = int(level.data.get("id", 0))
+    pier = bay >= 1 and bay <= 5 and level.get("is_bonus_level") != true
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     queue_redraw()
@@ -96,32 +106,43 @@ func _draw_floor() -> void:
             var clipped := tile.intersection(area)
             if clipped.size.x > 0.0 and clipped.size.y > 0.0:
                 var source := Rect2((clipped.position-tile.position)*factor,clipped.size*factor)
-                draw_texture_rect_region(tex,clipped,source)
+                draw_texture_rect_region(tex,clipped,source,Color(ENAMEL[bay]) if pier else Color.WHITE)
 
 # Paint sits beneath grass, cover and actors. Nothing here adds collision.
 func _draw_pier_markings() -> void:
     var origin: Vector2 = level.ORIGIN
     var unit := float(level.CELL)
-    var amber := Color("ffc858a8")
+    var amber := Color(Color(STRIPE[bay]), 0.68)
     var chalk := Color("d6f6ed78")
     var asphalt := Color("0a29394f")
-    for x in [5.5, 18.5]:
+    var width := float(level.data.width)
+    var height := float(level.data.height)
+    for x in [5.5, width - 5.5]:
         var start := origin + Vector2(x, 3.0) * unit
-        var end := origin + Vector2(x, 44.0) * unit
+        var end := origin + Vector2(x, height - 4.0) * unit
         draw_line(start, end, asphalt, 16.0)
         draw_dashed_line(start, end, amber, 4.0, 22.0)
-    for y in [5, 17, 29, 41]:
-        var center := origin + Vector2(12, y) * unit
+    for y in range(5, int(height)-5, 12):
+        var center := origin + Vector2(width*0.5, y) * unit
         draw_line(center - Vector2(120,0), center + Vector2(120,0), asphalt, 22.0)
         for i in range(-7, 8):
             var pt := center + Vector2(i * 15, 0)
             draw_line(pt + Vector2(-5,8), pt + Vector2(5,-8), amber, 6.0, true)
     # Stencilled bay numbers in the two open approaches.
-    for y in [4, 42.5]:
+    for y in [4, height - 5.5]:
         var center := origin + Vector2(10, y) * unit
         draw_rect(Rect2(center - Vector2(28,19),Vector2(23,38)), chalk, false, 6.0)
-        draw_line(center + Vector2(15,-22),center + Vector2(15,22),chalk,7)
-        draw_line(center + Vector2(4,-12),center + Vector2(15,-19),chalk,6)
+        if bay == 1:
+            draw_line(center + Vector2(15,-22),center + Vector2(15,22),chalk,7)
+            draw_line(center + Vector2(4,-12),center + Vector2(15,-19),chalk,6)
+        else:
+            var ends := [Vector2(7,-19),Vector2(29,-19),Vector2(29,0),Vector2(29,19),Vector2(7,19),Vector2(7,0)]
+            var strokes := ["", "", "abged", "abgcd", "fgbc", "afgcd"]
+            for i in 7:
+                if strokes[bay].contains("abcdefg"[i]):
+                    var a: Vector2 = ends[i if i < 6 else 5]
+                    var b: Vector2 = ends[(i+1)%6 if i < 6 else 2]
+                    draw_line(center+a,center+b,chalk,6)
         for side in [-1, 1]:
             var offset := Vector2(45 * side,0)
             draw_line(center + offset, center + offset * 1.8, chalk, 3)
@@ -137,7 +158,7 @@ func _draw_pier_cover(top: Rect2, horizontal: bool) -> void:
     for side in [-1, 1]:
         var cap: Vector2 = inset.get_center() + axis * side * (span * 0.5 - 11.0)
         var across := axis.orthogonal() * 8.0
-        draw_line(cap - across, cap + across, Color("ffbb44"), 7.0)
+        draw_line(cap - across, cap + across, Color(STRIPE[bay]), 7.0)
     if minf(inset.size.x, inset.size.y) >= 90:
         var middle := inset.get_center()
         for i in range(-3,4):
@@ -208,6 +229,9 @@ func _prop_art_parts(index: int) -> Array[Dictionary]:
     var kind := str(item[4]) if item.size() > 4 else "crate_wood"
     var newer := _progressive_prop_name(int(level.data.id), index)
     var tex: Texture2D = NEW_PROPS[newer] if not newer.is_empty() else PROPS.get(kind, PROPS["crate_wood"])
+    # Use this same surface in the grass edge pass and the cover pass.
+    if pier and PIER_PROPS.has(bay) and index % 3 != 1 and prop.size.aspect() >= 0.85 and prop.size.aspect() <= 1.15:
+        tex = PIER_PROPS[bay]
     var top := _cover_top_rect(prop)
     var parts: Array[Dictionary] = []
     if newer.is_empty() and kind.begins_with("crate_") and prop.size.x > prop.size.y * 1.4:
@@ -344,7 +368,7 @@ func _draw_ambient_light() -> void:
         var point := _lamp_outside(level.wall_rects[i],i)
         if is_inf(point.x): continue
         var color := Color(1.0,0.92,0.78,0.75) if theme != "night" else Color(0.68,0.80,1.0,0.55)
-        if pier: color = Color("7feaffbd")
+        if pier: color = Color("7feaffbd") if bay == 1 else Color(Color(STRIPE[bay]),0.65)
         draw_texture_rect(GLOW,Rect2(point-Vector2.ONE*86.0,Vector2.ONE*172.0),false,color)
 
 func _progressive_prop_name(number: int, index: int) -> String:

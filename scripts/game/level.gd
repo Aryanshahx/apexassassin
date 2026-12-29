@@ -828,6 +828,7 @@ func _build_grass() -> void:
 	var region := int(region_by_cell.get(_to_cell(player_pos),-1))
 	if region < 0 or region >= walkable_regions.size(): return
 	var desired := 3 if int(data.id) == 8 else 2 + (int(data.id) % 2)
+	if not is_bonus_level and int(data.id) <= 5: desired = 2
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = 782031 + int(data.id) * 1871
 	var prop_order: Array[int] = []

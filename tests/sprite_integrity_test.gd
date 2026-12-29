@@ -5,6 +5,8 @@ const Choice := preload("res://scripts/game/ten_character_selection.gd")
 func _init() -> void:
 	var failed := false
 	var layers := {"res://assets/ui/peak_burst.png": true}
+	for body in ["frost", "prism", "oni", "skipper"]:
+		layers["res://assets/characters/hands38/%s.png" % body] = true
 	for id in Choice.SCOUTS:
 		layers[Choice.portrait_path(id)] = true
 	for id in Choice.SUPERIOR_LOOKS:

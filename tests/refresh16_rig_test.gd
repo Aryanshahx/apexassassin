@@ -68,6 +68,8 @@ func run() -> void:
 		live.play_anim("attack", true)
 		live._process(0.15)
 		var arm := live.knife_arm16
+		if Rig.SPECIAL_ARMS.has(slot):
+			check(arm.texture.resource_path.ends_with("/%s.png" % Rig.SPECIAL_ARMS[slot][0]), slot + " uses dedicated hand anatomy")
 		check(arm.shaped and not profiles.has(arm.rest), slot + " has a distinct arm silhouette")
 		profiles.append(arm.rest)
 		check(arm.visible and arm.to_global(arm.polygon[arm.uv.find(arm.grip)]).distance_to(live.wrist.global_position) < 0.001, slot + " weapon follows the new glove")

@@ -62,21 +62,21 @@ const LOOK_LABELS := {
 	"crimson_blade": "Cinder Fox",
 	"frost_tech": "Nautilus",
 	"gold_knight": "Aurelia",
-	"yellow_goggles": "Stag Beetle",
+	"yellow_goggles": "Cog",
 	"green_ghillie": "Dust Jack",
-	"blue_swat": "Pop Riot",
+	"blue_swat": "Coral",
 	"purple_reaper": "Dr Rook",
 	"red_samurai": "Sun Regent",
 	"neon_cyber": "Night Bat",
 	"warrior_monk": "Morel",
-	"reef": "Ripfin",
+	"reef": "Brine",
 	"hollow": "Nemo",
-	"bamboo": "Bao",
+	"bamboo": "Viper",
 	"hornet": "Pip",
 	"marsh": "Oni",
 	"astral": "Prism",
 	"relay": "Frost",
-	"crag": "Ram Skull"
+	"crag": "Cinder"
 }
 const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin"}
 const LOOK_NAMES := LOOK_LABELS
@@ -103,10 +103,10 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
-# Keep the paid catalogue for legacy saves. Free play reuses six save slots, preserving existing ownership.
+# Keep the paid catalogue for legacy saves. Free play reuses eleven save slots, preserving existing ownership.
 const FEATURED := "gold_knight"
 
-const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet"]
+const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag"]
 
 static func gallery_superiors() -> Array:
 	return CHAMPIONS if free_roster else SUPERIOR_LOOKS
