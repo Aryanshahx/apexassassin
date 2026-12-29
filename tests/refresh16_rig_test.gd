@@ -18,6 +18,7 @@ func point(v: Array) -> Vector2:
 	return Vector2(float(v[0]), float(v[1]))
 
 func run() -> void:
+	Choice.free_roster = true # Explicit free-preview fixture.
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing rig test outside disposable synthetic data"); quit(1); return

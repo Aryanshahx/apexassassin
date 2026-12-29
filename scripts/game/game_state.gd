@@ -2,7 +2,7 @@ extends Node
 
 const SAVE_PATH := "user://apex_save_v3.json"
 const OLD_SAVE_PATH := "user://apex_save_v2.json"
-const TOTAL_LEVELS := 100
+const TOTAL_LEVELS := 2000
 const BASE_SPEED := 190.0
 const PLAYER_SPEED_MULTIPLIER := 1.20
 const VAULT_CHARACTER := "v72_elite"
@@ -197,7 +197,95 @@ func level_data(number: int) -> Dictionary:
 		_level_catalog = parsed.levels
 	if _level_catalog.is_empty():
 		return {}
-	return _level_catalog[clampi(number - 1, 0, _level_catalog.size() - 1)]
+	var id := clampi(number, 1, TOTAL_LEVELS)
+	if id <= 100: return _level_catalog[id - 1]
+	# Permute the later 80 authored layouts without mutating the cached source.
+	var index := id - 101
+	var pass_id := index / 80
+	var base := 20 + (index * 37 + pass_id * 13) % 80
+	var map: Dictionary = _level_catalog[base].duplicate(true)
+	map.id = id
+	map.name = "Level %d" % id
+	map.reward_cash = completion_cash(id)
+	var random := RandomNumberGenerator.new()
+	random.seed = 472001 + id * 7919
+	# Opening lanes can only increase connectivity. Keep cover around spawn.
+	var spawn := Vector2(map.spawn[0] + 0.5, map.spawn[1] + 0.5)
+	var removable: Array[int] = []
+	for i in map.crates.size():
+		var c: Array = map.crates[i]
+		if Rect2(c[0], c[1], c[2], c[3]).grow(13).has_point(spawn): continue
+		removable.append(i)
+	var removed: Array[int] = []
+	for i in mini(3 + pass_id % 4, removable.size()):
+		removed.append(removable.pop_at(random.randi_range(0, removable.size() - 1)))
+	removed.sort()
+	removed.reverse()
+	for i in removed: map.crates.remove_at(i)
+	var flip_x := pass_id % 2 == 1
+	var flip_y := pass_id % 4 >= 2
+	var width := int(map.width)
+	var height := int(map.height)
+	for rect in map.walls + map.crates:
+		if flip_x: rect[0] = width - rect[0] - rect[2]
+		if flip_y: rect[1] = height - rect[1] - rect[3]
+	var cells: Array = [map.spawn] + map.get("source_grass", [])
+	for guard in map.guards:
+		if flip_x:
+			guard.x = width - 1 - guard.x
+			guard.face = 180 - guard.face
+		if flip_y:
+			guard.y = height - 1 - guard.y
+			guard.face = -guard.face
+		cells.append_array(guard.route)
+	for tile in cells:
+		if flip_x: tile[0] = width - 1 - tile[0]
+		if flip_y: tile[1] = height - 1 - tile[1]
+	for i in range(map.guards.size() - 1, 0, -1):
+		var j := random.randi_range(0, i)
+		var swap: Dictionary = map.guards[i]
+		map.guards[i] = map.guards[j]
+		map.guards[j] = swap
+	return map
+
+func completion_cash(number: int, bonus := false) -> int:
+	return (100 if bonus else 50) + mini(number, 100) * 5 + maxi(0, number - 100) * 65 / 100
+
+# Prices and rewards use the highest unlocked chapter so replaying an
+# earlier map cannot change a quote, and pending rewards never lose value.
+func economy_tier() -> int:
+	return clampi((unlocked_level - 1) / 100, 0, 19)
+
+func _price(base: int, premium := false) -> int:
+	return base + base * economy_tier() * (5 if premium else 10) / 100
+
+func character_price(id: String, superior: bool) -> int:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	var costs: Dictionary = catalogue.SUPERIOR_COSTS if superior else catalogue.STANDARD_COSTS
+	return _price(int(costs.get(id, 0)), superior)
+
+func weapon_price(id: String) -> Dictionary:
+	var catalogue = load("res://scripts/game/ten_character_selection.gd")
+	if not catalogue.WEAPON_PRICES.has(id): return {}
+	var item: Dictionary = catalogue.WEAPON_PRICES[id].duplicate()
+	item.amount = _price(int(item.amount), item.currency == "diamonds")
+	return item
+
+func peak_refill_price(kind: String) -> int:
+	return _price(int(PEAK_SKILL_PRICES.get(kind, 0)))
+
+func streak_milestones() -> Array:
+	var rewards := WIN_STREAK_MILESTONES.duplicate(true)
+	rewards[0].amount += 20 * economy_tier()
+	rewards[1].amount += economy_tier()
+	return rewards
+
+func wheel_prize(index: int, tier := -1) -> Dictionary:
+	var item: Dictionary = WHEEL_PRIZES[index].duplicate()
+	var step := economy_tier() if tier < 0 else tier
+	item.amount += int(item.amount) * step * (2 if item.kind == "cash" else 1) / 10
+	return item
+
 
 func depot_textures() -> Dictionary:
 	if _depot_texture_cache.is_empty():
@@ -407,6 +495,11 @@ func load_game() -> void:
 	pending_victory15 = _validated_pending_victory15(p.get("pending_victory15", {}))
 	if not pending_victory15.is_empty():
 		victory_serial15 = maxi(victory_serial15, int(pending_victory15.id))
+	# Owners of the old campaign finish can continue without replaying 100.
+	# A pending victory must still be collected through its original receipt.
+	if pending_victory15.is_empty() and unlocked_level == 100 and int(best_stars.get("100", 0)) > 0:
+		unlocked_level = 101
+		if current_level == 100: current_level = 101
 	var saved_escrow: Variant = p.get("revive_escrow15", {})
 	if saved_escrow is Dictionary and int(saved_escrow.get("attempt", 0)) > 0 and int(saved_escrow.get("cost", 0)) == REVIVE_DIAMOND_COST:
 		revive_escrow15 = {"attempt": int(saved_escrow.attempt), "cost": REVIVE_DIAMOND_COST}
@@ -465,7 +558,8 @@ func mission_progress(stat: String) -> int:
 			# Old saves may only retain their unlocked level; level 100 is
 			# complete once it has an actual recorded result.
 			var completed := maxi(unlocked_level - 1, best_stars.size())
-			if best_stars.has("100"): completed = 100
+			if best_stars.has("100"): completed = maxi(completed, 100)
+			if best_stars.has(str(TOTAL_LEVELS)): completed = TOTAL_LEVELS
 			return clampi(completed, 0, TOTAL_LEVELS)
 		"stars":
 			var count := 0
@@ -482,7 +576,7 @@ func is_weapon_unlocked(id: String) -> bool:
 func buy_weapon(id: String, currency: String, amount: int) -> bool:
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	if not catalogue.WEAPONS.has(id) or not catalogue.WEAPON_PRICES.has(id) or is_weapon_unlocked(id): return false
-	var price: Dictionary = catalogue.WEAPON_PRICES[id]
+	var price: Dictionary = weapon_price(id)
 	if currency not in ["cash", "diamonds"] or currency != String(price.currency) or amount != int(price.amount) or amount <= 0: return false
 	if (cash if currency == "cash" else gems) < amount: return false
 	if currency == "cash": cash -= amount
@@ -504,7 +598,7 @@ func is_standard_unlocked(id: String) -> bool:
 func buy_standard(id: String, cost: int) -> bool:
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	if catalogue.free_roster: return false
-	if not catalogue.LOOKS.has(id) or int(catalogue.STANDARD_COSTS[id]) != cost or cost <= 0 or is_standard_unlocked(id) or cash < cost:
+	if not catalogue.STANDARD_COSTS.has(id) or character_price(id, false) != cost or cost <= 0 or is_standard_unlocked(id) or cash < cost:
 		return false
 	cash -= cost
 	standard_unlocks[id] = true
@@ -522,7 +616,7 @@ func buy_superior(id: String, cost: int) -> bool:
 	# catalogue so no arbitrary/negative cost can bypass the diamond balance.
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	if catalogue.free_roster: return false
-	if not catalogue.SUPERIOR_LOOKS.has(id) or int(catalogue.SUPERIOR_COSTS[id]) != cost or is_superior_unlocked(id) or gems < cost:
+	if not catalogue.is_superior(id) or cost <= 0 or character_price(id, true) != cost or is_superior_unlocked(id) or gems < cost:
 		return false
 	gems -= cost
 	superior_unlocks[id] = true
@@ -549,7 +643,7 @@ func complete_level(kills: int, flawless: bool, stars: int, multiplier: int = 1)
 	# A pending result must be collected through its idempotent transaction.
 	if not pending_victory15.is_empty(): return false
 	if multiplier not in [1, 2, 4, 6]: return false
-	if cash > MAX_STREAK_INTEGER - (50 + current_level * 5) * multiplier: return false
+	if cash > MAX_STREAK_INTEGER - completion_cash(current_level) * multiplier: return false
 	# Keep completion atomic with its money, unlocked level, knives and locker
 	# gate. The end-screen animation never controls or repeats this transaction.
 	var before := {"pending": pending_bonus_level, "kills": total_kills, "flawless": flawless_count,
@@ -563,7 +657,7 @@ func complete_level(kills: int, flawless: bool, stars: int, multiplier: int = 1)
 	total_kills += kills
 	if flawless:
 		flawless_count += 1
-	cash += (50 + current_level * 5) * multiplier
+	cash += completion_cash(current_level) * multiplier
 	var key := str(current_level)
 	best_stars[key] = maxi(int(best_stars.get(key, 0)), clampi(stars, 1, 3))
 	unlocked_level = maxi(unlocked_level, mini(current_level + 1, TOTAL_LEVELS))
@@ -593,7 +687,7 @@ func complete_level(kills: int, flawless: bool, stars: int, multiplier: int = 1)
 func complete_bonus_level(milestone: int, bonus_kills: int, multiplier: int = 1) -> bool:
 	if not pending_victory15.is_empty(): return false
 	if multiplier not in [1, 2, 4, 6]: return false
-	if cash > MAX_STREAK_INTEGER - (100 + milestone * 5) * multiplier or gems > MAX_STREAK_INTEGER - 10: return false
+	if cash > MAX_STREAK_INTEGER - completion_cash(milestone, true) * multiplier or gems > MAX_STREAK_INTEGER - 10: return false
 	if pending_bonus_level != milestone or milestone < 10 or milestone > TOTAL_LEVELS or milestone % 10 != 0 or bool(completed_bonus_levels.get(str(milestone), false)):
 		return false
 	var before := {"kills": total_kills, "cash": cash, "gems": gems,
@@ -601,7 +695,7 @@ func complete_bonus_level(milestone: int, bonus_kills: int, multiplier: int = 1)
 		"locker": locker_board.duplicate(true), "win_streak": win_streak, "streak_pending": streak_pending.duplicate(true),
 		"streak_node_pending": streak_node_pending.duplicate(true), "streak_30_pending": streak_30_pending}
 	total_kills += maxi(0, bonus_kills)
-	cash += (100 + milestone * 5) * multiplier
+	cash += completion_cash(milestone, true) * multiplier
 	gems += 10
 	completed_bonus_levels[str(milestone)] = true
 	pending_bonus_level = 0
@@ -639,7 +733,7 @@ func _validated_pending_victory15(value: Variant) -> Dictionary:
 	if bonus and (level < 10 or level % 10 != 0): return {}
 	return {"id": id, "level": level, "bonus": bonus, "kills": killed, "total": total,
 		"flawless": bool(value.get("flawless", false)), "stars": clampi(int(value.get("stars", 1)), 1, 3),
-		"base_cash": (100 + level * 5) if bonus else (50 + level * 5),
+		"base_cash": completion_cash(level, bonus),
 		"keys_before": clampi(int(value.get("keys_before", 0)), 0, 3),
 		"keys_after": clampi(int(value.get("keys_after", 0)), 0, 3),
 		"new_keys": clampi(int(value.get("new_keys", 0)), 0, 3)}
@@ -956,7 +1050,7 @@ func peak_skill_count(kind: String) -> int:
 func buy_peak_skill(kind: String) -> bool:
 	if not PEAK_SKILL_PRICES.has(kind):
 		return false
-	var price := int(PEAK_SKILL_PRICES[kind])
+	var price := peak_refill_price(kind)
 	if cash < price or peak_skill_count(kind) >= PEAK_SKILL_STOCK_LIMIT:
 		return false
 	cash -= price
@@ -986,7 +1080,7 @@ func peak_upgrade_price(kind: String, upgrade: String) -> int:
 	var level := peak_upgrade_level(kind, upgrade)
 	if level <= 0 or level >= PEAK_UPGRADE_MAX: return 0
 	var prices: Dictionary = PEAK_CAPACITY_PRICES if upgrade == "capacity" else PEAK_COVERAGE_PRICES
-	return int(prices[kind][level - 1])
+	return _price(int(prices[kind][level - 1]))
 
 func buy_peak_upgrade(kind: String, upgrade: String) -> bool:
 	var price := peak_upgrade_price(kind, upgrade)
@@ -1160,8 +1254,8 @@ func has_pending_streak_rewards() -> bool:
 
 func can_claim_streak_reward(kind: String) -> bool:
 	if kind not in ["cash", "diamonds", "key"] or int(streak_pending.get(kind, 0)) <= 0: return false
-	if kind == "cash": return cash <= MAX_STREAK_INTEGER - 100
-	if kind == "diamonds": return gems <= MAX_STREAK_INTEGER - 5
+	if kind == "cash": return cash <= MAX_STREAK_INTEGER - int(streak_milestones()[0].amount)
+	if kind == "diamonds": return gems <= MAX_STREAK_INTEGER - int(streak_milestones()[1].amount)
 	return can_accept_reward_key()
 
 func can_claim_streak_node(win: int) -> bool:
@@ -1188,7 +1282,9 @@ func claim_streak_reward(kind: String, selected_node: int = -1) -> Dictionary:
 	var before_board := locker_board.duplicate(true)
 	var before_pending := streak_pending.duplicate(true)
 	var before_nodes := streak_node_pending.duplicate(true)
-	var amount := 100 if kind == "cash" else (5 if kind == "diamonds" else 1)
+	var amount := 0
+	for milestone in streak_milestones():
+		if milestone.kind == kind: amount = int(milestone.amount)
 	match kind:
 		"cash": cash += amount
 		"diamonds": gems += amount
@@ -1273,14 +1369,13 @@ func _make_locker_board(seed_value: int = -1) -> void:
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	var locked: Array[String] = []
 	for id in catalogue.gallery_superiors():
-		if not catalogue.SUPERIOR_LOOKS.has(id): continue # Free-only looks have no paid locker slot.
 		if not is_superior_unlocked(id): locked.append(String(id))
 	var target := locked[roll.randi_range(0, locked.size() - 1)] if not locked.is_empty() else ""
 	var slot := roll.randi_range(0, 8) if not target.is_empty() else -1
 	# Save the replacement value with new boards so later price changes cannot
 	# silently change a queued reward. Older boards use their original values.
 	locker_board = {"reward_version": 2, "character_id": target, "character_slot": slot,
-		"replacement_value": int(catalogue.SUPERIOR_COSTS.get(target, 0)),
+		"replacement_value": character_price(target, true),
 		"amounts": amounts, "opened": [], "eligible": false}
 
 func _validated_locker_board(value: Variant) -> Dictionary:
@@ -1344,7 +1439,7 @@ func open_locker(index: int) -> Dictionary:
 		if int(locker_board.get("reward_version", 1)) >= 2:
 			var target := String(locker_board.get("character_id", ""))
 			var catalogue = load("res://scripts/game/ten_character_selection.gd")
-			if catalogue.SUPERIOR_LOOKS.has(target):
+			if catalogue.is_superior(target):
 				if not is_superior_unlocked(target):
 					superior_unlocks[target] = true
 					prize = {"index": index, "kind": "character", "amount": 1, "character_id": target}
@@ -1422,12 +1517,16 @@ func _validated_wheel_result(value: Variant) -> Dictionary:
 	if not (raw_index is int or raw_index is float): return {}
 	var i := int(raw_index)
 	if float(i) != float(raw_index) or i < 0 or i >= WHEEL_PRIZES.size(): return {}
-	var expected: Dictionary = WHEEL_PRIZES[i]
+	var tier := int(value.get("tier", 0))
+	if tier < 0 or tier > 19: return {}
+	var expected := wheel_prize(i, tier)
 	var raw_amount: Variant = value.get("amount", null)
 	if not (raw_amount is int or raw_amount is float): return {}
 	if float(raw_amount) != float(int(expected.amount)) or String(value.get("kind", "")) != String(expected.kind):
 		return {}
-	return {"day": last_wheel_day, "index": i, "kind": String(expected.kind), "amount": int(expected.amount)}
+	var result := {"day": last_wheel_day, "index": i, "kind": String(expected.kind), "amount": int(expected.amount)}
+	if value.has("tier"): result["tier"] = tier
+	return result
 
 func today_wheel_result() -> Dictionary:
 	if can_spin_wheel(): return {}
@@ -1448,7 +1547,7 @@ func claim_wheel(index: int) -> Dictionary:
 	if not can_spin_wheel():
 		return {}
 	var i := clampi(index, 0, WHEEL_PRIZES.size() - 1)
-	var prize: Dictionary = WHEEL_PRIZES[i]
+	var prize := wheel_prize(i)
 	var old_cash := cash
 	var old_gems := gems
 	var old_day := last_wheel_day
@@ -1458,7 +1557,7 @@ func claim_wheel(index: int) -> Dictionary:
 	else:
 		cash += int(prize.amount)
 	last_wheel_day = Time.get_date_string_from_system()
-	last_wheel_result = {"day": last_wheel_day, "index": i, "kind": String(prize.kind), "amount": int(prize.amount)}
+	last_wheel_result = {"tier": economy_tier(), "day": last_wheel_day, "index": i, "kind": String(prize.kind), "amount": int(prize.amount)}
 	# The reward, displayed result and daily entitlement are one atomic save. On failure the
 	# player may retry; no unsaved prize or consumed spin is displayed.
 	if not save_game():

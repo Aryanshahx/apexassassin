@@ -279,7 +279,7 @@ func _character_name(id: String) -> String:
 	return String(Choice.LOOK_LABELS.get(id, "Elite" if id == GameState.VAULT_CHARACTER else "Character"))
 
 func _character_art(id: String) -> Texture2D:
-	if Choice.SUPERIOR_LOOKS.has(id): return Choice.portrait(id)
+	if Choice.is_superior(id): return Choice.portrait(id)
 	if id == GameState.VAULT_CHARACTER: return SECRET_TEX
 	return DIAMOND_TEX
 
@@ -322,7 +322,7 @@ func _refresh_feature() -> void:
 	var legacy := int(board.get("reward_version", 1)) < 2
 	var target := GameState.VAULT_CHARACTER if legacy else String(board.get("character_id", ""))
 	feature_bonus.text = ""
-	if int(board.get("character_slot", -1)) < 0 or (not legacy and not Choice.SUPERIOR_LOOKS.has(target)):
+	if int(board.get("character_slot", -1)) < 0 or (not legacy and not Choice.is_superior(target)):
 		_show_runner(feature_art, "")
 		feature_art.texture = DIAMOND_TEX
 		feature_label.text = "DIAMOND VAULT"

@@ -1390,7 +1390,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	icon.name = "RunningCharacterWithEquippedWeapon"
 	icon.collection_card = true
 	icon.display_zoom = 1.38
-	icon.display_offset = Vector2(0, 5) if FiveLooks.free_roster else Vector2.ZERO
+	icon.display_offset = Vector2(0, 5) if FiveLooks.expanded_roster else Vector2.ZERO
 	icon.preview_idle = false
 	icon.configure(id, FiveLooks.read_selection().weapon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1419,7 +1419,7 @@ func _new_look_card(id: String, selected: bool) -> Control:
 	card.add_child(bonus)
 	var button := Button.new()
 	button.name = "EquipLook"
-	var amount := int(FiveLooks.SUPERIOR_COSTS.get(id, 0) if superior else FiveLooks.STANDARD_COSTS.get(id, 0))
+	var amount := GameState.character_price(id, superior)
 	button.text = "Equipped" if selected else ("Unlock %d" % amount if locked else "Equip")
 	button.disabled = selected
 	button.anchor_left = 0.48; button.anchor_right = 1.0
@@ -1443,10 +1443,10 @@ func _on_look_pressed(id: String) -> void:
 	if not FiveLooks.ACTIVE_STANDARDS.has(id) and not FiveLooks.gallery_superiors().has(id): return
 	if _collection_moved or Time.get_ticks_msec() < _collection_suppress_until:
 		return
-	if not FiveLooks.free_roster and FiveLooks.SUPERIOR_LOOKS.has(id) and not GameState.is_superior_unlocked(id):
+	if not FiveLooks.free_roster and FiveLooks.is_superior(id) and not GameState.is_superior_unlocked(id):
 		_confirm_superior(id)
 		return
-	if not FiveLooks.free_roster and FiveLooks.LOOKS.has(id) and not GameState.is_standard_unlocked(id):
+	if not FiveLooks.free_roster and FiveLooks.ACTIVE_STANDARDS.has(id) and not GameState.is_standard_unlocked(id):
 		_confirm_standard(id)
 		return
 	_equip_look(id)
@@ -1487,7 +1487,7 @@ func _show_purchase_confirmation(dialog: ConfirmationDialog) -> void:
 	_fit_purchase_confirmation.call_deferred(dialog)
 
 func _confirm_standard(id: String) -> void:
-	var price := int(FiveLooks.STANDARD_COSTS[id])
+	var price := GameState.character_price(id, false)
 	# Even when funds are short, use the same blue item-specific confirmation
 	# rather than a plain system dialog. Its Buy action is disabled.
 	var dialog := _make_purchase_confirmation("StandardPurchaseConfirmation", "Unlock character?", FiveLooks.LOOK_NAMES[id], id, false, price, "cash")
@@ -1513,7 +1513,7 @@ func _confirm_standard(id: String) -> void:
 	_show_purchase_confirmation(dialog)
 
 func _confirm_superior(id: String) -> void:
-	var price := int(FiveLooks.SUPERIOR_COSTS[id])
+	var price := GameState.character_price(id, true)
 	var dialog := _make_purchase_confirmation("SuperiorPurchaseConfirmation", "Unlock character?", FiveLooks.LOOK_NAMES[id], id, false, price, "diamonds")
 	if dialog == null: return
 	var handled := [false]
@@ -1635,7 +1635,7 @@ func _add_peak_skills(box: VBoxContainer) -> void:
 		panel.add_child(upgrade)
 		var refill := Button.new()
 		refill.name = "BuyGrenade" if kind == "grenade" else "BuySmoke"
-		var amount := int(GameState.PEAK_SKILL_PRICES[kind])
+		var amount := GameState.peak_refill_price(kind)
 		refill.text = "+ %d" % amount
 		refill.anchor_left = 1.0; refill.anchor_right = 1.0
 		refill.offset_left = -118; refill.offset_right = -10; refill.offset_top = 96; refill.offset_bottom = 192
@@ -1803,7 +1803,7 @@ func _buy_peak_skill(kind: String) -> void:
 	if is_instance_valid(active_purchase_confirmation) and not active_purchase_confirmation.is_queued_for_deletion():
 		return
 	if not GameState.PEAK_SKILL_PRICES.has(kind): return
-	var amount := int(GameState.PEAK_SKILL_PRICES[kind])
+	var amount := GameState.peak_refill_price(kind)
 	var item_name := "Hand Grenade" if kind == "grenade" else "Smoke"
 	if GameState.cash < amount:
 		_purchase_notice("SkillInsufficientFunds", "Not enough cash", "Need %d cash to buy %s." % [amount, item_name])
@@ -1872,7 +1872,7 @@ func _new_weapon_card(id: String, selected: bool) -> Control:
 	card.add_child(name_label)
 	var button := Button.new()
 	button.name = "EquipWeapon"
-	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
+	var price: Dictionary = GameState.weapon_price(id)
 	button.text = "Equipped" if selected else (str(int(price.amount)) if locked else "Equip")
 	button.disabled = selected
 	button.anchor_right = 1.0; button.anchor_top = 1.0; button.anchor_bottom = 1.0
@@ -1908,7 +1908,7 @@ func _on_new_weapon_pressed(id: String) -> void:
 	_equip_weapon(id)
 
 func _confirm_weapon(id: String) -> void:
-	var price: Dictionary = FiveLooks.WEAPON_PRICES[id]
+	var price: Dictionary = GameState.weapon_price(id)
 	var currency := String(price.currency)
 	var amount := int(price.amount)
 	var dialog := _make_purchase_confirmation("WeaponPurchaseConfirmation", "Unlock weapon?", FiveLooks.WEAPON_NAMES[id], id, true, amount, currency)
@@ -2024,7 +2024,7 @@ func _refresh_streak_screen(message: String = "") -> void:
 	var phase: int = wins % GameState.WIN_STREAK_CYCLE
 	var gap := 7
 	var next_label := ""
-	for milestone in GameState.WIN_STREAK_MILESTONES:
+	for milestone in GameState.streak_milestones():
 		if int(milestone.wins) <= phase: continue
 		gap = int(milestone.wins) - phase
 		var unit := "cash" if milestone.kind == "cash" else ("gems" if milestone.kind == "diamonds" else "key")
@@ -2042,7 +2042,7 @@ func _refresh_streak_screen(message: String = "") -> void:
 			if not GameState.streak_node_kind(win).is_empty():
 				counts[str(win)] = GameState.streak_node_count(win)
 				available[str(win)] = GameState.can_claim_streak_node(win)
-		streak_road.configure(GameState.win_streak, GameState.WIN_STREAK_MILESTONES, GameState.WIN_STREAK_CYCLE, counts, available)
+		streak_road.configure(GameState.win_streak, GameState.streak_milestones(), GameState.WIN_STREAK_CYCLE, counts, available)
 	_sync_streak_badge()
 
 func _claim_streak_node(win: int) -> void:
@@ -2379,7 +2379,11 @@ func _refresh_ad_ui() -> void:
 # The Stat Upgrades screen has been removed from navigation. Existing saved
 # upgrades remain in GameState and continue contributing their purchased stats.
 
-func _open_level_select() -> void:
+func _open_level_select(page: int = -1) -> void:
+	# Only instantiate one chapter on mobile.
+	if page < 0: page = (GameState.unlocked_level - 1) / 100
+	var first := page * 100 + 1
+	var last := mini(first + 99, GameState.TOTAL_LEVELS)
 	var box := _popup_base("Select Level")
 	var grid := GridContainer.new()
 	grid.columns = 5
@@ -2394,7 +2398,16 @@ func _open_level_select() -> void:
 	scroll.add_child(grid)
 	box.add_child(scroll)
 	collection_scroll = scroll
-	for i in range(1, GameState.TOTAL_LEVELS + 1):
+	var pages := HBoxContainer.new()
+	box.add_child(pages)
+	for delta_page in [-1, 0, 1]:
+		var nav := Button.new()
+		nav.custom_minimum_size = Vector2(150, 56)
+		nav.text = ["Previous", "%d–%d" % [first, last], "Next"][delta_page + 1]
+		nav.disabled = delta_page == 0 or (delta_page < 0 and first == 1) or (delta_page > 0 and last == GameState.TOTAL_LEVELS)
+		nav.pressed.connect(_open_level_select.bind(page + delta_page))
+		pages.add_child(nav)
+	for i in range(first, last + 1):
 		var b := Button.new()
 		var st := int(GameState.best_stars.get(str(i), 0))
 		b.text = str(i) + ("\n" + "★".repeat(st) if st > 0 else "")

@@ -9,7 +9,8 @@ const ORIGINAL_LOOKS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 # existing ownership records remain exactly as they were.
 const FREE_ADDED_LOOKS := ["tidal_ronin", "piper"]
 # Free access is independent from permanent ownership and paid locker rewards.
-static var free_roster := true
+static var expanded_roster := true
+static var free_roster := false
 const TRAIL_TEAM := ["russet", "nitro", "trek", "echo", "mei"]
 const NEW_STANDARDS := TRAIL_TEAM + ["buck", "snap", "zuri", "bandit", "pixel"]
 const SCOUTS := {
@@ -22,15 +23,15 @@ const BASE_STANDARDS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 # Keep the legacy purchase catalogue and its save slots independent.
 const FREE_STANDARDS := BASE_STANDARDS + NEW_STANDARDS
 static var ACTIVE_STANDARDS: Array:
-	get: return FREE_STANDARDS if free_roster else BASE_STANDARDS
+	get: return FREE_STANDARDS if expanded_roster else BASE_STANDARDS
 const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk", "reef", "hollow", "bamboo", "hornet", "marsh", "astral", "relay", "crag"]
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
 # Existing owners retain every look. New players unlock Standard looks with
 # cash; Superior prices are deliberately higher than the previous 20–60.
-const STANDARD_COSTS := {"standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400, "tidal_ronin": 0, "piper": 0}
-const SUPERIOR_COSTS := {"crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360, "reef": 240, "hollow": 240, "bamboo": 300, "hornet": 300, "marsh": 360, "astral": 360, "relay": 360, "crag": 360}
+const STANDARD_COSTS := {"russet": 2200, "nitro": 4200, "trek": 3200, "echo": 1500, "mei": 1650, "buck": 700, "snap": 750, "zuri": 850, "bandit": 950, "pixel": 1050, "standard": 0, "shadow": 600, "speed_10": 900, "health_10": 1200, "speed_20": 1800, "health_20": 2400, "speed_30": 3300, "health_30": 4500, "speed_40": 6000, "health_40": 8400, "tidal_ronin": 0, "piper": 0}
+const SUPERIOR_COSTS := {"vesper": 250, "volt": 250, "asp": 320, "fathom": 320, "hex": 400, "anpu": 400, "crimson_blade": 120, "frost_tech": 120, "gold_knight": 180, "yellow_goggles": 180, "green_ghillie": 240, "blue_swat": 240, "purple_reaper": 300, "red_samurai": 300, "neon_cyber": 360, "warrior_monk": 360, "reef": 240, "hollow": 240, "bamboo": 300, "hornet": 300, "marsh": 360, "astral": 360, "relay": 360, "crag": 360}
 # A queued old locker must retain the replacement reward promised at creation.
 const LEGACY_SUPERIOR_COSTS := {"crimson_blade": 40, "frost_tech": 40, "gold_knight": 60, "yellow_goggles": 60, "green_ghillie": 80, "blue_swat": 80, "purple_reaper": 100, "red_samurai": 100, "neon_cyber": 120, "warrior_monk": 120}
 const WEAPONS := ["knife", "combat_knife", "karambit", "energy_sword", "dagger", "cleaver", "mace", "battle_axe", "spear", "trident", "lightning_blade", "flame_sword", "shadow_blade", "plasma_blade", "toxic_blade", "chainsaw", "scythe", "hammer", "magic_staff", "ninja_sword", "icefall", "auger", "sakura", "snapjaw", "starfork"]
@@ -107,10 +108,10 @@ const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_
 static func limb_set(look: String) -> String:
 	return LIMBS[SUPERIOR_LOOKS.find(look)]
 
-# Free gallery champions specialize in one stat. Preserve legacy paid balance.
+# Gallery champions specialize in one stat. Preserve legacy paid balance.
 static func _multiplier(look: String, values: Dictionary) -> float:
 	var base := float(values.get(look, 1.0))
-	return base + 0.25 if free_roster and SUPERIOR_LOOKS.has(look) and base > 1.0 else base
+	return base + 0.25 if expanded_roster and SUPERIOR_LOOKS.has(look) and base > 1.0 else base
 
 static func speed_multiplier(look: String) -> float:
 	return _multiplier(look, SPEED_MULTIPLIERS)
@@ -125,21 +126,21 @@ static func bonus_label(look: String) -> String:
 		return "+%d%% HEALTH" % roundi((health_multiplier(look) - 1.0) * 100.0)
 	return "NO BONUS"
 
-# Keep the paid catalogue for legacy saves. Free play reuses sixteen save slots, preserving existing ownership.
+# Keep the paid catalogue for legacy saves. The expanded gallery reuses sixteen save slots, preserving existing ownership.
 const FEATURED := "gold_knight"
 
 const NEW_CHAMPIONS := ["vesper", "volt", "asp", "fathom", "hex", "anpu"]
 const CHAMPIONS := [FEATURED, "marsh", "hollow", "relay", "astral", "hornet", "bamboo", "yellow_goggles", "reef", "blue_swat", "crag", "crimson_blade", "frost_tech", "green_ghillie", "red_samurai", "purple_reaper"] + NEW_CHAMPIONS
 
 static func gallery_superiors() -> Array:
-	return CHAMPIONS if free_roster else SUPERIOR_LOOKS
+	return CHAMPIONS if expanded_roster else SUPERIOR_LOOKS
 
 static func playable(look: String) -> String:
-	if free_roster and SUPERIOR_LOOKS.has(look) and not CHAMPIONS.has(look): return FEATURED
+	if expanded_roster and SUPERIOR_LOOKS.has(look) and not CHAMPIONS.has(look): return FEATURED
 	return look
 
 static func is_superior(look: String) -> bool:
-	return SUPERIOR_LOOKS.has(look) or (free_roster and NEW_CHAMPIONS.has(look))
+	return SUPERIOR_LOOKS.has(look) or (expanded_roster and NEW_CHAMPIONS.has(look))
 
 static func visible_slot(look: String) -> String:
 	return playable(look) if ACTIVE_STANDARDS.has(look) or is_superior(look) else "standard"
@@ -180,7 +181,7 @@ static func _legacy_selection_exists() -> bool:
 static func _saved_standard_unlocked(id: String) -> bool:
 	if id == "standard" or FREE_ADDED_LOOKS.has(id):
 		return true
-	if not LOOKS.has(id):
+	if not STANDARD_COSTS.has(id):
 		return false
 	var saved := _read_json("user://apex_save_v3.json")
 	if saved.is_empty():
@@ -199,9 +200,9 @@ static func resolve_weapon(id: String) -> String:
 
 static func _can_equip_look(id: String) -> bool:
 	if free_roster and (ACTIVE_STANDARDS.has(id) or is_superior(id)): return true
-	if SUPERIOR_LOOKS.has(id):
+	if is_superior(id):
 		return _saved_superior_unlocked(id)
-	return LOOKS.has(id) and _saved_standard_unlocked(id)
+	return STANDARD_COSTS.has(id) and _saved_standard_unlocked(id)
 
 static func legacy_equipped_weapon() -> String:
 	# No old save kept a complete ownership list: retain only the actual last

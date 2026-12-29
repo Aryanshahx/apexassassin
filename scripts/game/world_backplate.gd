@@ -82,8 +82,8 @@ func setup(lv: Node2D, cover_layer: bool = false) -> void:
     level = lv
     cover_only = cover_layer
     bay = int(level.data.get("id", 0))
-    campaign = bay >= 1 and bay <= 100 and level.get("is_bonus_level") != true
-    pier = bay >= 1 and bay <= 100
+    campaign = bay >= 1 and bay <= 2000 and level.get("is_bonus_level") != true
+    pier = bay >= 1 and bay <= 2000
     biome = (bay - 1 + (0 if campaign else 2)) % SURFACES.size() if pier else 0
     theme = str(level.data.get("theme", "warehouse"))
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR

@@ -111,11 +111,11 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.free_roster and slot in ["russet", "asp", "hollow", "bamboo", "purple_reaper", "buck"]):
+	if slot == "speed_10" or (Choice.expanded_roster and slot in ["russet", "asp", "hollow", "bamboo", "purple_reaper", "buck"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.free_roster and slot in ["nitro", "volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
+	elif slot == "speed_20" or (Choice.expanded_roster and slot in ["nitro", "volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
-	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.free_roster and Choice.CHAMPIONS.has(slot)):
+	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.expanded_roster and Choice.CHAMPIONS.has(slot)):
 		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper", "mei", "echo"]
 		costume = PARTS16["tidal_ronin"].duplicate()
 		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
@@ -134,10 +134,10 @@ func setup_equipped(kind: String) -> void:
 func setup(kind: String, _role: String = "player") -> void:
 	if visual != null:
 		return
-	if costume.is_empty() and Choice.free_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind)):
+	if costume.is_empty() and Choice.expanded_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind)):
 		setup_equipped(kind)
 		return
-	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.free_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind))) else "standard"
+	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.expanded_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind))) else "standard"
 	visual = Node2D.new()
 	visual.name = "TenCharacterVisual"
 	# Legacy art faces left; the supplied art faces right. Both rest facing up

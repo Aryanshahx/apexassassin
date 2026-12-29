@@ -182,7 +182,7 @@ func _run() -> void:
 	check(home.card_art.rig.current_look == target and home.card_art.rig.moving, "home displays the actually equipped Superior")
 
 	# With every Superior owned, new boards still award diamonds everywhere.
-	for id in Choice.SUPERIOR_LOOKS: gs.superior_unlocks[id] = true
+	for id in Choice.gallery_superiors(): gs.superior_unlocks[id] = true
 	gs._make_locker_board(64001)
 	check(int(gs.locker_board.character_slot) == -1 and str(gs.locker_board.character_id).is_empty(), "all-owned boards do not duplicate a character")
 	check(not gs.locker_ready() and gs.open_locker(0).is_empty(), "another new board is also gated until a win")

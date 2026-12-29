@@ -37,7 +37,7 @@ func swipe(at: Vector2, delta: Vector2) -> void:
 
 func _run() -> void:
 	# Exercise the complete archived catalogue, including paid save migrations.
-	Choice.free_roster = false
+	Choice.expanded_roster = false
 	var sandbox := OS.get_environment("APEX_REDSCARF_TEST_ROOT").simplify_path()
 	if sandbox in ["", "/"] or not OS.get_user_data_dir().simplify_path().begins_with(sandbox + "/"):
 		printerr("Refusing test outside its disposable user-data root")

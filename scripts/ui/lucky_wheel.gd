@@ -347,7 +347,7 @@ func _draw_dial() -> void:
 		dial.draw_colored_polygon(inner, Color(1, 1, 1, 0.08))
 		dial.draw_line(Vector2.ZERO, Vector2.from_angle(a0) * RADIUS, Color("2a0e24"), 7.0, true)
 		var mid := a0 + seg * 0.5
-		var prize: Dictionary = GameState.WHEEL_PRIZES[i]
+		var prize: Dictionary = GameState.wheel_prize(i)
 		var text := str(int(prize.amount))
 		var layout := _prize_layout(mid, int(prize.amount))
 		var icon: Texture2D = GEM_ICON if String(prize.kind) == "gems" else CASH_ICON

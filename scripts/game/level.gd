@@ -1174,9 +1174,11 @@ func _build_guards() -> void:
 		var profile: Dictionary = ENEMY_PROFILES[variant]
 		var kind := "elite" if variant in ["heavy", "soldier", "swat", "bomber", "shield", "boss"] else "guard"
 		# Keep authored enemy counts and the existing level scaling.
-		var difficulty := float(int(data.id) - 1) / 99.0
-		var damage_scale := (1.0 + float(int(data.id) - 1) * 0.0055) * ENEMY_DAMAGE_MULTIPLIER
-		var extra_armor := int((int(data.id) - 1) / 40)
+		var rank := float(mini(int(data.id), 100) - 1)
+		var late := clampf((int(data.id) - 100) / 1900.0, 0.0, 1.0)
+		var difficulty := rank / 99.0 + late * 1.5
+		var damage_scale := (1.0 + rank * 0.0055 + late * 0.45) * ENEMY_DAMAGE_MULTIPLIER
+		var extra_armor := int(rank / 40) + int(late * 3)
 		var rig := ActorRigScript.new()
 		rig.setup(variant, "guard")
 		rig.scale = Vector2.ONE * (0.98 if kind == "elite" else 0.92)
