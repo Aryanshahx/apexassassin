@@ -46,10 +46,10 @@ func run() -> void:
 	check(gs.streak_30_pending == 0, "a pre-30 legacy streak does not invent the nine-key reward")
 
 	# Published prices, caps, invalid choices, no stock loss and save recovery.
-	gs.cash = 20000; gs.peak_stock = {"grenade":12,"smoke":7}
+	gs.cash = 30000; gs.peak_stock = {"grenade":12,"smoke":7}
 	gs.peak_capacity_level = {"grenade":1,"smoke":1}; gs.peak_coverage_level = {"grenade":1,"smoke":1}
 	check(gs.save_game(), "fresh upgrade fixture saved")
-	var prices := {"grenade":{"capacity":[1200,2400],"coverage":[1800,3600]},"smoke":{"capacity":[900,1800],"coverage":[1350,2700]}}
+	var prices := {"grenade":{"capacity":[1800,3600],"coverage":[2700,5400]},"smoke":{"capacity":[1350,2700],"coverage":[2025,4050]}}
 	for kind in ["grenade","smoke"]:
 		for upgrade in ["capacity","coverage"]:
 			for step in range(2):

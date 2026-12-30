@@ -10,6 +10,8 @@ const WARN := 1.30
 const SENSOR := 88.0
 const LINGER := 2.2
 const REARM := 4.5
+var enabled := true
+var approach := Vector2.DOWN * 67.0
 var arriving := true
 var entry := Vector2.ZERO
 var age := 0.0
@@ -90,14 +92,17 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 	if arriving:
 		# Only offset the art during the opening run. Input immediately takes over.
 		var u := 1.0 if moved or level.attack_target16 >= 0 else smoothstep(0.0, 0.82, age)
-		level.player_rig.position = level.player_pos + Vector2.DOWN * (1.0 - u) * 67.0
+		level.player_rig.position = level.player_pos + approach * (1.0 - u)
 		level.player_rig.modulate.a = 1.0 if u >= 1.0 else smoothstep(0.0, 0.36, age)
 		if is_instance_valid(level.player_health_anchor): level.player_health_anchor.modulate.a = smoothstep(0.6,1.0,u)
-		if u < 1.0: level.player_rig.set_moving(true)
+		if u < 1.0:
+			level.player_face = (-approach).angle()
+			level.player_rig.rotation = level.player_face + PI/2
+			level.player_rig.set_moving(true)
 		arriving = u < 1.0
 	active = active or moved
 	if age <= 1.55 + dt: queue_redraw()
-	if level.is_bonus_level: return
+	if not enabled or level.is_bonus_level: return
 	queue_redraw()
 	cooldown = maxf(0.0, cooldown - dt)
 	if not beam.is_finite():

@@ -98,7 +98,7 @@ func _run() -> void:
 		return
 	for kind in by_type:
 		var base: float = lv.ENEMY_PROFILES[kind].interval
-		check(is_equal_approx(by_type[kind].shot_interval, base * 0.92 / 1.30), kind + " level 100 fires 30 percent faster")
+		check(is_equal_approx(by_type[kind].shot_interval, base * 0.92 / (1.30 * 1.40)), kind + " level 100 uses the increased fire rate")
 	var fx = lv.arrival_fx
 	fx.enter(lv.player_pos)
 	var visited_sectors := {}

@@ -139,7 +139,7 @@ func _run() -> void:
 	lv.attack_cd = 0.0
 	stop_audio(sfx)
 	lv.hunt_target = 0; lv._auto_attack()
-	check(source.alive, "rear melee waits for impact before the takedown")
+	check(not source.alive, "rear melee resolves on contact")
 	lv._advance_melee16(0.4)
 	check(not source.alive, "real rear melee performs the timed takedown")
 	check(witness.state == lv.GState.ALERT and fourth.state == lv.GState.ALERT, "nearby guards immediately chase after even a stealth takedown")

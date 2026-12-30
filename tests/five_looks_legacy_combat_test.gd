@@ -120,7 +120,7 @@ func _run() -> void:
 	var known: Vector2 = g.last_seen
 	check(known.distance_to(lv.player_pos) < 0.01 and g.chase_left >= 7.0, "sighting records last-known position and individual pursuit time")
 
-	# Insert genuine LOS-blocking cover. v0.6.6 deliberately pursues the live
+	# Insert genuine LOS-blocking cover. Guards lose sight of the
 	# player after alarm, but must never aim or shoot through the wall.
 	var wall := Rect2(origin + Vector2(75, -60), Vector2(16, 120))
 	lv.blocking_rects.append(wall)
@@ -139,7 +139,7 @@ func _run() -> void:
 		raised_hidden = raised_hidden or g.rig.guard_aim_target != 0.0
 	check(not lv._los(g.pos, lv.player_pos), "test player is really hidden behind cover")
 	check(stayed_alert and g.chase_left > 6.0, "guard keeps pursuing briefly instead of instantly giving up")
-	check(tracked_hidden, "the alarm follows the live position behind cover")
+	check(not tracked_hidden, "the alarm remembers the last sighting behind cover")
 	check(not raised_hidden and lv.bullets.is_empty(), "guard stops aiming and firing as soon as sight is lost")
 	g.rig._process(0.4)
 	check(is_zero_approx(g.rig.guard_aim_amount) and is_equal_approx(g.rig.art.rotation, PI), "aim state clears after sight loss while the supplied still is intact")
@@ -149,10 +149,10 @@ func _run() -> void:
 	g.path.clear()
 	g.pi = 0
 	lv.player_pos = origin + Vector2(0, 500)
-	var previous_distance: float = g.pos.distance_to(lv.player_pos)
+	var previous_distance: float = g.pos.distance_to(known)
 	for frame in range(60):
 		lv._update_guards(1.0 / 60.0)
-	check(g.pos.distance_to(lv.player_pos) < previous_distance - 50.0, "out-of-range guard physically pursues the live player")
+	check(g.pos.distance_to(known) < previous_distance - 50.0, "out-of-range guard investigates last sighting")
 	check(lv.bullets.is_empty() and g.rig.guard_aim_target == 0.0, "pursuit never fires at an unseen player")
 
 	# No new sighting or gunfire: chase expires into search, then patrol.
@@ -162,12 +162,13 @@ func _run() -> void:
 	_reset(other, origin + Vector2(160, 0), lv.GState.ALERT)
 	g.speed = 0.0
 	other.speed = 0.0
+	g.last_seen = known; other.last_seen = known
 	lv.player_pos = origin + Vector2(0, 500)
 	lv.bullets.clear()
 	for frame in range(200):
 		lv._update_guards(0.05)
 	check(g.state != lv.GState.ALERT and other.state != lv.GState.ALERT, "both guards leave active pursuit after ten seconds without a sightline")
-	check(g.last_seen.distance_to(lv.player_pos) < 0.01 and other.last_seen.distance_to(lv.player_pos) < 0.01, "both remembered the moving target while pursuit lasted")
+	check(g.last_seen == known and other.last_seen == known, "both kept the last confirmed report")
 	check(lv.bullets.is_empty(), "out-of-range pursuers do not shoot")
 	for frame in range(70):
 		lv._update_guards(0.05)

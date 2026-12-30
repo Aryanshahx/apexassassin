@@ -93,5 +93,5 @@ func _draw() -> void:
 	draw_circle(badge,45,Color.WHITE)
 	draw_circle(badge,41,Color("ed315f"))
 	caption(badge+Vector2(0,10),"%d/5" % count,28)
-	var detail := "+40% SPEED" if item=="jackal" else "+75% HEALTH" if item=="nautilus" else "ORBITAL CUT" if item=="orbit_disc" else "PIERCING THRUST"
+	var detail := "+40% SPEED" if item=="jackal" else "+75% HEALTH" if item=="nautilus" else "HITS 2 NEARBY" if item=="orbit_disc" else "+50% REACH"
 	caption(Vector2(170,252),detail,22)

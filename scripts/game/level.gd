@@ -96,6 +96,8 @@ const GUARD_AVOID_HOLD := 0.55
 const PLAYER_SCALE := 2.05 * 1.08
 const SHOT_ALERT_RADIUS := 420.0
 const ArrivalFX := preload("res://scripts/game/arrival_and_strikes.gd")
+const Gate := preload("res://scripts/game/map_gate.gd")
+var gates: Array[Gate] = []
 var arrival_fx: ArrivalFX
 const PLAYER_HIT_RADIUS := 16.0
 const PLAYER_LIGHT_RADIUS := 22.0
@@ -172,7 +174,6 @@ var attack_cd := 0.0
 # A melee strike is wind-up/impact/recovery, not an instant hidden kill.
 # State is attempt-local; it is never written to the player's save.
 const PLAYER_TURN_RATE16 := 1080.0 * PI / 180.0
-const MELEE_IMPACT16 := 0.15
 var attack_target16 := -1
 var rear_strike16 := false
 var attack_started16 := false
@@ -345,6 +346,8 @@ func _ready() -> void:
 	add_child(map_grass)
 	add_child(arrival_fx)
 	arrival_fx.enter(player_pos)
+	arrival_fx.enabled = not is_bonus_level and (map_number - 1) % 3 == 0
+	_install_gates(map_number)
 	player_rig.modulate.a = 0.0
 	peak_visual = PeakSkillVisuals.new()
 	peak_visual.setup(self)
@@ -363,6 +366,24 @@ func _ready() -> void:
 		call_deferred("_show_locker")
 	if is_bonus_level:
 		hint.text = "BONUS LEVEL — ENEMIES CANNOT DAMAGE YOU"
+		var banner := Label.new()
+		banner.name = "BonusIntro"
+		banner.text = "BONUS LEVEL"
+		banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		banner.add_theme_font_override("font",PAUSE_FONT)
+		banner.add_theme_font_size_override("font_size",86)
+		banner.add_theme_color_override("font_color",Color("ffdf47"))
+		banner.add_theme_color_override("font_outline_color",Color("331649"))
+		banner.add_theme_constant_override("outline_size",16)
+		hud.add_child(banner)
+		banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		banner.position.y = 340
+		var intro := banner.create_tween()
+		intro.tween_property(banner,"position:y",285.0,0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		intro.tween_interval(1.6)
+		intro.tween_property(banner,"modulate:a",0.0,0.4)
+		intro.tween_callback(banner.queue_free)
 	elif GameState.current_level == 1:
 		hint.text = "Tap to move  •  Tap a guard to hunt  •  Hide in grass"
 		var tw := create_tween()
@@ -485,6 +506,8 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	_refresh_wallet()
 
 func _load_level(n: int) -> void:
+	for gate in gates: gate.queue_free()
+	gates.clear()
 	data = GameState.level_data(n)
 	if data.is_empty():
 		return
@@ -1045,6 +1068,45 @@ func _player_max_health() -> float:
 func _player_speed() -> float:
 	return GameState.player_speed() * FiveLookSelection.speed_multiplier(active_look) * (0.68 if shock_slow_left > 0.0 else 1.0)
 
+func _install_gates(number: int) -> void:
+	var cell := _to_cell(player_pos)
+	var region := int(region_by_cell.get(cell,-1))
+	var approach := Vector2.DOWN * 12
+	for axis in [Vector2.DOWN,Vector2.RIGHT,Vector2.LEFT,Vector2.UP]:
+		for distance in [80.0,64.0,48.0,32.0]:
+			var start: Vector2 = player_pos + axis*distance
+			if distance > approach.length() and region_by_cell.get(_to_cell(start),-2)==region and _los(player_pos,start):
+				approach = axis*distance
+				break
+	arrival_fx.approach = approach
+	var door := Gate.new()
+	door.install(self,player_pos+approach*0.57,approach.normalized(),Gate.Kind.AUTO,true)
+	gates.append(door)
+	if region < 0: return
+	var cells: Array = walkable_regions[region]
+	for n in cells.size():
+		var c: Vector2i = cells[(number*37+n)%cells.size()]
+		var pos := _cell_center(c.x,c.y)
+		if pos.distance_to(player_pos)<185 or in_grass(pos): continue
+		var clear := true
+		for gate in gates:
+			if pos.distance_to(gate.position)<225: clear = false
+		if not clear: continue
+		for axis in [Vector2i.DOWN,Vector2i.RIGHT]:
+			if region_by_cell.get(c+axis,-2)!=region or region_by_cell.get(c-axis,-2)!=region: continue
+			var across := Vector2i(axis.y,axis.x)
+			if region_by_cell.has(c+across*2) and region_by_cell.has(c-across*2): continue
+			var gate := Gate.new()
+			gate.install(self,pos,Vector2(axis),(number+gates.size()-2)%4)
+			gates.append(gate)
+			break
+		if gates.size()>=4: break
+
+func _gate_blocks(a: Vector2,b: Vector2) -> bool:
+	for gate in gates:
+		if gate.blocks(a,b): return true
+	return false
+
 func _build_player() -> void:
 	var appearance := FiveLookSelection.read_selection()
 	active_look = FiveLookSelection.playable(appearance.look)
@@ -1199,7 +1261,7 @@ func _build_guards() -> void:
 		add_child(mark)
 		guards.append({
 			"id": index, "variant": variant, "weapon": String(profile.weapon), "diamond_carrier": index == diamond_carrier, "shot_damage": float(profile.damage) * damage_scale,
-			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08) / 1.30, "spread": float(profile.spread),
+			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08) / (1.30 * 1.40), "spread": float(profile.spread),
 			"shots_fired": 0, "mark": mark,
 			"pos": rig.position, "home_pos": rig.position, "face": deg_to_rad(float(g.face)),
 			"route": route, "ri": 0, "wait": rng.randf_range(0.0, 1.2),
@@ -1208,7 +1270,7 @@ func _build_guards() -> void:
 			"state": GState.PATROL, "alert": 0.0, "shoot": 0.0, "burst": 0,
 			"alive": true, "path": PackedVector2Array(), "pi": 0,
 			"last_seen": Vector2.ZERO, "search_t": 0.0, "rig": rig,
-			"speed": float(profile.speed), "vision": float(profile.vision),
+			"speed": float(profile.speed) * 1.40, "vision": float(profile.vision),
 			"roam_target": Vector2.ZERO, "roam_valid": false,
 			"blocked_t": 0.0, "avoid_side": 1.0, "avoid_time": 0.0,
 			"avoid_direction": Vector2.ZERO, "walk_hold": 0.0, "sees_player": false,
@@ -1502,7 +1564,11 @@ func _physics_process(delta: float) -> void:
 			_path_to(drag_target)
 	_update_hunt()
 	var before_step := player_pos
-	_move_player(delta)
+	# Queue early taps until the runner has passed the entrance.
+	if not is_instance_valid(arrival_fx) or not arrival_fx.arriving or arrival_fx.age >= 0.65 or player_pos != arrival_fx.entry:
+		_move_player(delta)
+	else:
+		for gate in gates: gate.tick(self,delta)
 	if is_instance_valid(arrival_fx):
 		arrival_fx.tick(self, delta, before_step != player_pos)
 		if finished: return
@@ -1510,13 +1576,11 @@ func _physics_process(delta: float) -> void:
 	if locker_ui != null:
 		return
 	# Commit a passing backstab before the contact check can trigger a shot.
-	if not player_path.is_empty() and hunt_target < 0:
+	if not player_path.is_empty() or hunt_target >= 0:
 		_auto_attack()
 		if finished: return
 	_update_guards(delta)
 	if is_instance_valid(arrival_fx): arrival_fx.sync_glows(self)
-	if finished: return
-	_advance_melee16(delta)
 	if finished: return
 	_auto_attack()
 	if finished: return
@@ -1540,11 +1604,11 @@ func _update_hunt() -> void:
 		_path_to(g.pos)
 
 func _move_player(delta: float) -> void:
+	for gate in gates: gate.tick(self,delta)
 	var speed: float = _player_speed()
 	var before := player_pos
-	# During aim and the hit wind-up the feet are planted: turning the body and
-	# walking sideways cannot occur at the same time.
-	var time_left := maxf(0.0, delta) if attack_target16 < 0 else 0.0
+	# Attack animation never consumes walking time.
+	var time_left := maxf(0.0, delta)
 	while player_path.size() > 0 and time_left > 0.000001 and speed > 0.0:
 		var target: Vector2 = player_path[0]
 		var d := player_pos.distance_to(target)
@@ -1567,6 +1631,7 @@ func _move_player(delta: float) -> void:
 		if not _los(player_pos, next):
 			player_path.clear()
 			break
+		if _gate_blocks(player_pos,next): break
 		player_pos = next
 		time_left -= step / speed
 		if d <= step + 0.001: player_path.remove_at(0)
@@ -1889,9 +1954,12 @@ func _cancel_melee16() -> void:
 
 # Attack only an actual obstruction ahead. Preserve the destination (including
 # a farther tapped guard) so the run continues when the swing finishes.
+func _weapon_reach() -> float:
+	return GameState.attack_range() * (1.5 if player_rig.current_weapon == "stingray" else 1.0)
+
 func _route_intercept() -> int:
 	if player_path.is_empty(): return -1
-	var nearest := GameState.attack_range()
+	var nearest := _weapon_reach()
 	var picked := -1
 	var start := player_pos
 	var walked := 0.0
@@ -1906,7 +1974,7 @@ func _route_intercept() -> int:
 			var along := offset.dot(axis)
 			if along <= 0.0 or along > length or walked + along >= nearest: continue
 			if absf(offset.cross(axis)) > GUARD_TOUCH_RADIUS * absf(g.rig.scale.x): continue
-			if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos,g.pos): continue
+			if player_pos.distance_to(g.pos) >= _weapon_reach() or not _los(player_pos,g.pos): continue
 			nearest = walked + along
 			picked = i
 		walked += length
@@ -1914,62 +1982,27 @@ func _route_intercept() -> int:
 		start = waypoint
 	return picked
 
+# Speed, tracer colour, length and calibre per loadout.
+const AMMO := {
+	"guard":[660,"ffda54",15,3], "soldier":[735,"ff8032",22,4], "officer":[810,"d5e7ff",12,2],
+	"heavy":[620,"ff5328",28,5], "swat":[700,"ffd3a6",8,3], "sniper":[660,"ff97be",46,2],
+	"medic":[555,"8bff90",18,3], "engineer":[590,"51edff",29,3], "bomber":[430,"ff9932",13,6],
+	"shield":[605,"65acff",14,4], "mutant":[485,"bbff34",20,5], "boss":[520,"fc4582",26,7]
+}
+
 func _auto_attack() -> void:
-	if attack_cd > 0.0 or attack_target16 >= 0 or finished:
+	if finished:
 		return
 	var best := _route_intercept()
 	if best < 0: best = hunt_target
 	if best < 0 or best >= guards.size(): return
 	var target: Dictionary = guards[best]
-	if not target.alive or player_pos.distance_to(target.pos) >= GameState.attack_range(): return
-	if not _los(player_pos, target.pos): return
-	attack_target16 = best
-	rear_strike16 = _behind_guard(guards[best])
-	attack_started16 = false
-	attack_elapsed16 = 0.0
-	# Starting at zero time cannot turn faster than the per-frame rate.
-	_advance_melee16(0.0)
-
-func _advance_melee16(delta: float) -> void:
-	if attack_target16 < 0: return
-	if finished or attack_target16 >= guards.size() or not guards[attack_target16].alive:
-		_cancel_melee16()
-		return
-	var g: Dictionary = guards[attack_target16]
-	if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos, g.pos):
-		_cancel_melee16()
-		return
-	var time_left := maxf(0.0, delta)
-	if not attack_started16:
-		var aim: float = (g.pos - player_pos).angle()
-		var difference := angle_difference(player_face, aim)
-		var turn_time := absf(difference) / PLAYER_TURN_RATE16
-		var used := minf(turn_time, time_left)
-		if turn_time > 0.000001:
-			player_face = wrapf(player_face + signf(difference) * used * PLAYER_TURN_RATE16, -PI, PI)
-		player_rig.rotation = player_face + PI / 2
-		time_left -= used
-		if used + 0.000001 < turn_time: return
-		player_face = aim
-		player_rig.rotation = player_face + PI / 2
-		attack_started16 = true
-		attack_elapsed16 = 0.0
-		attack_cd = GameState.attack_cooldown() * 0.5
-		player_rig.set_moving(false)
-		player_rig.play_anim("attack", true)
-	# The animation and this impact use the same configurable speed factor.
-	attack_elapsed16 += time_left * player_rig.attack_speed16
-	# Face-to-face contact lands on the first aligned frame. The swing
-	# continues visually. A rear strike retains its timed impact.
-	var frontal := not rear_strike16 and Vector2.from_angle(g.face).dot(player_pos - Vector2(g.pos)) >= 0.0
-	if not frontal and attack_elapsed16 + 0.000001 < MELEE_IMPACT16: return
-	var index := attack_target16
-	var started_behind := rear_strike16
-	_cancel_melee16()  # Clear before signals/win transitions can re-enter.
-	if index >= guards.size() or not g.alive: return
-	if player_pos.distance_to(g.pos) >= GameState.attack_range() or not _los(player_pos, g.pos): return
-	# Keep the existing one-hit and silent-backstab rules and all loot saves.
-	var from_behind := started_behind or _behind_guard(g)
+	if not target.alive or player_pos.distance_to(target.pos) >= _weapon_reach(): return
+	if not _los(player_pos, target.pos) or _gate_blocks(player_pos,target.pos): return
+	var index := best
+	var g := target
+	var from_behind := _behind_guard(g)
+	player_rig.play_anim("attack", true)
 	var unaware: bool = g.state != GState.ALERT
 	strike_point = g.pos
 	strike_angle = (strike_point - player_pos).angle()
@@ -1981,6 +2014,23 @@ func _advance_melee16(delta: float) -> void:
 	if from_behind and unaware: backstabs += 1
 	g.hp = 0
 	_kill_guard(index, from_behind and unaware)
+
+	if player_rig.current_weapon == "orbit_disc" and not finished:
+		var second := -1
+		var radius := 64.0
+		for i in guards.size():
+			if not guards[i].alive: continue
+			var gap := strike_point.distance_to(guards[i].pos)
+			if gap < radius and _los(strike_point, guards[i].pos) and _los(player_pos, guards[i].pos):
+				second = i
+				radius = gap
+		if second >= 0:
+			guards[second].hp = 0
+			_kill_guard(second)
+
+func _advance_melee16(_delta: float) -> void:
+	# Legacy callers can advance time without applying a second hit.
+	pass
 
 func _kill_guard(index: int, silent := false) -> void:
 	var g: Dictionary = guards[index]
@@ -2522,12 +2572,13 @@ func _update_guards(delta: float) -> void:
 					g.blocked_t = 0.0
 					g.path.clear()
 			GState.ALERT:
-				# Pursue the moving player for a bounded time after sight is lost.
+				# Search the last confirmed location on arrival or timeout.
 				# A fresh sighting or actual alarm resets the timer; without either,
 				# search and eventually resume patrol instead of alerting forever.
 				if not sees:
 					g.chase_left = maxf(0.0, float(g.chase_left) - delta)
-					if g.chase_left <= 0.0:
+					var reached: bool = not in_grass(g.last_seen) and g.pos.distance_to(_pursuit_goal(g, g.last_seen)) <= 0.5
+					if g.chase_left <= 0.0 or reached:
 						g.state = GState.SEARCH
 						g.search_t = _search_duration(g)
 						g.path.clear()
@@ -2536,10 +2587,6 @@ func _update_guards(delta: float) -> void:
 						g.avoid_time = 0.0
 						g.yield_partner = -1
 						g.rig.set_aiming(false)
-					elif clear_view:
-						# Preserve the existing short live chase outside grass/smoke; inside,
-						# pursue only the last position actually known to the guard.
-						g.last_seen = player_pos
 				var target_angle: float = (player_pos - g.pos).angle()
 				if sees and g.state == GState.ALERT:
 					g.face = target_angle if first_contact else lerp_angle(g.face, target_angle, minf(1.0, delta * 10))
@@ -2557,6 +2604,8 @@ func _update_guards(delta: float) -> void:
 						_sweep_grass(g)
 					var entering_grass := not sees and (bool(g.get("grass_search", false)) or in_grass(g.last_seen) or in_grass(g.pos))
 					var goal: Vector2 = g.last_seen if entering_grass else _pursuit_goal(g, g.last_seen)
+					var distance_left: float = g.pos.distance_to(g.last_seen if sees else goal)
+					var stop_at := ALERT_STOP_DISTANCE if sees else (5.0 if entering_grass else 0.5)
 					g.alert_repath -= delta
 					if g.alert_repath <= 0.0:
 						if g.route_goal.distance_squared_to(goal) > CELL * CELL * 2.25:
@@ -2572,7 +2621,7 @@ func _update_guards(delta: float) -> void:
 							g.recover_left = maxf(0.0, float(g.recover_left) - delta)
 						elif int(g.recover_turns) >= 2 or not _redirect_traffic_recovery(g, g.last_seen):
 							g.recover_left = 0.0
-					elif (g.pos.distance_to(goal) > 5.0 if entering_grass else g.pos.distance_to(g.last_seen) > ALERT_STOP_DISTANCE):
+					elif distance_left > stop_at:
 						_seek(g, goal, delta, g.speed * ALERT_SPEED_MULTIPLIER)
 						if sees:
 							var aim_after_move: float = (player_pos - g.pos).angle()
@@ -2715,12 +2764,12 @@ func _fire(g: Dictionary) -> bool:
 	var supported := float(g.get("support_left", 0.0)) > 0.0
 	if supported:
 		shot_damage *= 1.22
-	var shot_speed := 430.0 if variant == "bomber" else BULLET_SPEED
+	var shot_speed := float(AMMO.get(variant, AMMO.guard)[0])
 	bullets.append({"pos": g.pos + dir * muzzle, "vel": dir * shot_speed,
 		"life": 1.6, "damage": shot_damage, "ability": variant})
 	g.shot_lock = float(g.shot_interval) * (0.80 if supported else 1.0)
 	g.rig.play_anim("shoot", true)
-	Sfx.play("shot")
+	Sfx.play("shot_" + variant if Sfx.streams.has("shot_" + variant) else "shot")
 	_alarm_others(g)
 	return true
 
@@ -2802,7 +2851,11 @@ func _patrol(g: Dictionary, delta: float) -> void:
 			g.wait = 0.4
 			g.face += delta * 0.45
 			return
-	_seek(g, g.roam_target, delta, g.speed)
+	# Keep the tested opening patrol pace until the player leaves spawn.
+	var pace: float = g.speed
+	if _opening_patrol_time <= 3.01 and data.has("spawn") and player_pos.distance_to(_cell_center(data.spawn[0],data.spawn[1])) < 1.0:
+		pace /= 1.40
+	_seek(g, g.roam_target, delta, pace)
 	if g.pos.distance_to(g.roam_target) < 10.0 or g.blocked_t > 2.0:
 		g.roam_valid = false
 		g.path.clear()
@@ -3113,9 +3166,7 @@ func _damage_player(amount: float, poison_tick := false) -> bool:
 	damage_taken += 1
 	invuln = 0.35
 	_update_player_health_bar()
-	# Nonlethal contact still costs HP. Do not restart a committed swing
-	# when an alert guard fires during the 150 ms before impact.
-	if player_hp <= 0.0 or not attack_started16:
+	if player_hp <= 0.0 or player_rig.state != "attack":
 		_cancel_melee16()
 		player_rig.play_anim("hurt", true)
 	effects.append({"pos": player_pos, "t": 0.3, "max": 0.3, "kind": "poison_hurt" if poison_tick else "hurt"})
@@ -3281,6 +3332,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	if press:
+		for gate in gates:
+			if gate.tap(local): return
 		dragging = true
 		drag_target = local
 		var picked := -1
@@ -3503,16 +3556,27 @@ func _draw() -> void:
 	# Bullets.
 	for b in bullets:
 		var ability := String(b.get("ability", "guard"))
-		var colour := Color("ffd23f")
-		if ability == "medic": colour = Color("91f574")
-		elif ability == "engineer": colour = Color("59eaff")
-		elif ability == "bomber": colour = Color("ff9b39")
-		elif ability == "shield": colour = Color("71bfff")
-		elif ability == "mutant": colour = Color("9bf639")
-		elif ability == "boss": colour = Color("ff4553")
-		var thickness := 5.0 if ability in ["bomber", "boss"] else 3.0
-		draw_line(b.pos - b.vel.normalized() * 14, b.pos, colour, thickness)
-		draw_circle(b.pos, thickness, colour)
+		var spec: Array = AMMO.get(ability, AMMO.guard)
+		var colour := Color(spec[1])
+		var axis: Vector2 = b.vel.normalized()
+		var tip: Vector2 = b.pos
+		var tail: Vector2 = tip - axis * spec[2]
+		var side := axis.orthogonal()
+		draw_line(tail, tip, Color(colour,0.28), spec[3]*2.0)
+		match ability:
+			"engineer":
+				draw_polyline(PackedVector2Array([tail,tail.lerp(tip,.4)+side*4,tail.lerp(tip,.65)-side*4,tip]),colour,2.5)
+			"mutant","boss","bomber":
+				draw_circle(tail,3,colour)
+				draw_circle(tip,spec[3],colour)
+				draw_circle(tip,3,Color("262134") if ability=="bomber" else Color.WHITE)
+			"shield","medic":
+				draw_line(tail,tip,colour,3)
+				draw_line(tip-side*5,tip+side*5,colour,3)
+				if ability=="shield": draw_arc(tip,7,0,TAU,12,colour,2)
+			_:
+				draw_line(tail,tip,colour,spec[3])
+				draw_circle(tip,2,Color.WHITE)
 	# A tight fan of glints at the actual hit point, independent of loot.
 	if strike_flash > 0.0:
 		var fade := strike_flash / 0.09

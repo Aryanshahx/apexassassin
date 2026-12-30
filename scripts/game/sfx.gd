@@ -7,6 +7,13 @@ var players: Array[AudioStreamPlayer] = []
 var streams := {}
 
 func _ready() -> void:
+	for variant in ["guard","soldier","officer","heavy","swat","sniper","medic","engineer","bomber","shield","mutant","boss"]:
+		var clip := "shot_" + str(variant)
+		for ext in [".wav",".mp3"]:
+			var file := "res://assets/audio/" + clip + str(ext)
+			if ResourceLoader.exists(file):
+				streams[clip] = load(file)
+				break
 	for n in ["blade", "shot", "alert", "coin", "hurt", "win", "lose", "upgrade"]:
 		var path := "res://assets/audio/%s.wav" % n
 		if ResourceLoader.exists(path):

@@ -43,18 +43,23 @@ static func art(id: String) -> Texture2D:
 			<path stroke="#5fffea" fill="none" d="M182 300V330M200 292V338M218 300V330"/>"""
 		"orbit_disc":
 			paths = """
-			<path fill="url(#gold)" fill-rule="evenodd" d="M249 130A115 115 0 1 1 134 15L109 44Q200 17 249 130ZM192 130A58 58 0 1 0 76 130A58 58 0 1 0 192 130Z"/>
-			<path fill="#ff6233" d="M54 91L151 20L116 64ZM201 169L118 244L143 198Z"/>
-			<path fill="#432148" d="M201 110H383V150H201Z"/>
-			<path stroke="#ffce55" d="M279 111L267 149M317 111L305 149M355 111L343 149"/>
-			<circle cx="224" cy="130" r="31" fill="#f53f47"/>"""
+			<path fill="#4f2437" d="M53 113H378L390 130L378 147H53Z"/>
+			<path stroke="#fdb656" d="M225 114L208 146M260 114L243 146M295 114L278 146M330 114L313 146M365 114L348 146"/>
+			<path fill="url(#gold)" d="M28 15Q110 67 213 22L190 88L147 123L190 172L213 238Q110 193 28 245L59 180L22 130L59 80Z"/>
+			<path fill="#b42734" d="M64 48L111 66L181 53L159 87L112 104L159 173L181 207L111 194L64 212L91 168L48 130L91 92Z"/>
+			<path fill="#fff5c1" stroke-width="4" d="M29 15Q110 67 213 22Q137 86 56 46ZM29 245Q110 193 213 238Q137 174 56 214Z"/>
+			<circle cx="116" cy="130" r="41" fill="#502244"/>
+			<path fill="#ff7222" stroke="#ffe579" stroke-width="6" d="M116 98L142 130L116 162L90 130Z"/>
+			<path fill="#fffdda" stroke="none" d="M116 106L119 130L100 130Z"/>"""
 		"stingray":
 			paths = """
-			<path fill="#512694" d="M222 108H383V152H222Z"/>
-			<path fill="url(#sea)" d="M8 130L186 73L265 12L238 106L285 130L238 154L265 248L186 187Z"/>
-			<path fill="#f3ffff" stroke-width="5" d="M8 130L186 73L161 113L237 130L161 147L186 187Z"/>
-			<path fill="#fd68ff" d="M153 130L202 102L234 130L202 158Z"/>
-			<path stroke="#62fbff" d="M300 111V149M327 111V149M354 111V149"/>"""
+			<path fill="#311950" d="M255 111H377L392 130L377 149H255Z"/>
+			<path stroke="#8bf8ff" d="M285 114L301 146M313 114L329 146M341 114L357 146"/>
+			<path fill="url(#sea)" d="M7 36Q107 102 256 90L277 155Q113 202 7 36Z"/>
+			<path fill="#ecffff" stroke-width="4" d="M7 36Q108 128 243 126L253 150Q111 189 7 36Z"/>
+			<path fill="#4930ae" d="M228 45Q291 107 269 186L217 222L235 160L196 130L233 99Z"/>
+			<path stroke="#65eeff" stroke-width="6" fill="none" d="M235 67L256 108M257 157L231 196M207 109L130 97"/>
+			<path fill="#fd68ff" d="M207 130L248 108L273 130L248 152Z"/>"""
 	var h := 400 if HEROES.has(id) else 260
 	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="%d">
 	<defs><linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff7ae"/><stop offset=".45" stop-color="#ffbc22"/><stop offset="1" stop-color="#bf4826"/></linearGradient>

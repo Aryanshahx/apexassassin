@@ -33,6 +33,13 @@ func run() -> void:
 	var lv = current_scene
 	lv.set_physics_process(false)
 	lv.player_rig.set_process(false)
+	check(lv.gates.size() > 1 and lv.gates[0].entrance and lv.arrival_fx.enabled,"level one starts at a gate with a scanner")
+	var manual := preload("res://scripts/game/map_gate.gd").new()
+	manual.install(lv,lv.player_pos,Vector2.DOWN,2)
+	check(manual.blocks(lv.player_pos-Vector2.DOWN*20,lv.player_pos) and manual.tap(lv.player_pos),"tap opens a closed manual gate")
+	manual.tick(lv,0.4)
+	check(not manual.blocks(lv.player_pos-Vector2.DOWN*20,lv.player_pos),"open gate allows crossing")
+	manual.queue_free()
 	check(lv.player_rig.current_look == "piper" and lv.player_rig.current_weapon == "energy_sword", "real level loads Piper and equipped weapon")
 	var origin: Vector2 = load("res://tests/v65_test_fixtures.gd").open_arena(lv)
 	lv.player_pos = origin
@@ -64,40 +71,23 @@ func run() -> void:
 	lv._auto_attack()
 	check(lv.attack_target16 == -1 and g.alive, "proximity alone never starts melee")
 	lv.hunt_target = 0; lv._auto_attack()
-	check(g.alive and lv.attack_started16 and lv.player_rig.state == "attack" and gs.cash == cash_before, "attack starts without an immediate kill or premature loot")
+	check(not g.alive and lv.kills == 1 and gs.cash > cash_before and lv.player_rig.state == "attack", "instant kill and loot while the swing plays")
 	check(is_equal_approx(lv.player_rig.attack_speed16, 2.60), "gameplay strike speed")
-	lv._advance_melee16(0.049)
-	check(g.alive and lv.kills == 0 and gs.cash == cash_before, "target remains unharmed during prepare and lunge")
 	lv.player_rig._process(0.0575)
-	check(lv.player_rig.pose16.slash.visible, "curved slash appears in the visual impact window")
-	lv._advance_melee16(0.008)
-	check(g.alive and gs.cash == cash_before, "damage still waits just before 0.0577 seconds")
-	lv._advance_melee16(0.002)
-	check(not g.alive and lv.kills == 1 and gs.cash > cash_before, "impact at 0.0577 seconds performs the existing one-hit and saved loot")
+	check(lv.player_rig.pose16.slash.visible, "slash still plays")
 	var cash_after: int = gs.cash
-	lv._advance_melee16(0.5)
-	check(lv.kills == 1 and gs.cash == cash_after, "one strike cannot hit or credit twice")
-	# Aim does not snap even when an enemy is behind the player.
-	g.alive = true; g.hp = 9999; g.pos = origin + Vector2(40, 0); g.rig.visible = true
-	lv.player_face = PI; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
-	angle_before = lv.player_face
-	lv._advance_melee16(1.0 / 60.0)
-	check(not lv.attack_started16 and g.alive and absf(angle_difference(angle_before, lv.player_face)) <= deg_to_rad(18.001), "attack aim obeys the same turn limit")
-	for i in range(20): lv._advance_melee16(1.0 / 60.0)
-	check(not g.alive and lv.kills == 2, "facing completes and the timed hit eventually lands")
-	# Configured attack speed scales the impact and visual timing together.
-	g.alive = true; g.hp = 9999; g.rig.visible = true
-	lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.player_rig.set_attack_speed(2.0)
-	lv.hunt_target = 0; lv._auto_attack(); lv._advance_melee16(0.074)
-	check(g.alive, "double-speed strike does not hit before its 0.075-second impact")
-	lv._advance_melee16(0.002)
-	check(not g.alive and lv.kills == 3, "double-speed strike hits at the correspondingly scaled impact")
+	lv._auto_attack()
+	check(lv.kills == 1 and gs.cash == cash_after, "one strike cannot credit twice")
+	for speed in [1.0,2.0]:
+		g.alive = true; g.hp = 9999; g.rig.visible = true
+		lv.player_face = PI; lv.hunt_target = 0; lv.player_rig.set_attack_speed(speed)
+		lv._auto_attack()
+		check(not g.alive and lv.player_face == PI, "no waiting for turn or attack animation")
 	lv.player_rig.set_attack_speed(2.60)
-	# If cover appears after wind-up there is no through-wall hit or loot.
-	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
+	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.hunt_target = 0
 	lv.blocking_rects.append(Rect2(origin + Vector2(18,-10), Vector2(4,20)))
-	cash_before = gs.cash; lv._advance_melee16(0.2)
-	check(g.alive and lv.attack_target16 < 0 and gs.cash == cash_before, "new cover cancels a pending hit without credit")
+	cash_before = gs.cash; lv._auto_attack()
+	check(g.alive and lv.attack_target16 < 0 and gs.cash == cash_before, "cover prevents a hit without credit")
 	lv.blocking_rects.clear()
 	# A facing guard dies immediately, with the animation independent of damage.
 	g.face = PI; g.state = lv.GState.ALERT; g.pos = origin + Vector2(40, 0)
@@ -237,7 +227,7 @@ func run() -> void:
 	home._open_shop()
 	await frames()
 	var toggle = home.overlay.find_child("SpecialOffers",true,false)
-	toggle.pressed.emit()
+	check(toggle == null and home.overlay.find_child("SpecialList",true,false).is_visible_in_tree(), "offers appear directly in shop")
 	await frames()
 	var ads = root.get_node("Ads")
 	var token := 900
@@ -273,6 +263,19 @@ func run() -> void:
 		lv.player_rig.play_anim("attack",true)
 		lv.player_rig._process(0.05)
 		check(lv.player_rig.weapon_art.texture == Choice.Special.art(pair[1]), "equipped art during strike")
+		var arena: Vector2 = load("res://tests/v65_test_fixtures.gd").open_arena(lv)
+		lv.player_pos = arena
+		lv.guards[0].pos = arena + Vector2.RIGHT * (gs.attack_range()*1.35 if pair[1]=="stingray" else 32.0)
+		lv.guards[1].pos = lv.guards[0].pos + Vector2.DOWN*28
+		lv.player_path.clear()
+		lv.hunt_target = 0
+		lv._auto_attack()
+		check(not lv.guards[0].alive and lv.guards[1].alive == (pair[1]=="stingray"),"special reach or cleave")
+	gs.start_level(2)
+	await frames(5)
+	lv = current_scene
+	lv.arrival_fx.tick(lv,2.0,true)
+	check(not lv.arrival_fx.beam.is_finite() and lv.arrival_fx.shots.is_empty(),"level two has no strikes")
 	gs.start_level(1)
 	await frames(5)
 	lv = current_scene
@@ -286,6 +289,12 @@ func run() -> void:
 	var hits: int = lv.kills
 	lv.strike_enemies(blast,50)
 	check(not lv.guards[0].alive and not lv.guards[1].alive and lv.guards[2].alive and hits == lv.kills, "blast kills once inside radius only")
+	current_scene.queue_free(); current_scene = null; await frames()
+	gs.pending_bonus_level = 10
+	gs.start_level(10)
+	await frames(5)
+	lv = current_scene
+	check(lv.is_bonus_level and lv.hud.has_node("BonusIntro") and not lv.arrival_fx.enabled, "bonus intro appears without a scanner")
 	current_scene.queue_free(); current_scene = null; await frames()
 	print("REFRESH 16 UI / COMBAT: ", checks, " checks; ", failures, " failures")
 	quit(1 if failures else 0)

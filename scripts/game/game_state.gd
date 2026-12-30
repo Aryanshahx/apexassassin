@@ -130,8 +130,8 @@ const PEAK_SKILL_STOCK_LIMIT := 9999
 # Coverage levels increase actual and rendered effect radius together.
 const PEAK_UPGRADE_MAX := 3
 # Permanent upgrade prices are three times Refresh 13; refill prices stay unchanged.
-const PEAK_CAPACITY_PRICES := {"grenade": [1200, 2400], "smoke": [900, 1800]}
-const PEAK_COVERAGE_PRICES := {"grenade": [1800, 3600], "smoke": [1350, 2700]}
+const PEAK_CAPACITY_PRICES := {"grenade": [1800, 3600], "smoke": [1350, 2700]}
+const PEAK_COVERAGE_PRICES := {"grenade": [2700, 5400], "smoke": [2025, 4050]}
 const PEAK_COVERAGE_MULTIPLIERS := [1.0, 1.25, 1.50]
 const KEY_AD_DAILY_LIMIT := 3
 # The ad unit never determines the value: these disclosed amounts are fixed.

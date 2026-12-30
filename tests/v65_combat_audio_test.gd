@@ -98,7 +98,7 @@ func _run() -> void:
 	lv.bullets.clear()
 	stop_audio(sfx)
 	lv._update_guards(0.05)
-	check(not witness.sees_player and lv.bullets.is_empty() and witness.last_seen.distance_to(lv.player_pos) < 0.01, "an alerted guard tracks the live target but cannot see or shoot through a wall")
+	check(not witness.sees_player and lv.bullets.is_empty() and witness.last_seen.distance_to(origin + Vector2(100,0)) < 0.01, "an alerted guard remembers the last sighting but cannot see or shoot through a wall")
 	check(suspect is AudioStream and not is_playing(sfx, suspect), "a hidden player does not trigger suspect audio")
 	# A real wall splitting the navigation graph isolates the second room.
 	lv.blocking_rects.clear()
@@ -137,7 +137,7 @@ func _run() -> void:
 	var gems_before: int = gs.gems
 	stop_audio(sfx)
 	lv.hunt_target = 0; lv._auto_attack()
-	check(witness.alive, "stab does not kill before the impact")
+	check(not witness.alive, "stab kills on contact")
 	lv._advance_melee16(0.4)
 	check(stab is AudioStream and is_playing(sfx, stab), "a real stab triggers the selected stab MP3")
 	check(not witness.alive and not witness.rig.visible and lv.blood_splats.size() == 1, "kill removes the body and creates one blood splatter")

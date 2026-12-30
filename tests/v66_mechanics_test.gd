@@ -119,8 +119,8 @@ func _run() -> void:
 	lv.player_pos = origin + Vector2(200, 0)
 	reset_guard(source, lv.player_pos + Vector2(45, 0), lv.GState.ALERT)
 	reset_guard(witness, lv.player_pos + Vector2(-200, 0), lv.GState.ALERT)
-	source.chase_live = true
-	witness.chase_live = true
+	source.last_seen = lv.player_pos
+	witness.last_seen = lv.player_pos
 	witness.speed = 0.0
 	for frame in range(60):
 		lv._update_guards(1.0 / 60.0)
@@ -140,6 +140,7 @@ func _run() -> void:
 	lv._build_walkable_regions()
 	reset_guard(source, origin, lv.GState.ALERT)
 	lv.player_pos = origin + Vector2(240, 0)
+	source.last_seen = lv.player_pos
 	lv.bullets.clear()
 	var hidden_shots := 0
 	var collisions := 0
@@ -158,7 +159,7 @@ func _run() -> void:
 		travel += last.distance_to(source.pos)
 	check(hidden_shots == 0 and collisions == 0, "hidden moving player cannot be shot through cover and guard never crosses it")
 	check(travel > 100.0 and source.pos.distance_to(lv.player_pos) < 220.0, "guard walks around a real wall toward a moving hidden player")
-	check(source.last_seen.distance_to(lv.player_pos) < 0.01, "alarm continues tracking the moving player's live position")
+	check(source.last_seen.distance_to(lv.player_pos) < 0.01, "alarm reacquires the player after clearing cover")
 
 	# Independent analytical shortest path: straight across one rectangle is
 	# blocked, and either symmetric route must touch two convex corners.

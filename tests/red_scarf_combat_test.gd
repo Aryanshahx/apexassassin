@@ -159,7 +159,7 @@ func _run() -> void:
 	lv.hunt_target = 0
 	lv.repath = 0.25
 	lv._physics_process(1.0 / 60.0)
-	check(spotter.alive and lv.attack_target16 >= 0, "point-blank melee begins a timed attack rather than an instant kill")
+	check(not spotter.alive and lv.attack_target16 < 0, "point-blank melee resolves immediately")
 	for frame in range(20):
 		if spotter.alive: lv._physics_process(1.0 / 60.0)
 	check(not spotter.alive and lv.bullets.is_empty() and is_equal_approx(lv.player_hp, hp_before_contact), "point-blank timed melee can land during the spotter's reaction delay")
