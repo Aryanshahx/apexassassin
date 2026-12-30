@@ -25,10 +25,10 @@ func setup(id: String, callback: Callable) -> void:
 		blade.texture = Offers.art(item)
 		blade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		blade.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		blade.size = Vector2(255,175)
+		blade.size = Vector2(272,180)
 		blade.pivot_offset = blade.size * 0.5
-		blade.rotation = -0.38
-		blade.position = Vector2(47,64)
+		blade.rotation = 0.38
+		blade.position = Vector2(34,55)
 		blade.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(blade)
 	action.position = Vector2(365,172)

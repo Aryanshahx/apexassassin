@@ -43,7 +43,7 @@ func tick(level: Node2D, dt: float) -> void:
 		near = level.arrival_fx.age < 0.86 or position.distance_to(level.player_pos) < 26
 	if kind == Kind.ICE and near: latched = true
 	if kind == Kind.MANUAL: near = false
-	if not latched:
+	if not latched and not entrance:
 		for g in level.guards:
 			if g.alive and position.distance_to(g.pos) < span + 55:
 				near = true
@@ -57,6 +57,19 @@ func _draw() -> void:
 	var tint: Color = [Color("52ffcd"),Color("76ddff"),Color("ffbb37"),Color("ccffff")][kind]
 	var dark := Color("112038")
 	var u := smoothstep(0,1,opened)
+	if entrance:
+		draw_rect(Rect2(-span,-span,span*2,span*2),Color("0b1423"))
+		for side in [-1.0,1.0]:
+			var x: float = side*span
+			var edge := x*u
+			draw_rect(Rect2(minf(edge,x),-span,span*(1-u),span*2),Color("425775"))
+			for k in 5:
+				var y := span*(-0.8+k*0.4)
+				draw_line(Vector2(x,y),Vector2(edge,y),dark,3)
+			draw_line(Vector2(edge,-span),Vector2(edge,span),tint,2)
+			draw_line(Vector2(x,-span),Vector2(x,span),dark,6)
+			draw_circle(Vector2(x,0),4,tint)
+		return
 	draw_rect(Rect2(-span,-7,span*2,14),Color("05122666"))
 	for side in [-1.0,1.0]:
 		var x: float = side*span

@@ -33,7 +33,7 @@ func run() -> void:
 	var lv = current_scene
 	lv.set_physics_process(false)
 	lv.player_rig.set_process(false)
-	check(lv.gates.size() > 1 and lv.gates[0].entrance and lv.arrival_fx.enabled,"level one starts at a gate with a scanner")
+	check(lv.gates.size() == 1 and lv.gates[0].position.is_equal_approx(lv.wall_rects[lv.entry_wall].get_center()) and lv.gates[0].entrance and lv.arrival_fx.enabled,"level one starts at a gate with a scanner")
 	var manual := preload("res://scripts/game/map_gate.gd").new()
 	manual.install(lv,lv.player_pos,Vector2.DOWN,2)
 	check(manual.blocks(lv.player_pos-Vector2.DOWN*20,lv.player_pos) and manual.tap(lv.player_pos),"tap opens a closed manual gate")

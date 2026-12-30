@@ -313,6 +313,7 @@ func _ready() -> void:
 	_load_level(map_number)
 	_build_grid()
 	_build_walkable_regions()
+	_dock_at_entrance()
 	_build_shadows()
 	_build_floor_details()
 	_build_grass()
@@ -1068,39 +1069,67 @@ func _player_max_health() -> float:
 func _player_speed() -> float:
 	return GameState.player_speed() * FiveLookSelection.speed_multiplier(active_look) * (0.68 if shock_slow_left > 0.0 else 1.0)
 
+var entry_wall := -1
+
+func _dock_at_entrance() -> void:
+	# Match the map's original marked shutter, including mirrored chapters.
+	var region := int(region_by_cell[_to_cell(player_pos)])
+	var kinds: Dictionary = data.wall_kinds
+	for key in kinds:
+		if kinds[key] != "gate": continue
+		entry_wall = int(key)
+		var center := wall_rects[entry_wall].get_center()
+		var inward := Vector2.DOWN if center.y < ORIGIN.y + data.height*CELL*0.5 else Vector2.UP
+		var lip := center + inward * (wall_rects[entry_wall].size.y*0.5+5)
+		var best := INF
+		var dock := _to_cell(center)
+		for dy in range(1,7):
+			for dx in range(-4,5):
+				var cell := dock + Vector2i(dx,dy*int(inward.y))
+				if region_by_cell.get(cell,-1) != region: continue
+				var pos := _cell_center(cell.x,cell.y)
+				var score := pos.distance_to(center+inward*64)
+				if not _los(lip,pos): score += 500
+				if score < best:
+					best = score
+					player_pos = pos
+		var spawn := _to_cell(player_pos)
+		data = data.duplicate()
+		data.spawn = [spawn.x,spawn.y]
+		return
+
 func _install_gates(number: int) -> void:
-	var cell := _to_cell(player_pos)
-	var region := int(region_by_cell.get(cell,-1))
-	var approach := Vector2.DOWN * 12
-	for axis in [Vector2.DOWN,Vector2.RIGHT,Vector2.LEFT,Vector2.UP]:
-		for distance in [80.0,64.0,48.0,32.0]:
-			var start: Vector2 = player_pos + axis*distance
-			if distance > approach.length() and region_by_cell.get(_to_cell(start),-2)==region and _los(player_pos,start):
-				approach = axis*distance
-				break
-	arrival_fx.approach = approach
+	var center := wall_rects[entry_wall].get_center()
+	arrival_fx.approach = center - player_pos
 	var door := Gate.new()
-	door.install(self,player_pos+approach*0.57,approach.normalized(),Gate.Kind.AUTO,true)
+	door.install(self,center,Vector2.DOWN,Gate.Kind.AUTO,true)
+	door.span = wall_rects[entry_wall].size.x * 0.5
 	gates.append(door)
-	if region < 0: return
-	var cells: Array = walkable_regions[region]
+	# Optional door only in a narrow throat with opposing solid jambs.
+	if number % 3 != 0 or int(data.source_door_count) == 0: return
+	var cells: Array = walkable_regions[region_by_cell[_to_cell(player_pos)]]
 	for n in cells.size():
-		var c: Vector2i = cells[(number*37+n)%cells.size()]
-		var pos := _cell_center(c.x,c.y)
-		if pos.distance_to(player_pos)<185 or in_grass(pos): continue
-		var clear := true
-		for gate in gates:
-			if pos.distance_to(gate.position)<225: clear = false
-		if not clear: continue
-		for axis in [Vector2i.DOWN,Vector2i.RIGHT]:
-			if region_by_cell.get(c+axis,-2)!=region or region_by_cell.get(c-axis,-2)!=region: continue
-			var across := Vector2i(axis.y,axis.x)
-			if region_by_cell.has(c+across*2) and region_by_cell.has(c-across*2): continue
+		var cell: Vector2i = cells[(number*37+n)%cells.size()]
+		var pos := _cell_center(cell.x,cell.y)
+		if pos.distance_to(player_pos)<260 or in_grass(pos) or pos.distance_to(key_position)<100: continue
+		for axis in [Vector2.DOWN,Vector2.RIGHT]:
+			var side: Vector2 = axis.orthogonal()
+			var a := _raycast_distance(pos,side,110)
+			var b := _raycast_distance(pos,-side,110)
+			if a+b < 54 or a+b > 121 or a >= 110 or b >= 110: continue
+			var mid := pos + side*(a-b)*0.5
+			if not _los(mid-axis*68,mid+axis*68) or in_grass(mid): continue
+			var fits := true
+			for signum in [-1.0,1.0]:
+				var edge: Vector2 = mid + side*signum*(a+b)*0.5
+				for offset in [-13.0,13.0]:
+					if not _solid(edge+side*signum*6+axis*offset) or _solid(edge-side*signum*6+axis*offset): fits = false
+			if not fits: continue
 			var gate := Gate.new()
-			gate.install(self,pos,Vector2(axis),(number+gates.size()-2)%4)
+			gate.install(self,mid,axis,int(number/3)%4)
+			gate.span = (a+b)*0.5+4
 			gates.append(gate)
-			break
-		if gates.size()>=4: break
+			return
 
 func _gate_blocks(a: Vector2,b: Vector2) -> bool:
 	for gate in gates:
@@ -1207,6 +1236,20 @@ func _distributed_guard_starts() -> PackedVector2Array:
 
 func _build_guards() -> void:
 	var starts := _distributed_guard_starts()
+	# Shift only guards endangered by the new arrival lane.
+	for i in starts.size():
+		if starts[i].distance_to(player_pos) >= 410: continue
+		var best := INF
+		var original := starts[i]
+		for cell in guard_walkable_regions[guard_region_by_cell[_to_cell(original)]]:
+			var point := _cell_center(cell.x,cell.y)
+			if point.distance_to(player_pos)<430 or point.distance_to(original)>=best: continue
+			var free := true
+			for j in starts.size():
+				if i != j and point.distance_to(starts[j])<160: free = false
+			if free:
+				best = point.distance_to(original)
+				starts[i] = point
 	var diamond_carrier := _diamond_carrier_for_level(int(data.id), data.guards.size())
 	var variants: Array[String] = []
 	for index in range(data.guards.size()):
@@ -2267,7 +2310,7 @@ func _update_bloody_steps(from: Vector2, to: Vector2) -> void:
 func _alert_guard(g: Dictionary, reported: Vector2) -> void:
 	var target_changed: bool = g.last_seen.distance_squared_to(reported) > CELL * CELL * 4.0
 	var entering: bool = g.state != GState.ALERT
-	if entering: g["reaction_left"] = 0.5
+	if entering and g.state != GState.SEARCH: g["reaction_left"] = 0.5
 	g.state = GState.ALERT
 	g.alert = 1.0
 	g.last_seen = reported
@@ -2365,7 +2408,7 @@ func _request_traffic_space(stuck: Dictionary) -> void:
 		if chosen == Vector2.ZERO:
 			continue
 		other.recover_direction = chosen
-		other.recover_left = 1.5
+		other.recover_left = 0.55
 		other.recover_turns = 0
 		other.stuck_time = 0.0
 		other.progress_anchor = other.pos
@@ -2408,7 +2451,11 @@ func _begin_traffic_recovery(g: Dictionary, target: Vector2) -> bool:
 		g.stuck_time = 0.0
 		return false
 	g.recover_direction = chosen
-	g.recover_left = 2.5
+	g.recover_left = 0.65
+	for blocker in guards:
+		if blocker != g and blocker.alive and float(blocker.speed) <= 0.0 and blocker.pos.distance_to(g.pos) < GUARD_GAP * 2.5:
+			g.recover_left = 1.0
+			break
 	g.recover_turns = 0
 	g.recover_count = int(g.recover_count) + 1
 	g.stuck_time = 0.0
@@ -2469,6 +2516,48 @@ func _sweep_grass(g: Dictionary) -> void:
 				g.route_goal = point
 				return
 
+func _start_search(g: Dictionary) -> void:
+	g.state = GState.SEARCH
+	g.search_t = _search_duration(g)
+	# Face the reported point before sweeping out from the approach lane.
+	if g.pos.distance_to(g.last_seen) > 1: g.face = g.pos.angle_to_point(g.last_seen)
+	g["search_center"] = Vector2(g.last_seen)
+	g["search_step"] = 0
+	g["search_goal"] = Vector2(g.pos)
+	g.path.clear()
+	g.pi = 0
+	g.blocked_t = 0.0
+	g.stuck_time = 0.0
+	g.recover_left = 0.0
+	g.avoid_time = 0.0
+	g.yield_partner = -1
+	g.rig.set_aiming(false)
+
+func _search_near_report(g: Dictionary, delta: float) -> void:
+	# Visit short, clear lanes around the report. Never sample the hidden player.
+	var goal: Vector2 = g.get("search_goal",g.pos)
+	if g.pos.distance_to(goal) < 5 or g.blocked_t > 0.2 or g.path.is_empty():
+		g.path.clear()
+		g.pi = 0
+		g.blocked_t = 0.0
+		var center: Vector2 = g.get("search_center",g.last_seen)
+		if g.pos.distance_to(center) > 150: center = g.pos
+		var first := (int(g.id)*3 + int(g.get("search_step",0))) % 12
+		goal = g.pos
+		for i in 12:
+			var ray := Vector2.from_angle((first+i)*TAU/12)
+			for radius in [90.0,56.0,30.0]:
+				var next: Vector2 = center+ray*radius
+				if next.distance_to(g.pos) < 24 or not _guard_step_clear(g,next): continue
+				goal = next
+				break
+			if goal != g.pos:
+				g.search_step = first+i+5
+				break
+		g["search_goal"] = goal
+	if goal != g.pos: _seek(g,goal,delta,g.speed)
+	else: g.face += delta*2.4
+
 func _update_guards(delta: float) -> void:
 	_opening_patrol_time += maxf(delta, 0.0)
 	_update_medic_support(delta)
@@ -2526,7 +2615,7 @@ func _update_guards(delta: float) -> void:
 			g.alert = 1.0
 			g.last_seen = player_pos
 			g.chase_left = _chase_duration(g)
-			if g.state != GState.ALERT: g["reaction_left"] = 0.5
+			if g.state not in [GState.ALERT,GState.SEARCH]: g["reaction_left"] = 0.5
 			g.state = GState.ALERT
 		else:
 			g.alert = maxf(0, g.alert - delta * 0.7)
@@ -2567,26 +2656,17 @@ func _update_guards(delta: float) -> void:
 				if g.pos.distance_to(investigate_goal) < 18 or g.blocked_t > 2.5:
 					# If other guards occupy the target, search from here rather
 					# than endlessly squeezing together and jittering.
-					g.state = GState.SEARCH
-					g.search_t = _search_duration(g)
-					g.blocked_t = 0.0
-					g.path.clear()
+					_start_search(g)
 			GState.ALERT:
 				# Search the last confirmed location on arrival or timeout.
 				# A fresh sighting or actual alarm resets the timer; without either,
 				# search and eventually resume patrol instead of alerting forever.
 				if not sees:
 					g.chase_left = maxf(0.0, float(g.chase_left) - delta)
-					var reached: bool = not in_grass(g.last_seen) and g.pos.distance_to(_pursuit_goal(g, g.last_seen)) <= 0.5
-					if g.chase_left <= 0.0 or reached:
-						g.state = GState.SEARCH
-						g.search_t = _search_duration(g)
-						g.path.clear()
-						g.pi = 0
-						g.blocked_t = 0.0
-						g.avoid_time = 0.0
-						g.yield_partner = -1
-						g.rig.set_aiming(false)
+					var remaining: float = g.pos.distance_to(_pursuit_goal(g,g.last_seen))
+					var reached: bool = remaining <= 0.5 or g.pos.distance_to(g.last_seen) < 12.0 or (remaining < GUARD_GAP and g.stuck_time > 0.28)
+					if g.chase_left <= 0.0 or (reached and not in_grass(g.last_seen)):
+						_start_search(g)
 				var target_angle: float = (player_pos - g.pos).angle()
 				if sees and g.state == GState.ALERT:
 					g.face = target_angle if first_contact else lerp_angle(g.face, target_angle, minf(1.0, delta * 10))
@@ -2608,10 +2688,10 @@ func _update_guards(delta: float) -> void:
 					var stop_at := ALERT_STOP_DISTANCE if sees else (5.0 if entering_grass else 0.5)
 					g.alert_repath -= delta
 					if g.alert_repath <= 0.0:
-						if g.route_goal.distance_squared_to(goal) > CELL * CELL * 2.25:
+						if g.route_goal.distance_squared_to(goal) > CELL * CELL * 2.25 or g.path.is_empty():
 							g.path.clear()
 							g.pi = 0
-						g.route_goal = goal
+							g.route_goal = goal
 						g.alert_repath = 0.35
 					if float(g.recover_left) > 0.0:
 						var escape: Vector2 = g.pos + Vector2(g.recover_direction) * g.speed * ALERT_SPEED_MULTIPLIER * delta
@@ -2640,7 +2720,7 @@ func _update_guards(delta: float) -> void:
 						_sweep_grass(g)
 					if bool(g.get("grass_search", false)): _seek(g, g.last_seen, delta, g.speed)
 				else:
-					g.face += delta * 1.6
+					_search_near_report(g,delta)
 				if g.search_t <= 0:
 					g.state = GState.PATROL
 					g.alert = 0.0
@@ -2652,8 +2732,8 @@ func _update_guards(delta: float) -> void:
 			map_grass.disturb(g.pos, g.pos - previous_position)
 		# A close guard with a clean firing lane may stand and shoot; do not
 		# make it jitter just because a teammate blocks further approach.
-		var needs_escape: bool = not sees or g.pos.distance_to(g.last_seen) > float(g.vision) * 0.80
-		if g.state == GState.ALERT and needs_escape and float(g.speed) > 0.0 and g.pos.distance_to(g.last_seen) > GUARD_GAP * 1.25:
+		var needs_escape: bool = not sees or g.pos.distance_to(g.last_seen) > GUARD_GAP
+		if g.state == GState.ALERT and needs_escape and float(g.speed) > 0.0 and g.pos.distance_to(g.last_seen) > 20.0:
 			# Tiny left/right oscillations are not progress. Require a real
 			# displacement from a rolling anchor before resetting the timeout.
 			if g.pos.distance_to(Vector2(g.progress_anchor)) >= 24.0:
@@ -2661,7 +2741,8 @@ func _update_guards(delta: float) -> void:
 				g.stuck_time = 0.0
 			else:
 				g.stuck_time = float(g.stuck_time) + delta
-			if float(g.stuck_time) >= 1.8 and float(g.recover_left) <= 0.0:
+			var retry_after := 0.5 if g.pos.distance_to(Vector2(g.progress_anchor)) < 2.0 else 1.8
+			if float(g.stuck_time) >= retry_after and float(g.recover_left) <= 0.0:
 				_begin_traffic_recovery(g, g.last_seen)
 		else:
 			g.stuck_time = 0.0

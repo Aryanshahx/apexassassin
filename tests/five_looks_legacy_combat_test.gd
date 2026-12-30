@@ -155,6 +155,17 @@ func _run() -> void:
 	check(g.pos.distance_to(known) < previous_distance - 50.0, "out-of-range guard investigates last sighting")
 	check(lv.bullets.is_empty() and g.rig.guard_aim_target == 0.0, "pursuit never fires at an unseen player")
 
+	g.pos = known
+	g.last_seen = known
+	g.state = lv.GState.ALERT
+	g.chase_left = 6.0
+	g.path.clear()
+	lv._update_guards(0.02)
+	check(g.state == lv.GState.SEARCH, "arrival at last sighting begins search")
+	for frame in range(25):
+		lv._update_guards(0.02)
+	check(g.pos.distance_to(known) > 15.0 and g.last_seen == known and lv.bullets.is_empty(), "search checks lanes without tracking or shooting unseen player")
+
 	# No new sighting or gunfire: chase expires into search, then patrol.
 	var other: Dictionary = actors[1]
 	lv.guards.append(other)
