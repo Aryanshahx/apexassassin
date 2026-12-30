@@ -344,6 +344,8 @@ func _run() -> void:
 	check(not distant.sees_player and not lv._fire(distant), "smoke blocks guard sight and firing at a distance")
 	distant.pos = smoke_pos + Vector2(5,0); distant.rig.position = distant.pos
 	lv._update_guards(0.0)
+	check(not lv._fire(distant), "contact in smoke cannot fire during reaction")
+	lv._update_guards(0.5)
 	check(lv._guard_touches_player(distant) and distant.sees_player and lv._fire(distant), "body contact still exposes and permits firing inside smoke")
 	lv._update_peak_skills(6.1)
 	check(lv.peak_smoke.is_empty() and lv.peak_explosions.is_empty() and not lv._peak_in_smoke(smoke_pos), "cloud and blast expire with existing smoke duration")

@@ -49,7 +49,7 @@ func run() -> void:
 	gs.cash = 20000; gs.peak_stock = {"grenade":12,"smoke":7}
 	gs.peak_capacity_level = {"grenade":1,"smoke":1}; gs.peak_coverage_level = {"grenade":1,"smoke":1}
 	check(gs.save_game(), "fresh upgrade fixture saved")
-	var prices := {"grenade":{"capacity":[600,1200],"coverage":[900,1800]},"smoke":{"capacity":[450,900],"coverage":[675,1350]}}
+	var prices := {"grenade":{"capacity":[1200,2400],"coverage":[1800,3600]},"smoke":{"capacity":[900,1800],"coverage":[1350,2700]}}
 	for kind in ["grenade","smoke"]:
 		for upgrade in ["capacity","coverage"]:
 			for step in range(2):
@@ -64,15 +64,15 @@ func run() -> void:
 	check(is_equal_approx(gs.peak_coverage_multiplier("grenade"),1.5) and is_equal_approx(gs.peak_coverage_multiplier("smoke"),1.5), "maximum coverage uses 150 percent radius")
 	gs.peak_capacity_level.grenade = 1; gs.cash = 199; gs.save_game()
 	check(not gs.buy_peak_upgrade("grenade","capacity") and gs.cash == 199 and gs.peak_upgrade_level("grenade","capacity") == 1, "insufficient cash changes nothing")
-	gs.cash = 1000; gs.save_game()
+	gs.cash = 2000; gs.save_game()
 	var obstruction := ProjectSettings.globalize_path(gs.SAVE_PATH + ".tmp")
 	var prior_file := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	check(DirAccess.make_dir_absolute(obstruction) == OK, "upgrade failure fixture created")
 	print("EXPECTING synthetic save error: skill upgrade rollback")
-	check(not gs.buy_peak_upgrade("grenade","capacity") and gs.cash == 1000 and gs.peak_upgrade_level("grenade","capacity") == 1 and gs.peak_skill_count("grenade") == 12, "failed upgrade restores money, level and stock")
+	check(not gs.buy_peak_upgrade("grenade","capacity") and gs.cash == 2000 and gs.peak_upgrade_level("grenade","capacity") == 1 and gs.peak_skill_count("grenade") == 12, "failed upgrade restores money, level and stock")
 	check(FileAccess.get_file_as_string(gs.SAVE_PATH) == prior_file, "failed upgrade leaves saved bytes unchanged")
 	check(DirAccess.remove_absolute(obstruction) == OK, "upgrade failure fixture removed")
-	gs.load_game(); check(gs.cash == 1000 and gs.peak_upgrade_level("grenade","capacity") == 1, "failed upgrade stays rolled back after reload")
+	gs.load_game(); check(gs.cash == 2000 and gs.peak_upgrade_level("grenade","capacity") == 1, "failed upgrade stays rolled back after reload")
 
 	# A real level equips only the carry limit; reserve is not consumed or lost.
 	gs.current_level=1; gs.unlocked_level=1; gs.pending_bonus_level=0; gs.active_bonus_level=0

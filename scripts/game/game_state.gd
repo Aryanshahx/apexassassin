@@ -130,8 +130,8 @@ const PEAK_SKILL_STOCK_LIMIT := 9999
 # Coverage levels increase actual and rendered effect radius together.
 const PEAK_UPGRADE_MAX := 3
 # Permanent upgrade prices are three times Refresh 13; refill prices stay unchanged.
-const PEAK_CAPACITY_PRICES := {"grenade": [600, 1200], "smoke": [450, 900]}
-const PEAK_COVERAGE_PRICES := {"grenade": [900, 1800], "smoke": [675, 1350]}
+const PEAK_CAPACITY_PRICES := {"grenade": [1200, 2400], "smoke": [900, 1800]}
+const PEAK_COVERAGE_PRICES := {"grenade": [1800, 3600], "smoke": [1350, 2700]}
 const PEAK_COVERAGE_MULTIPLIERS := [1.0, 1.25, 1.50]
 const KEY_AD_DAILY_LIMIT := 3
 # The ad unit never determines the value: these disclosed amounts are fixed.
@@ -158,6 +158,19 @@ var streak_pending := {"cash": 0, "diamonds": 0, "key": 0}
 # Node counters preserve distinct earned claims across a loss and long streaks.
 var streak_node_pending := {}
 var streak_30_pending := 0
+const OFFERS := preload("res://scripts/game/specials.gd")
+var special_views := {}
+
+func credit_special(id: String) -> bool:
+	if not OFFERS.ITEMS.has(id): return false
+	var count := int(special_views.get(id, 0))
+	if count >= OFFERS.REQUIRED: return true
+	special_views[id] = count + 1
+	if save_game(): return true
+	if count == 0: special_views.erase(id)
+	else: special_views[id] = count
+	return false
+
 var peak_stock := {"grenade": 3, "smoke": 3}
 var peak_capacity_level := {"grenade": 1, "smoke": 1}
 var peak_coverage_level := {"grenade": 1, "smoke": 1}
@@ -339,6 +352,7 @@ func ensure_weapon_migration_saved() -> bool:
 	return not _weapon_migration_pending or save_game()
 
 func load_game() -> void:
+	special_views.clear()
 	# Missing fields in existing saves receive the same initial three of each.
 	peak_stock = {"grenade": 3, "smoke": 3}
 	peak_capacity_level = {"grenade": 1, "smoke": 1}
@@ -466,6 +480,11 @@ func load_game() -> void:
 			if number >= 1 and number <= TOTAL_LEVELS and bool(saved_keys[k]):
 				key_levels_claimed[str(number)] = true
 	locker_board = _validated_locker_board(p.get("locker_board", {}))
+	var views: Variant = p.get("special_views", {})
+	if views is Dictionary:
+		for id in OFFERS.ITEMS:
+			if views.get(id) is float or views.get(id) is int:
+				special_views[id] = clampi(int(views[id]), 0, OFFERS.REQUIRED)
 	var saved_skills: Variant = p.get("peak_stock", {})
 	if saved_skills is Dictionary:
 		for kind in PEAK_SKILL_PRICES:
@@ -525,7 +544,7 @@ func save_game() -> bool:
 		"locker_board": locker_board, "superior_unlocks": superior_unlocks, "standard_unlocks": standard_unlocks,
 		"weapon_unlocks": weapon_unlocks,
 		"pending_bonus_level": pending_bonus_level, "completed_bonus_levels": completed_bonus_levels,
-		"peak_stock": peak_stock, "peak_capacity_level": peak_capacity_level,
+		"special_views": special_views, "peak_stock": peak_stock, "peak_capacity_level": peak_capacity_level,
 		"peak_coverage_level": peak_coverage_level, "key_reserve": key_reserve,
 		"key_ad_day": key_ad_day, "key_ad_views": key_ad_views,
 		"pending_victory15": pending_victory15, "victory_serial15": victory_serial15,
@@ -569,6 +588,7 @@ func mission_progress(stat: String) -> int:
 	return 0
 
 func is_weapon_unlocked(id: String) -> bool:
+	if OFFERS.BLADES.has(id): return int(special_views.get(id, 0)) >= OFFERS.REQUIRED
 	var catalogue = load("res://scripts/game/ten_character_selection.gd")
 	if not catalogue.WEAPONS.has(id) and not catalogue.LEGACY_WEAPON_MAP.has(id): return false
 	return bool(weapon_unlocks.get(catalogue.resolve_weapon(id), false))

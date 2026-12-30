@@ -67,7 +67,9 @@ const WEAPON_PRICES := {
 }
 # Old weapon choices are still read, but display the closest pictured weapon.
 const LEGACY_WEAPON_MAP := {"thor": "hammer", "aurora": "energy_sword", "wolverine": "karambit", "dracula": "shadow_blade", "leviathan": "battle_axe"}
+const Special := preload("res://scripts/game/specials.gd")
 const LOOK_LABELS := {
+	"jackal": "Dune Jackal", "nautilus": "Nautilus",
 	"russet":"Russet", "nitro":"Nitro", "trek":"Trek", "echo":"Echo", "mei":"Mei",
 	"buck":"Buck", "snap":"Snap", "zuri":"Zuri", "bandit":"Bandit", "pixel":"Pixel",
 	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
@@ -99,8 +101,8 @@ const LOOK_LABELS := {
 const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin", "icefall": "Icefall", "auger": "Brass Auger", "sakura": "Bloom Club", "snapjaw": "Snapjaw", "starfork": "Star Fork"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
-const SPEED_MULTIPLIERS := {"nitro":1.30, "echo":1.15, "russet":1.20, "vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
-const HEALTH_MULTIPLIERS := {"trek":1.25, "mei":1.15, "volt": 1.45, "fathom": 1.50, "anpu": 1.55, "health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
+const SPEED_MULTIPLIERS := {"jackal":1.40, "nitro":1.30, "echo":1.15, "russet":1.20, "vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}
+const HEALTH_MULTIPLIERS := {"nautilus":1.75, "trek":1.25, "mei":1.15, "volt": 1.45, "fathom": 1.50, "anpu": 1.55, "health_10": 1.1, "health_20": 1.2, "health_30": 1.3, "health_40": 1.4, "frost_tech": 1.1, "yellow_goggles": 1.15, "blue_swat": 1.2, "red_samurai": 1.25, "warrior_monk": 1.3, "hollow": 1.2, "hornet": 1.25, "astral": 1.3, "crag": 1.3}
 
 # Reuse the articulated limb sets independently of the head and costume.
 const LIMBS := ["frost_tech","blue_swat","gold_knight","green_ghillie","warrior_monk","red_samurai","purple_reaper","gold_knight","neon_cyber","crimson_blade","blue_swat","frost_tech","crimson_blade","yellow_goggles","green_ghillie","purple_reaper","neon_cyber","warrior_monk"]
@@ -143,7 +145,7 @@ static func is_superior(look: String) -> bool:
 	return SUPERIOR_LOOKS.has(look) or (expanded_roster and NEW_CHAMPIONS.has(look))
 
 static func visible_slot(look: String) -> String:
-	return playable(look) if ACTIVE_STANDARDS.has(look) or is_superior(look) else "standard"
+	return playable(look) if Special.HEROES.has(look) or ACTIVE_STANDARDS.has(look) or is_superior(look) else "standard"
 
 static func portrait_path(look: String) -> String:
 	if NEW_CHAMPIONS.has(look): return "res://assets/characters/summit/%s.webp" % look
@@ -194,11 +196,12 @@ static func _saved_standard_unlocked(id: String) -> bool:
 	return not saved.is_empty() or _legacy_selection_exists()
 
 static func resolve_weapon(id: String) -> String:
-	if WEAPONS.has(id):
+	if Special.BLADES.has(id) or WEAPONS.has(id):
 		return id
 	return String(LEGACY_WEAPON_MAP.get(id, DEFAULT_WEAPON))
 
 static func _can_equip_look(id: String) -> bool:
+	if Special.HEROES.has(id): return Special.owned(id)
 	if free_roster and (ACTIVE_STANDARDS.has(id) or is_superior(id)): return true
 	if is_superior(id):
 		return _saved_superior_unlocked(id)
@@ -212,6 +215,7 @@ static func legacy_equipped_weapon() -> String:
 	return resolve_weapon(String(selected.get("weapon", DEFAULT_WEAPON)))
 
 static func _saved_weapon_unlocked(id: String) -> bool:
+	if Special.BLADES.has(id): return Special.owned(id)
 	if id == DEFAULT_WEAPON: return true
 	if not WEAPONS.has(id): return false
 	var saved := _read_json("user://apex_save_v3.json")
@@ -248,13 +252,15 @@ static func read_selection() -> Dictionary:
 	return result
 
 static func portrait(look: String) -> Texture2D:
+	if Special.HEROES.has(look): return Special.art(look)
 	return load(portrait_path(look if ALL_LOOKS.has(look) or NEW_STANDARDS.has(look) or NEW_CHAMPIONS.has(look) else "standard"))
 
 static func weapon_icon(weapon: String) -> Texture2D:
+	if Special.BLADES.has(weapon): return Special.art(weapon)
 	return load("res://assets/characters/arsenal-20/%s-icon.png" % resolve_weapon(weapon))
 
 static func save_selection(look: String, weapon: String) -> bool:
-	if not _can_equip_look(look) or (not WEAPONS.has(weapon) and not LEGACY_WEAPON_MAP.has(weapon)):
+	if not _can_equip_look(look) or (not WEAPONS.has(weapon) and not Special.BLADES.has(weapon) and not LEGACY_WEAPON_MAP.has(weapon)):
 		return false
 	weapon = resolve_weapon(weapon)
 	if not _saved_weapon_unlocked(weapon) or not _persist_weapon_migration():

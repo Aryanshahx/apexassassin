@@ -65,15 +65,15 @@ func run() -> void:
 	check(lv.attack_target16 == -1 and g.alive, "proximity alone never starts melee")
 	lv.hunt_target = 0; lv._auto_attack()
 	check(g.alive and lv.attack_started16 and lv.player_rig.state == "attack" and gs.cash == cash_before, "attack starts without an immediate kill or premature loot")
-	check(is_equal_approx(lv.player_rig.attack_speed16, 1.30), "gameplay strike speed")
-	lv._advance_melee16(0.099)
+	check(is_equal_approx(lv.player_rig.attack_speed16, 2.60), "gameplay strike speed")
+	lv._advance_melee16(0.049)
 	check(g.alive and lv.kills == 0 and gs.cash == cash_before, "target remains unharmed during prepare and lunge")
-	lv.player_rig._process(0.115)
+	lv.player_rig._process(0.0575)
 	check(lv.player_rig.pose16.slash.visible, "curved slash appears in the visual impact window")
-	lv._advance_melee16(0.016)
-	check(g.alive and gs.cash == cash_before, "damage still waits just before 0.1154 seconds")
+	lv._advance_melee16(0.008)
+	check(g.alive and gs.cash == cash_before, "damage still waits just before 0.0577 seconds")
 	lv._advance_melee16(0.002)
-	check(not g.alive and lv.kills == 1 and gs.cash > cash_before, "impact at 0.1154 seconds performs the existing one-hit and saved loot")
+	check(not g.alive and lv.kills == 1 and gs.cash > cash_before, "impact at 0.0577 seconds performs the existing one-hit and saved loot")
 	var cash_after: int = gs.cash
 	lv._advance_melee16(0.5)
 	check(lv.kills == 1 and gs.cash == cash_after, "one strike cannot hit or credit twice")
@@ -92,7 +92,7 @@ func run() -> void:
 	check(g.alive, "double-speed strike does not hit before its 0.075-second impact")
 	lv._advance_melee16(0.002)
 	check(not g.alive and lv.kills == 3, "double-speed strike hits at the correspondingly scaled impact")
-	lv.player_rig.set_attack_speed(1.30)
+	lv.player_rig.set_attack_speed(2.60)
 	# If cover appears after wind-up there is no through-wall hit or loot.
 	g.alive = true; g.hp = 9999; g.rig.visible = true; lv.player_face = 0.0; lv.attack_cd = 0.0; lv._cancel_melee16(); lv.hunt_target = 0; lv._auto_attack()
 	lv.blocking_rects.append(Rect2(origin + Vector2(18,-10), Vector2(4,20)))
@@ -233,6 +233,59 @@ func run() -> void:
 	saved_board = gs.locker_board.duplicate(true)
 	ui._close_board(); await frames(5)
 	check(current_scene != null and current_scene.scene_file_path == "res://scenes/home/home.tscn" and gs.locker_deferred16 and gs.locker_board == saved_board, "closing an outcome locker returns Home while preserving every unspent pick")
+	home = current_scene
+	home._open_shop()
+	await frames()
+	var toggle = home.overlay.find_child("SpecialOffers",true,false)
+	toggle.pressed.emit()
+	await frames()
+	var ads = root.get_node("Ads")
+	var token := 900
+	var initial_cash: int = gs.cash
+	ads._reward_sessions[token] = {"kind":"cash","context":{"special":"jackal"},"earned":false,"failed":true,"closed":true}
+	ads._on_earned_reward(token,null)
+	check(gs.special_views.is_empty(), "failed ads grant nothing")
+	ads._reward_sessions.erase(token)
+	for id in Choice.Special.ITEMS:
+		var button = home.overlay.find_child("Unlock_" + id,true,false)
+		check(button != null and button.is_visible_in_tree(), id + " offer is displayed")
+		for step in range(1,6):
+			token += 1
+			ads._reward_sessions[token] = {"kind":"cash","context":{"special":id},"earned":false,"failed":false,"closed":true}
+			ads._on_earned_reward(token,null)
+			ads._on_earned_reward(token,null)
+			gs.load_game()
+			check(gs.special_views[id] == step and gs.cash == initial_cash, id + " saved once per ad with no cash")
+			ads._reward_sessions.erase(token)
+			if step < 5:
+				check(not Choice.Special.owned(id), id + " stays locked until five")
+		check(button.text == "EQUIP", id + " available after fifth ad")
+		button.pressed.emit()
+		check(id in Choice.read_selection().values(), id + " equipped")
+		check(button.disabled and button.text == "EQUIPPED", id + " selected")
+	for pair in [["jackal","orbit_disc"],["nautilus","stingray"]]:
+		check(Choice.save_selection(pair[0],pair[1]),"save unlocked pair")
+		gs.start_level(1)
+		await frames(5)
+		lv = current_scene
+		lv.set_physics_process(false)
+		check(lv.player_rig.current_look == pair[0] and lv.player_rig.current_weapon == pair[1], "special loadout in gameplay")
+		lv.player_rig.play_anim("attack",true)
+		lv.player_rig._process(0.05)
+		check(lv.player_rig.weapon_art.texture == Choice.Special.art(pair[1]), "equipped art during strike")
+	gs.start_level(1)
+	await frames(5)
+	lv = current_scene
+	lv.set_physics_process(false)
+	check(lv.player_rig.current_look == "nautilus" and lv.player_rig.current_weapon == "stingray", "special loadout in gameplay")
+	var blast: Vector2 = lv.guards[0].pos
+	lv.guards[1].pos = blast + Vector2(20,0)
+	lv.guards[2].pos = blast + Vector2(200,0)
+	lv.arrival_fx.shots.append({"point":blast,"time":-0.01,"second":false})
+	lv.arrival_fx.tick(lv,0.02,false)
+	var hits: int = lv.kills
+	lv.strike_enemies(blast,50)
+	check(not lv.guards[0].alive and not lv.guards[1].alive and lv.guards[2].alive and hits == lv.kills, "blast kills once inside radius only")
 	current_scene.queue_free(); current_scene = null; await frames()
 	print("REFRESH 16 UI / COMBAT: ", checks, " checks; ", failures, " failures")
 	quit(1 if failures else 0)

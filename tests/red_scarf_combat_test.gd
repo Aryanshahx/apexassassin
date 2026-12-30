@@ -85,9 +85,10 @@ func _run() -> void:
 	lv._update_guards(1.0 / 60.0)
 	check(spotter.state == lv.GState.ALERT and lv.was_alerted, "light contact alerts the spotter in the same tick")
 	check(lv.bullets.is_empty() and nearby.state == lv.GState.PATROL and far.state == lv.GState.PATROL, "spotter chases alone before any gunshot")
-	check(spotter.rig.guard_aim_amount > 0.99 and spotter.rig.guard_aim_target == 1.0, "gun aims immediately while the spotter closes in")
+	check(spotter.rig.guard_aim_target == 0.0, "gun stays down during reaction")
 	for frame in range(35):
 		lv._update_guards(1.0 / 60.0)
+	check(spotter.rig.guard_aim_target == 1.0, "gun aims after reaction")
 	check(not lv.bullets.is_empty(), "spotter fires after the short reaction delay")
 	check(nearby.state == lv.GState.ALERT and nearby.last_seen.distance_to(lv.player_pos) < 0.01, "gunshot informs a nearby guard of the player's location")
 	check(far.state == lv.GState.PATROL, "gunshot leaves a distant guard on patrol")

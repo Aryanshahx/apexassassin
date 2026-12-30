@@ -1050,7 +1050,7 @@ func _build_player() -> void:
 	active_look = FiveLookSelection.playable(appearance.look)
 	player_rig = FiveLookPlayerRig.new()
 	player_rig.setup_equipped(active_look)
-	player_rig.set_attack_speed(1.30)
+	player_rig.set_attack_speed(2.60)
 	player_rig.set_knife(appearance.weapon)
 	# Player art was smaller than the guards; enlarge only its visual rig.
 	player_rig.scale = Vector2.ONE * PLAYER_SCALE
@@ -1225,7 +1225,7 @@ func _build_guards() -> void:
 
 func _sync_guard_marker(g: Dictionary) -> void:
 	var mark: Label = g.mark
-	mark.visible = bool(g.alive) and g.state in [GState.INVESTIGATE, GState.ALERT, GState.SEARCH]
+	mark.visible = bool(g.alive) and float(g.get("reaction_left", 0.0)) <= 0.0 and g.state in [GState.INVESTIGATE, GState.ALERT, GState.SEARCH]
 	mark.position = g.pos + Vector2(-15, -62)
 
 func _build_hud() -> void:
@@ -1954,7 +1954,7 @@ func _advance_melee16(delta: float) -> void:
 		player_rig.rotation = player_face + PI / 2
 		attack_started16 = true
 		attack_elapsed16 = 0.0
-		attack_cd = GameState.attack_cooldown()
+		attack_cd = GameState.attack_cooldown() * 0.5
 		player_rig.set_moving(false)
 		player_rig.play_anim("attack", true)
 	# The animation and this impact use the same configurable speed factor.
@@ -1974,7 +1974,7 @@ func _advance_melee16(delta: float) -> void:
 	strike_point = g.pos
 	strike_angle = (strike_point - player_pos).angle()
 	strike_silent = from_behind and unaware
-	strike_flash = 0.18
+	strike_flash = 0.09
 	Sfx.play("stab")
 	if strike_silent: Sfx.play("stealth_hit", -9.0)
 	GameState.vibrate(18)
@@ -2217,6 +2217,7 @@ func _update_bloody_steps(from: Vector2, to: Vector2) -> void:
 func _alert_guard(g: Dictionary, reported: Vector2) -> void:
 	var target_changed: bool = g.last_seen.distance_squared_to(reported) > CELL * CELL * 4.0
 	var entering: bool = g.state != GState.ALERT
+	if entering: g["reaction_left"] = 0.5
 	g.state = GState.ALERT
 	g.alert = 1.0
 	g.last_seen = reported
@@ -2427,7 +2428,9 @@ func _update_guards(delta: float) -> void:
 			_sync_guard_marker(g)
 			continue
 		var previous_position: Vector2 = g.pos
-		if g.state != GState.ALERT: g["responding_to_shot"] = false
+		if g.state != GState.ALERT:
+			g["responding_to_shot"] = false
+			g["reaction_left"] = 0.0
 		g.light_age += delta
 		# Shot lock tracks actual shots independently of the ordinary sight
 		# reaction timer, even while vision is lost in the grass.
@@ -2473,6 +2476,7 @@ func _update_guards(delta: float) -> void:
 			g.alert = 1.0
 			g.last_seen = player_pos
 			g.chase_left = _chase_duration(g)
+			if g.state != GState.ALERT: g["reaction_left"] = 0.5
 			g.state = GState.ALERT
 		else:
 			g.alert = maxf(0, g.alert - delta * 0.7)
@@ -2495,6 +2499,15 @@ func _update_guards(delta: float) -> void:
 					g.alert_repath = 0.0
 					g.route_goal = Vector2(INF, INF)
 		g.sees_player = sees
+		# Remember reports immediately, but hold pose, pursuit and fire until reaction ends.
+		var reaction := float(g.get("reaction_left", 0.0))
+		if reaction > 0.000001:
+			g.reaction_left = 0.0 if reaction <= delta + 0.000001 else reaction - delta
+			g.shoot = maxf(0.0, float(g.shoot) - delta)
+			g.rig.set_moving(false)
+			g.rig.set_aiming(false)
+			_sync_guard_marker(g)
+			continue
 		match g.state:
 			GState.PATROL:
 				_patrol(g, delta)
@@ -2537,7 +2550,7 @@ func _update_guards(delta: float) -> void:
 							g.shoot = float(g.shot_lock)
 				else:
 					g.rig.set_aiming(false)
-				if g.state == GState.ALERT:
+				if g.state == GState.ALERT and float(g.get("reaction_left", 0.0)) <= 0.0:
 					# Keep a committed path until its goal has moved materially. The
 					# old unconditional 0.2-second reset caused doorway jitter/stalls.
 					if not sees and in_grass(g.pos) and (g.pos.distance_to(g.last_seen) < 15.0 or g.blocked_t > 0.6):
@@ -2671,6 +2684,7 @@ func _sniper_lead(g: Dictionary, target: Vector2, muzzle_offset: float) -> Vecto
 	return predicted - Vector2(g.pos)
 
 func _fire(g: Dictionary) -> bool:
+	if float(g.get("reaction_left", 0.0)) > 0.0: return false
 	# Do not let a direct fire request bypass concealment or rear melee.
 	if not _grass_contact(g):
 		if in_grass(player_pos) or _grass_between(g.pos, player_pos): return false
@@ -3424,6 +3438,13 @@ func _update_peak_skills(delta: float) -> void:
 func strike_sound() -> void:
 	Sfx.play("airstrike", -5.0)
 
+func strike_enemies(point: Vector2, radius: float) -> void:
+	for i in range(guards.size()):
+		var guard: Dictionary = guards[i]
+		if guard.alive and point.distance_squared_to(guard.pos) <= radius * radius:
+			guard.hp = 0
+			_kill_guard(i)
+
 func strike_impact() -> void:
 	GameState.vibrate(35)
 
@@ -3494,7 +3515,7 @@ func _draw() -> void:
 		draw_circle(b.pos, thickness, colour)
 	# A tight fan of glints at the actual hit point, independent of loot.
 	if strike_flash > 0.0:
-		var fade := strike_flash / 0.18
+		var fade := strike_flash / 0.09
 		var ink := Color("72fff0") if strike_silent else Color("ffdb74")
 		ink.a = fade
 		for ray in 5:
@@ -3599,7 +3620,7 @@ func _draw_cone(g: Dictionary) -> void:
 		g.light_valid = true
 	var col := Color(1.0, 0.93, 0.55, 0.30)
 	var edge := Color(1.0, 0.96, 0.70, 0.55)
-	if g.state == GState.ALERT:
+	if g.state == GState.ALERT and float(g.get("reaction_left", 0.0)) <= 0.0:
 		col = Color(1.0, 0.30, 0.26, 0.40)
 		edge = Color(1.0, 0.55, 0.45, 0.75)
 	elif g.state in [GState.INVESTIGATE, GState.SEARCH]:

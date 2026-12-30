@@ -49,13 +49,13 @@ func run() -> void:
 		gs.unlocked_level = number
 		var tier: int = (number - 1) / 100
 		check(gs.peak_refill_price("grenade") == 100 + tier * 10, "refill price")
-		check(gs.peak_upgrade_price("grenade","capacity") == 600 + tier * 60, "upgrade price")
+		check(gs.peak_upgrade_price("grenade","capacity") == 1200 + tier * 120, "upgrade price")
 		check(gs.streak_milestones()[0].amount == 100 + tier * 20, "streak price")
 		check(gs.wheel_prize(0).amount == 50 + tier * 10, "spin reward")
 	gs.pending_bonus_level = 0
 	var funds: int = gs.cash
 	check(gs.buy_peak_skill("grenade") and gs.cash == funds - 290, "final chapter refill")
-	check(gs.buy_peak_upgrade("grenade", "capacity") and gs.cash == funds - 2030, "final chapter upgrade")
+	check(gs.buy_peak_upgrade("grenade", "capacity") and gs.cash == funds - 3770, "final chapter upgrade")
 	var cash: int = gs.cash
 	var price: int = gs.character_price("nitro",false)
 	check(not gs.buy_standard("nitro",price-1) and gs.buy_standard("nitro",price) and gs.cash == cash-price, "standard price validation")

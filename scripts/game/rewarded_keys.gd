@@ -25,6 +25,7 @@ var status_message := "Rewarded ads are available in the Android version."
 var privacy_diagnostic := ""
 var privacy_bridge_diagnostic := ""
 var pending_credit := false
+var _pending_specials: Array[String] = []
 var _privacy_known := false
 var _consent_retry_needed := false
 var _consent_busy := false
@@ -103,13 +104,13 @@ func _reward_description(kind: String) -> String:
 func _pending_for(kind: String) -> int:
 	match kind:
 		"key": return _pending_credits
-		"cash": return _pending_cash_credits
+		"cash": return _pending_cash_credits + _pending_specials.size()
 		"diamonds": return _pending_diamond_credits
 		"victory": return _pending_victory_credits15.size()
 	return 0
 
 func _sync_pending() -> void:
-	pending_credit = (_pending_credits + _pending_cash_credits + _pending_diamond_credits + _pending_victory_credits15.size()) > 0
+	pending_credit = (_pending_specials.size() + _pending_credits + _pending_cash_credits + _pending_diamond_credits + _pending_victory_credits15.size()) > 0
 
 func rewarded_unit_for_build(kind: String, _debug_build: bool, explicit_test_mode: bool = false) -> String:
 	if not _valid_reward_kind(kind): return ""
@@ -494,6 +495,11 @@ func request_outcome_ad15(kind: String, context: Dictionary) -> bool:
 		return false
 	return _request_reward_ad(kind, context)
 
+# Reuse the preloaded cash placement, with an exclusive per-view reward.
+func request_special(id: String) -> void:
+	if GameState.OFFERS.ITEMS.has(id) and not GameState.OFFERS.owned(id):
+		_request_reward_ad("cash", {"special":id})
+
 func _request_reward_ad(kind: String, context: Dictionary = {}) -> bool:
 	if pending_credit and _pending_for(kind) > 0:
 		_retry_credit()
@@ -535,7 +541,7 @@ func _request_reward_ad(kind: String, context: Dictionary = {}) -> bool:
 	_content_callback.on_ad_dismissed_full_screen_content = func(): _on_dismissed(token)
 	_content_callback.on_ad_failed_to_show_full_screen_content = func(error: AdError): _on_show_failed(token, error)
 	_active_ad.full_screen_content_callback = _content_callback
-	_changed("Ad in progress. %s is granted only when the reward is earned." % _reward_description(kind))
+	_changed("Watch to earn one unlock step." if context.has("special") else "Ad in progress. %s is granted only when the reward is earned." % _reward_description(kind))
 	_show_native_ad(_active_ad, _reward_listener)
 	return true
 
@@ -590,7 +596,10 @@ func _on_earned_reward(token: int, _item: RewardedItem) -> void:
 		_reward_seen = true
 	match kind:
 		"key": _pending_credits += 1
-		"cash": _pending_cash_credits += 1
+		"cash":
+			var offer := str(record.get("context", {}).get("special", ""))
+			if offer.is_empty(): _pending_cash_credits += 1
+			else: _pending_specials.append(offer)
 		"diamonds": _pending_diamond_credits += 1
 		"victory":
 			_pending_victory_credits15.append({"context": record.get("context", {}).duplicate(true)})
@@ -606,6 +615,12 @@ func _on_earned_reward(token: int, _item: RewardedItem) -> void:
 func _retry_credit() -> void:
 	if not pending_credit:
 		return
+	while not _pending_specials.is_empty():
+		if not GameState.credit_special(_pending_specials[0]):
+			_changed("Unlock progress could not be saved. Retry saving.")
+			return
+		_pending_specials.pop_front()
+		_sync_pending()
 	for kind in ["key", "cash", "diamonds"]:
 		while _pending_for(kind) > 0:
 			var had_board: bool = GameState.locker_pending()

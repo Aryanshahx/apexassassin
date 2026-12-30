@@ -102,6 +102,8 @@ func _run() -> void:
 	lv._alarm_others(spotter)
 	check(witness.state == lv.GState.ALERT and distant.state == lv.GState.PATROL, "gunfire reaches 400 units but not 520")
 	lv._sync_guard_marker(witness)
+	check(not witness.mark.visible, "marker waits for the alarm reaction")
+	lv._update_guards(0.5)
 	check(witness.mark.visible and witness.mark.text == "?", "red alert marker remains available")
 	# Collision geometry and gameplay stats are unchanged; rendered torso size is
 	# corrected using the actual source bounds rather than weapon length.

@@ -114,6 +114,8 @@ func _run() -> void:
 	lv.bullets.clear()
 	lv._update_guards(0.05)
 	check(g.state == lv.GState.ALERT and g.sees_player and lv.bullets.is_empty(), "visible contact starts pursuit before the short firing delay")
+	check(g.pos.is_equal_approx(origin), "first contact freezes pursuit")
+	for frame in range(10): lv._update_guards(0.05)
 	check(g.pos.distance_to(origin) >= 58.0 * 2.07 * 0.05 - 0.2 and g.rig.guard_aim_target == 1.0, "visible guard actually advances at increased chase speed with its gun raised")
 	var known: Vector2 = g.last_seen
 	check(known.distance_to(lv.player_pos) < 0.01 and g.chase_left >= 7.0, "sighting records last-known position and individual pursuit time")

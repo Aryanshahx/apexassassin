@@ -35,6 +35,8 @@ func _run() -> void:
 	level.player_pos = origin + Vector2(96,0); level._opening_patrol_time = 0.0
 	level._update_guards(1.0/60.0)
 	check(guard.sees_player and guard.state == level.GState.ALERT, "a visible moving player can be spotted immediately during opening")
+	check(guard.pos.is_equal_approx(origin), "spotting during opening still pauses")
+	for frame in range(30): level._update_guards(1.0/60.0)
 	check(guard.pos.distance_to(origin) > 0.1, "alert pursuit is not held back by the opening patrol rule")
 	level.queue_free(); await process_frame
 	var home = load("res://scenes/home/home.tscn").instantiate()

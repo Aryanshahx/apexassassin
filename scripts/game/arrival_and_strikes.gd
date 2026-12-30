@@ -127,7 +127,8 @@ func tick(level: Node2D, dt: float, moved: bool) -> void:
 			ground.queue_redraw()
 			if level.player_pos.distance_to(shot.point) <= RADIUS:
 				level._damage_player(500.0)
-				if level.finished: return
+			level.strike_enemies(shot.point, RADIUS)
+			if level.finished: return
 		for pulse in [0.65, 1.30]:
 			if previous < pulse and t >= pulse and level.player_pos.distance_to(shot.point) <= HOT:
 				level._damage_player(75.0)

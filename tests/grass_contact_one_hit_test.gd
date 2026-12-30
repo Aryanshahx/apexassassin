@@ -209,7 +209,9 @@ func _run() -> void:
 	lv._update_guards(0.016)
 	fx.sync_glows(lv)
 	check(fx.glow.actors.has(lv.player_rig) and fx.glow.actors.has(g.rig), "grass glow follows the two actual rigs")
-	check(g.sees_player and g.shots_fired == 1, "a guard can fire as soon as bodies overlap in grass")
+	check(g.shots_fired == 0, "grass contact starts the reaction pause")
+	for tick in range(32): lv._update_guards(0.016)
+	check(g.sees_player and g.shots_fired == 1, "a guard fires after sustained contact in grass")
 	lv._update_stealth_hud()
 	check(lv.status_label.text == "SPOTTED!", "HUD reflects exposure on contact")
 	lv.bullets.clear()
@@ -235,6 +237,8 @@ func _run() -> void:
 	check(not g.sees_player and lv.bullets.is_empty() and not lv._fire(g), "rear contact cannot trigger a reflex shot")
 	g.face = 0.0
 	lv._update_guards(0.016)
+	check(g.shots_fired == 0, "open contact also pauses")
+	for tick in range(32): lv._update_guards(0.016)
 	check(g.sees_player and g.shots_fired == 1 and lv.bullets.size() == 1, "front contact remains dangerous on open ground")
 	lv.player_hp = 2000.0
 	lv.invuln = 0.0

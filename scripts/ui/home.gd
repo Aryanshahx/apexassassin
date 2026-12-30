@@ -2201,6 +2201,7 @@ func _open_shop() -> void:
 	shop_cash_status = _shop_ad_status(box, "CashAdStatus")
 	shop_diamond_button = _shop_ad_card(box, "DIAMONDS", "Earn 10 diamonds on reward.\nNo daily ad limit.", SHOP9_DIAMOND, "diamonds")
 	shop_diamond_status = _shop_ad_status(box, "DiamondAdStatus")
+	_offer_section(content,panel)
 	Ads.prepare_reward_ads()
 	_refresh_ad_ui()
 
@@ -2348,6 +2349,11 @@ func _request_shop_ad(kind: String) -> void:
 		"diamonds": Ads.request_diamond_ad()
 
 func _refresh_ad_ui() -> void:
+	if is_instance_valid(overlay):
+		var offers := overlay.find_child("SpecialList",true,false)
+		if offers != null and offers.visible:
+			var selected := FiveLooks.read_selection()
+			for card in offers.get_children(): card.refresh(selected)
 	if is_instance_valid(privacy_options_row):
 		privacy_options_row.visible = Ads.privacy_options_required()
 	elif is_instance_valid(privacy_options_button):
@@ -2621,3 +2627,45 @@ func _notification(what: int) -> void:
 			return
 		if overlay:
 			_close_overlay()
+
+func _special_pressed(id: String) -> void:
+	if not FiveLooks.Special.owned(id):
+		Ads.request_special(id)
+		return
+	var current := FiveLooks.read_selection()
+	if FiveLooks.Special.HEROES.has(id): current.look = id
+	else: current.weapon = id
+	if FiveLooks.save_selection(current.look, current.weapon):
+		Sfx.play("upgrade")
+		_refresh_values()
+		_refresh_card()
+		_refresh_ad_ui()
+	else:
+		_purchase_notice("SpecialSaveError", "Equip failed", "Try again. Your unlock is saved.")
+
+func _offer_section(content: VBoxContainer, panel: Control) -> void:
+	var toggle := Button.new()
+	toggle.name = "SpecialOffers"
+	toggle.text = "SPECIAL OFFERS   •   5 ADS PER ITEM"
+	toggle.custom_minimum_size.y = 66
+	toggle.add_theme_font_override("font", REFERENCE_FONT)
+	toggle.add_theme_font_size_override("font_size",27)
+	toggle.add_theme_stylebox_override("normal",_raised_box(Color("8123cd"),Color("ffd559"),20,4))
+	content.add_child(toggle)
+	content.move_child(toggle,0)
+	var offers := VBoxContainer.new()
+	offers.name = "SpecialList"
+	offers.visible = false
+	content.add_child(offers)
+	for id in FiveLooks.Special.ITEMS:
+		var card := preload("res://scripts/ui/special_card.gd").new()
+		card.setup(id,_special_pressed)
+		offers.add_child(card)
+	toggle.pressed.connect(func():
+		offers.visible = not offers.visible
+		var background := overlay.get_node("ReferenceBlueSkullPattern") as TextureRect
+		background.self_modulate = Color.WHITE if not offers.visible else Color(2.4,0.54,1.05)
+		panel.visible = not offers.visible
+		toggle.text = "BACK TO RESOURCES" if offers.visible else "SPECIAL OFFERS   •   5 ADS PER ITEM"
+		collection_scroll.scroll_vertical = 0
+		_refresh_ad_ui())

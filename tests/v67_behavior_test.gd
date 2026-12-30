@@ -93,7 +93,7 @@ func _run() -> void:
 	stop_audio(sfx)
 	lv._update_guards(1.0 / 60.0)
 	check(source.state == lv.GState.ALERT and witness.state == lv.GState.PATROL and far.state == lv.GState.PATROL, "light contact alerts only the spotting guard")
-	check(lv.bullets.is_empty() and source.pos.distance_to(origin) > 1.0, "spotter physically pursues before the first shot")
+	check(lv.bullets.is_empty() and source.pos.is_equal_approx(origin), "spotter freezes before pursuit")
 	check(playing(sfx, suspect), "first light contact plays the user's suspect2 sound")
 	for frame in range(20):
 		lv._update_guards(1.0 / 60.0)

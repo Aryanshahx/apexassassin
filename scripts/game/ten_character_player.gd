@@ -101,6 +101,8 @@ var costume: Dictionary = {}
 
 # Sprite-space neck, knife elbow and grasp, measured on 520 x 720 body art.
 const SPECIAL_ARMS := {
+	"jackal": ["oni", Vector2(105,352), Vector2(316,585), Vector2(411,456)],
+	"nautilus": ["prism", Vector2(120,377), Vector2(296,601), Vector2(402,482)],
 	"relay": ["frost", Vector2(115,377), Vector2(316,597), Vector2(410,481)],
 	"astral": ["prism", Vector2(120,377), Vector2(296,601), Vector2(402,482)],
 	"marsh": ["oni", Vector2(105,352), Vector2(316,585), Vector2(411,456)],
@@ -111,9 +113,9 @@ func setup_equipped(kind: String) -> void:
 	if visual != null: return
 	kind = Choice.playable(kind)
 	var slot := Choice.visible_slot(kind)
-	if slot == "speed_10" or (Choice.expanded_roster and slot in ["russet", "asp", "hollow", "bamboo", "purple_reaper", "buck"]):
+	if slot == "jackal" or slot == "speed_10" or (Choice.expanded_roster and slot in ["russet", "asp", "hollow", "bamboo", "purple_reaper", "buck"]):
 		costume = PARTS16["tidal_ronin"].duplicate()
-	elif slot == "speed_20" or (Choice.expanded_roster and slot in ["nitro", "volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
+	elif slot == "nautilus" or slot == "speed_20" or (Choice.expanded_roster and slot in ["nitro", "volt", "astral", "blue_swat", "zuri", "bandit", "crimson_blade", "green_ghillie"]):
 		costume = PARTS16["piper"].duplicate()
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.expanded_roster and Choice.CHAMPIONS.has(slot)):
 		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper", "mei", "echo"]
@@ -134,10 +136,13 @@ func setup_equipped(kind: String) -> void:
 func setup(kind: String, _role: String = "player") -> void:
 	if visual != null:
 		return
+	if costume.is_empty() and Choice.Special.HEROES.has(kind):
+		setup_equipped(kind)
+		return
 	if costume.is_empty() and Choice.expanded_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind)):
 		setup_equipped(kind)
 		return
-	current_look = kind if Choice.ALL_LOOKS.has(kind) or (Choice.expanded_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind))) else "standard"
+	current_look = kind if Choice.Special.HEROES.has(kind) or Choice.ALL_LOOKS.has(kind) or (Choice.expanded_roster and (Choice.NEW_STANDARDS.has(kind) or Choice.NEW_CHAMPIONS.has(kind))) else "standard"
 	visual = Node2D.new()
 	visual.name = "TenCharacterVisual"
 	# Legacy art faces left; the supplied art faces right. Both rest facing up
@@ -262,7 +267,15 @@ func _setup_parts16(config: Dictionary) -> void:
 	knife_arm16 = KnifeArm.new()
 	part_body16.add_child(knife_arm16)
 	knife_arm16.setup(part_body16 as Sprite2D, wrist, config.elbow, ARM_POSES.get(current_look, []))
-	if Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
+	if Choice.Special.HEROES.has(current_look):
+		var tint := Color("ffa456") if current_look == "jackal" else Color("63ebff")
+		part_body16.modulate = tint
+		left.modulate = tint
+		right.modulate = tint
+		part_head16 = _part16("Head", Choice.portrait(current_look), Vector2(200,200))
+		part_head16.rotation = -PI / 2
+		part_head16.scale = Vector2.ONE * 0.94
+	elif Choice.SCOUTS.has(current_look) or Choice.CHAMPIONS.has(current_look):
 		var design := String(Choice.SCOUTS.get(current_look, current_look))
 		var dyes := {"russet":"ff915a","nitro":"cef750","trek":"f5cd84","echo":"44eced","mei":"ff77be", "vesper":"ffe9bc","volt":"6aafff","asp":"57f495","fathom":"ff9751","hex":"d382ff","anpu":"ffdb6b", "buck":"efa15d", "snap":"ff6a39", "zuri":"73ffde", "bandit":"b2adca", "pixel":"ffed6b", "pilot":"fff1dc", "cherry":"ffbfef", "frog":"b0ffaa", "wizard":"d6abff", "hardhat":"ffda9e", "panda":"acffe3", "gold_knight":"ffdc97", "marsh":"ff7562", "hollow":"70ffee", "relay":"d9eaff", "astral":"d492ff", "hornet":"ffb575", "bamboo":"77ff9e", "yellow_goggles":"ffda83", "reef":"bfcdf0", "blue_swat":"ffc6df", "crag":"ff8157", "crimson_blade":"ffcaca", "frost_tech":"e4ab65", "green_ghillie":"c285ff", "red_samurai":"ff9640", "purple_reaper":"927f9a"}
 		var dye := Color(dyes[design])
@@ -394,6 +407,7 @@ var style_time := 0.0
 # Wind-up, contact and follow-through angles. The fourth entry controls
 # a secondary oscillation for serrated, powered or flexible weapons.
 const SWINGS := {
+	"orbit_disc": Vector4(-55, 48, -30, 9), "stingray": Vector4(20,-14,28,3),
 	"knife": Vector4(-18, 9, 17, 2), "combat_knife": Vector4(33, -16, -28, 0),
 	"karambit": Vector4(-42, 19, 41, 0), "energy_sword": Vector4(9, -3, -7, 3),
 	"dagger": Vector4(24, -20, 8, 2), "cleaver": Vector4(-38, 15, 25, 0),
@@ -423,7 +437,7 @@ func _pose_weapon() -> void:
 	var compact := not costume.is_empty()
 	var pivot := Vector2.ZERO if compact else weapon_fist - wrist_anchor
 	weapon_art.rotation = (PI if compact else 0.0) + deg_to_rad(angle)
-	weapon_art.position = pivot - _v(Meta.WEAPON_GRIP[current_weapon]).rotated(weapon_art.rotation)
+	weapon_art.position = pivot - _v(Meta.WEAPON_GRIP.get(current_weapon, [330,130])).rotated(weapon_art.rotation)
 
 func _style_motion(delta: float) -> void:
 	if style_index < 0: return
@@ -708,7 +722,7 @@ func set_knife(id: String) -> void:
 	current_weapon = Choice.resolve_weapon(id)
 	if weapon_art == null:
 		return
-	weapon_art.texture = load(WEAPON_ROOT + current_weapon + "-grip.png")
+	weapon_art.texture = Choice.Special.art(current_weapon) if Choice.Special.BLADES.has(current_weapon) else load(WEAPON_ROOT + current_weapon + "-grip.png")
 	_pose_weapon()
 	if current_weapon in ["magic_staff", "shadow_blade"]:
 		if not is_instance_valid(weapon_aura):

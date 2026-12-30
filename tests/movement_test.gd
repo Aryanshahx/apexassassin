@@ -103,6 +103,8 @@ func _run() -> void:
 	guard.path.clear()
 	lv.player_pos = start + Vector2(5, -40)
 	lv._update_guards(0.1)
+	check(guard.rig.guard_aim_target == 0.0, "no aiming during reaction")
+	for step in range(5): lv._update_guards(0.1)
 	check(guard.rig.guard_aim_target == 1.0, "guard raises gun when player is visible")
 	guard.rig._process(0.4)
 	check(guard.rig.guard_aim_amount > 0.99 and is_equal_approx(guard.rig.art.rotation, PI), "aim state follows sight while the supplied still retains its pose")

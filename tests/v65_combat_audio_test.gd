@@ -82,6 +82,8 @@ func _run() -> void:
 		lv._update_guards(1.0 / 60.0)
 	check(witness.state == lv.GState.ALERT and far.state == lv.GState.PATROL, "gunfire alerts only nearby guards")
 	check(witness.last_seen.distance_to(lv.player_pos) < 0.01 and far.last_seen.distance_to(lv.player_pos) > 0.01, "the alarm communicates the player's position without the witnesses' original cones")
+	check(witness.shots_fired == 0, "a reported target also triggers the pause")
+	for frame in range(32): lv._update_guards(1.0 / 60.0)
 	check(witness.sees_player and lv.bullets.size() >= 2, "an informed witness turns and fires when it has direct LOS, even outside its original cone")
 	# The temporary alarm tracks the live position even behind cover, but
 	# physical cover still prevents aiming and shooting.
