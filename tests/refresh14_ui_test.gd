@@ -80,7 +80,9 @@ func run() -> void:
 	home.collection_scroll.scroll_vertical = 0; await frames()
 	await tap(button(home, "OpenGrenadeUpgrade"))
 	check(is_instance_valid(home.peak_upgrade_modal) and button(home, "GrenadeCarryUpgrade") != null and button(home, "GrenadeAreaUpgrade") != null, "deliberate tap opens grenade upgrades")
-	check(button(home, "GrenadeCarryUpgrade").text == "600" and button(home, "GrenadeAreaUpgrade").text == "900", "first grenade prices are tripled")
+	# Exact amounts are independently covered by refresh13_logic_test.
+	var carry_price: int = gs.peak_upgrade_price("grenade", "capacity")
+	check(button(home, "GrenadeCarryUpgrade").text == str(carry_price) and button(home, "GrenadeAreaUpgrade").text == str(gs.peak_upgrade_price("grenade", "coverage")), "first grenade prices match the active chapter")
 
 	# Layout directly against insets and screen sizes. Touch targets are measured
 	# in screen pixels at common portrait device dimensions, not design units.
@@ -111,11 +113,12 @@ func run() -> void:
 	await tap(button(home, "OpenGrenadeUpgrade"))
 	before = gs.cash; var stock: int = gs.peak_skill_count("grenade")
 	await tap(button(home, "GrenadeCarryUpgrade"))
-	check(gs.cash == before - 600 and gs.peak_upgrade_level("grenade", "capacity") == 2 and gs.peak_skill_count("grenade") == stock, "first real upgrade tap saves exactly one transaction")
-	check(button(home, "GrenadeCarryUpgrade").text == "1200" and home.find_child("PeakUpgradeWallet", true, false).text.contains(str(gs.cash)), "reopened popup shows the next price and updated wallet")
+	check(gs.cash == before - carry_price and gs.peak_upgrade_level("grenade", "capacity") == 2 and gs.peak_skill_count("grenade") == stock, "first real upgrade tap saves exactly one transaction")
+	var next_price: int = gs.peak_upgrade_price("grenade", "capacity")
+	check(button(home, "GrenadeCarryUpgrade").text == str(next_price) and home.find_child("PeakUpgradeWallet", true, false).text.contains(str(gs.cash)), "reopened popup shows the next price and updated wallet")
 	var old_button := button(home, "GrenadeCarryUpgrade")
 	before = gs.cash; old_button.pressed.emit(); old_button.pressed.emit(); await frames()
-	check(gs.cash == before - 1200 and gs.peak_upgrade_level("grenade", "capacity") == 3, "duplicate old button signal cannot purchase twice")
+	check(gs.cash == before - next_price and gs.peak_upgrade_level("grenade", "capacity") == 3, "duplicate old button signal cannot purchase twice")
 	check(button(home, "GrenadeCarryUpgrade").disabled and button(home, "GrenadeCarryUpgrade").text == "MAX", "MAX is clearly disabled")
 	gs.load_game()
 	check(gs.peak_upgrade_level("grenade", "capacity") == 3 and gs.peak_skill_count("grenade") == stock, "upgraded level and reserve survive reload")
@@ -127,7 +130,7 @@ func run() -> void:
 
 	gs.cash = 0; gs.peak_capacity_level.smoke = 1; gs.peak_coverage_level.smoke = 1; gs.save_game()
 	home._open_knives(); await frames(); await tap(button(home, "OpenSmokeUpgrade"))
-	check(button(home, "SmokeCarryUpgrade").disabled and button(home, "SmokeAreaUpgrade").disabled and button(home, "SmokeCarryUpgrade").text == "450" and button(home, "SmokeAreaUpgrade").text == "675", "insufficient funds disable both priced smoke upgrades")
+	check(button(home, "SmokeCarryUpgrade").disabled and button(home, "SmokeAreaUpgrade").disabled and button(home, "SmokeCarryUpgrade").text == str(gs.peak_upgrade_price("smoke", "capacity")) and button(home, "SmokeAreaUpgrade").text == str(gs.peak_upgrade_price("smoke", "coverage")), "insufficient funds disable both priced smoke upgrades")
 	await tap(button(home, "SmokeCarryUpgrade")); check(gs.cash == 0 and gs.peak_upgrade_level("smoke", "capacity") == 1, "disabled upgrade cannot spend or advance")
 	home._close_overlay(); await frames()
 
@@ -144,7 +147,7 @@ func run() -> void:
 	check(DirAccess.remove_absolute(obstruction) == OK, "upgrade-failure obstruction removed")
 	await clear_notice(home, "SkillUpgradeSaveError")
 	await tap(button(home, "GrenadeCarryUpgrade"))
-	check(gs.cash == 5400 and gs.peak_upgrade_level("grenade", "capacity") == 2, "same upgrade succeeds after the synthetic error clears")
+	check(gs.cash == 6000 - carry_price and gs.peak_upgrade_level("grenade", "capacity") == 2, "same upgrade succeeds after the synthetic error clears")
 	home._close_peak_upgrade(); await frames()
 	before = gs.cash; stock = gs.peak_skill_count("smoke")
 	await tap(button(home, "BuySmoke"))
