@@ -2999,6 +2999,14 @@ func _yield_at_gate(g: Dictionary, movement: Vector2) -> Vector2:
 		var preference := signf((g.pos - other.pos).dot(perpendicular))
 		if is_zero_approx(preference):
 			preference = 1.0 if int(g.id) % 2 == 0 else -1.0
+		# A queue backing out of the same doorway needs separate passing
+		# pockets. Reserve the opposite side of the guard ahead, even if
+		# it is still backing up and has not picked a pocket yet.
+		if other.yield_partner >= 0 and other.yield_forward == forward:
+			var ahead_side := signf(perpendicular.dot(other.yield_side))
+			if is_zero_approx(ahead_side):
+				ahead_side = 1.0 if int(other.id) % 2 == 0 else -1.0
+			preference = -ahead_side
 		for sign in [preference, -preference]:
 			var trial: Vector2 = perpendicular * sign
 			var probe: Vector2 = g.pos + trial * (GUARD_GAP + 8.0)
