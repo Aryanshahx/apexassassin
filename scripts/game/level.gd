@@ -100,6 +100,9 @@ const Gate := preload("res://scripts/game/map_gate.gd")
 var gates: Array[Gate] = []
 var arrival_fx: ArrivalFX
 var striped_entry := Vector2.INF
+var _entry_roster_pending := false
+const ENTRY_CLEARANCE := 320.0
+const START_SEPARATION := 160.0
 const PLAYER_HIT_RADIUS := 16.0
 const PLAYER_LIGHT_RADIUS := 22.0
 # Body-to-body touch, not the much larger flashlight/vision cone.
@@ -518,6 +521,7 @@ func _load_level(n: int) -> void:
 		return
 	# The hazard stripe belongs to the perimeter wall, including on flipped
 	# layouts. Keep the wall closed after the one-way entrance animation.
+	_entry_roster_pending = false
 	striped_entry = Vector2.INF
 	for key in data.get("wall_kinds", {}):
 		if data.wall_kinds[key] != "gate": continue
@@ -525,6 +529,7 @@ func _load_level(n: int) -> void:
 		var mark := _to_cell(striped_entry)
 		var inward := 2 if mark.y < int(data.height) * 0.5 else -2
 		data.spawn = [mark.x, mark.y + inward]
+		_entry_roster_pending = true
 		break
 	player_pos = _cell_center(data.spawn[0], data.spawn[1])
 	for w in data.walls:
@@ -593,6 +598,60 @@ func _paint_grid_rect(target: AStarGrid2D, rect: Rect2) -> void:
 func _build_walkable_regions() -> void:
 	_fill_regions(grid, walkable_regions, region_by_cell)
 	_fill_regions(guard_grid, guard_walkable_regions, guard_region_by_cell)
+	if _entry_roster_pending:
+		_entry_roster_pending = false
+		_fit_entry_roster()
+
+# The stripe can be far from the original spawn. Reserve safe authored
+# starts first, then translate only conflicting patrols on this map copy.
+func _fit_entry_roster() -> void:
+	var reserved := PackedVector2Array()
+	var conflicts: Array[int] = []
+	for i in data.guards.size():
+		var guard: Dictionary = data.guards[i]
+		var start := _cell_center(int(guard.x), int(guard.y))
+		if start.distance_to(player_pos) < ENTRY_CLEARANCE:
+			conflicts.append(i)
+		else:
+			reserved.append(start)
+	if conflicts.is_empty(): return
+	data.guards = data.guards.duplicate(true)
+	var region := int(region_by_cell.get(_to_cell(player_pos), -1))
+	for i in conflicts:
+		var guard: Dictionary = data.guards[i]
+		var origin := Vector2i(int(guard.x), int(guard.y))
+		var area := int(guard_region_by_cell.get(origin, -1))
+		if area < 0: continue
+		var best := INF
+		var chosen := origin
+		var endpoint := origin
+		var heading := Vector2i.RIGHT
+		if guard.route.size() > 1:
+			heading = Vector2i(guard.route[1][0], guard.route[1][1]) - origin
+		for cell: Vector2i in guard_walkable_regions[area]:
+			var cost := float(cell.distance_squared_to(origin))
+			if cost >= best or region_by_cell.get(cell, -2) != region: continue
+			var point := _cell_center(cell.x, cell.y)
+			if point.distance_to(player_pos) < ENTRY_CLEARANCE: continue
+			var free := true
+			for other in reserved:
+				if point.distance_to(other) < START_SEPARATION:
+					free = false
+					break
+			if not free: continue
+			for step: Vector2i in [heading, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+				var to := cell + step
+				if to == cell or guard_region_by_cell.get(to, -1) != area: continue
+				if not _guard_line_clear(point, _cell_center(to.x, to.y)): continue
+				chosen = cell
+				endpoint = to
+				best = cost
+				break
+		if is_finite(best):
+			guard.x = chosen.x
+			guard.y = chosen.y
+			guard.route = [[chosen.x, chosen.y], [endpoint.x, endpoint.y]]
+			reserved.append(_cell_center(chosen.x, chosen.y))
 
 func _fill_regions(source: AStarGrid2D, regions: Array, lookup: Dictionary) -> void:
 	regions.clear()
