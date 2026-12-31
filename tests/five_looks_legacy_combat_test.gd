@@ -166,6 +166,15 @@ func _run() -> void:
 		lv._update_guards(0.02)
 	check(g.pos.distance_to(known) > 15.0 and g.last_seen == known and lv.bullets.is_empty(), "search checks lanes without tracking or shooting unseen player")
 
+	var search_distance := 0.0
+	var previous_point: Vector2 = g.pos
+	for frame in range(270):
+		if g.state != lv.GState.SEARCH: break
+		lv._update_guards(0.02)
+		search_distance += previous_point.distance_to(g.pos)
+		previous_point = g.pos
+	check(g.state == lv.GState.PATROL and g.last_seen == known and search_distance <= 145.0, "guard completes a bounded sweep without orbiting or rewriting the sighting")
+
 	# No new sighting or gunfire: chase expires into search, then patrol.
 	var other: Dictionary = actors[1]
 	lv.guards.append(other)

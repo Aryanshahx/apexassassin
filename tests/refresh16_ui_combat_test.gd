@@ -33,7 +33,7 @@ func run() -> void:
 	var lv = current_scene
 	lv.set_physics_process(false)
 	lv.player_rig.set_process(false)
-	check(lv.gates.size() == 1 and lv.gates[0].position.is_equal_approx(lv.wall_rects[lv.entry_wall].get_center()) and lv.gates[0].entrance and lv.arrival_fx.enabled,"level one starts at a gate with a scanner")
+	check(lv.gates.is_empty() and lv.player_pos.is_equal_approx(lv._cell_center(lv.data.spawn[0],lv.data.spawn[1])) and lv.arrival_fx.enabled,"level one uses the saved spawn without an entrance gate")
 	var manual := preload("res://scripts/game/map_gate.gd").new()
 	manual.install(lv,lv.player_pos,Vector2.DOWN,2)
 	check(manual.blocks(lv.player_pos-Vector2.DOWN*20,lv.player_pos) and manual.tap(lv.player_pos),"tap opens a closed manual gate")
@@ -229,6 +229,8 @@ func run() -> void:
 	var toggle = home.overlay.find_child("SpecialOffers",true,false)
 	check(toggle == null and home.overlay.find_child("SpecialList",true,false).is_visible_in_tree(), "offers appear directly in shop")
 	await frames()
+	var lights = home.overlay.find_children("RotatingGlow","ColorRect",true,false)
+	check(lights.size() == 4 and lights.all(func(light): return light.material is ShaderMaterial and light.mouse_filter == Control.MOUSE_FILTER_IGNORE), "all four offer previews have nonblocking animated backlights")
 	var ads = root.get_node("Ads")
 	var token := 900
 	var initial_cash: int = gs.cash
