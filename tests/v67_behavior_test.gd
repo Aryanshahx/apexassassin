@@ -208,6 +208,20 @@ func _run() -> void:
 	check(playing(sfx,suspect), "a new encounter after patrol plays the cue again")
 	stop_audio(sfx)
 
+	# A nearby patch blocks fire but must not cancel a chase across it.
+	reset_guard(source,origin,lv.GState.ALERT)
+	source.reaction_left = 0.0
+	source.last_seen = origin
+	lv.grass_rects.append(Rect2(origin+Vector2(90,-50),Vector2(60,100)))
+	lv.bullets.clear()
+	source.shoot = 0.0
+	for frame in 30:
+		lv.player_pos = origin + Vector2(180+frame,0)
+		lv._update_guards(1.0/60.0)
+	check(source.pos.x > origin.x+40 and source.state == lv.GState.ALERT and source.route_goal.x >= origin.x+180, "guard follows exposed runner across intervening grass")
+	check(not source.sees_player and lv.bullets.is_empty(), "intervening grass still blocks fire")
+	lv.grass_rects.pop_back()
+
 	# A route that grazes cover can have a clear ray but a blocked grid cell.
 	var start := origin + Vector2(0,12)
 	reset_guard(source,start,lv.GState.ALERT)

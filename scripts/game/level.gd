@@ -348,6 +348,7 @@ func _ready() -> void:
 	add_child(map_grass)
 	add_child(arrival_fx)
 	arrival_fx.enter(player_pos)
+	arrival_fx.plan_entrance(self)
 	arrival_fx.enabled = not is_bonus_level and (map_number - 1) % 3 == 0
 	_install_gates(map_number)
 	player_rig.modulate.a = 0.0
@@ -1561,7 +1562,7 @@ func _physics_process(delta: float) -> void:
 	_update_hunt()
 	var before_step := player_pos
 	# Queue early taps until the runner has passed the entrance.
-	if not is_instance_valid(arrival_fx) or not arrival_fx.arriving or arrival_fx.age >= 0.65 or player_pos != arrival_fx.entry:
+	if not is_instance_valid(arrival_fx) or not arrival_fx.arriving or arrival_fx.age >= 0.82 or player_pos != arrival_fx.entry:
 		_move_player(delta)
 	else:
 		for gate in gates: gate.tick(self,delta)
@@ -2619,7 +2620,9 @@ func _update_guards(delta: float) -> void:
 			GState.ALERT:
 				# Navigation can follow an exposed runner around corners for the
 				# alarm duration. Only real sightings enable aiming and firing.
-				var tracking := clear_view and not bool(g.get("grass_search",false))
+				# A patch crossing the sight line blocks shots, but an exposed
+				# runner is still tracked even when the pursuer is in grass.
+				var tracking := not player_concealed and not smoke_screen and not rear_close
 				var pursuit: Vector2 = player_pos if tracking else g.last_seen
 				if not sees:
 					g.chase_left = maxf(0.0, float(g.chase_left) - delta)
@@ -2645,7 +2648,7 @@ func _update_guards(delta: float) -> void:
 					# Keep a committed path until its goal has moved materially. The
 					# old unconditional 0.2-second reset caused doorway jitter/stalls.
 					var entering_grass := not tracking and (bool(g.get("grass_search", false)) or in_grass(pursuit) or in_grass(g.pos))
-					var goal: Vector2 = pursuit if entering_grass else _pursuit_goal(g, pursuit)
+					var goal: Vector2 = pursuit if entering_grass or (tracking and not sees) else _pursuit_goal(g, pursuit)
 					var distance_left: float = g.pos.distance_to(g.last_seen if sees else goal)
 					var stop_at := ALERT_STOP_DISTANCE if sees else (5.0 if entering_grass else 0.5)
 					waiting_at_goal = distance_left <= stop_at
@@ -2653,7 +2656,7 @@ func _update_guards(delta: float) -> void:
 						g.face = lerp_angle(g.face,g.pos.angle_to_point(pursuit),minf(1.0,delta*8.0))
 					g.alert_repath -= delta
 					if g.alert_repath <= 0.0:
-						if g.route_goal.distance_squared_to(goal) > CELL * CELL * 2.25 or g.path.is_empty():
+						if g.route_goal.distance_squared_to(goal) > CELL * CELL * 0.25 or g.path.is_empty():
 							g.path.clear()
 							g.pi = 0
 							g.route_goal = goal
@@ -2692,7 +2695,7 @@ func _update_guards(delta: float) -> void:
 			map_grass.disturb(g.pos, g.pos - previous_position)
 		# A close guard with a clean firing lane may stand and shoot; do not
 		# make it jitter just because a teammate blocks further approach.
-		var escape_target: Vector2 = player_pos if clear_view and g.get("tracking_runner",false) else g.last_seen
+		var escape_target: Vector2 = player_pos if g.get("tracking_runner",false) else g.last_seen
 		if g.state == GState.ALERT and not sees and not waiting_at_goal and float(g.speed) > 0.0 and g.pos.distance_to(escape_target) > 20.0:
 			# Tiny left/right oscillations are not progress. Require a real
 			# displacement from a rolling anchor before resetting the timeout.
@@ -2703,7 +2706,7 @@ func _update_guards(delta: float) -> void:
 				g.stuck_time = float(g.stuck_time) + delta
 			var retry_after := 0.5 if g.pos.distance_to(Vector2(g.progress_anchor)) < 2.0 else 1.8
 			if float(g.stuck_time) >= retry_after and float(g.recover_left) <= 0.0:
-				if g.get("escape_used",false):
+				if g.get("escape_used",false) and not g.get("tracking_runner",false):
 					_start_search(g)
 				else:
 					g["escape_used"] = _begin_traffic_recovery(g, escape_target)
@@ -2714,7 +2717,7 @@ func _update_guards(delta: float) -> void:
 				g.recover_left = 0.0
 		g.walk_hold = 0.12 if did_move else maxf(0.0, g.walk_hold - delta)
 		g.rig.set_moving(did_move or g.walk_hold > 0.0)
-		g.rig.advance_stride(g.pos - previous_position, delta)
+		g.rig.advance_stride(g.pos - previous_position, delta, g.speed * ALERT_SPEED_MULTIPLIER)
 		var player_direction: Vector2 = player_pos - g.pos
 		var aim_offset: float = angle_difference(g.face, player_direction.angle()) if player_direction.length_squared() > 0.001 else 0.0
 		g.rig.set_aiming(sees, aim_offset)
@@ -3183,7 +3186,9 @@ func _seek(g: Dictionary, target: Vector2, delta: float, speed: float) -> void:
 		# Do not cut diagonally into the jamb of a narrow doorway; continue
 		# through the gate's axis before turning toward the next waypoint.
 		var gate_axis := _gate_axis_at(start)
-		if gate_axis != Vector2.ZERO:
+		# A safe diagonal must stay on its tested line. Projecting it onto
+		# the door axis can invalidate it and reverse the route every tick.
+		if gate_axis != Vector2.ZERO and not (g.state == GState.ALERT and _guard_lane_clear(start, waypoint)):
 			var along := (waypoint - start).dot(gate_axis)
 			if absf(along) > 0.5:
 				direction = gate_axis * signf(along)

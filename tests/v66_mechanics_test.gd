@@ -237,6 +237,9 @@ func _run() -> void:
 		await process_frame
 		lv = current_scene
 		lv.set_physics_process(false)
+		var intro = lv.arrival_fx
+		var start_point: Vector2 = intro.entry + intro.approach
+		check(intro.approach.length() >= lv.CELL and lv._smooth_segment_clear(start_point, intro.entry) and not lv._solid(start_point), "level %d runs in through a clear passage" % number)
 		var starts: Array[Vector2] = []
 		var distances: Array[float] = []
 		var route_before: Array[float] = []

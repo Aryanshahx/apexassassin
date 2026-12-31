@@ -89,6 +89,12 @@ func reset() -> void:
 
 # `state_time` is measured in seconds. Attack timing scales uniformly with the
 # configurable attack speed; damage is dispatched by gameplay at t=0.15.
+static func gait_cycle(fraction: float) -> float:
+	return lerpf(0.66, 0.44, clampf((fraction - 0.5) * 2.0, 0.0, 1.0))
+
+static func gait_reach(fraction: float) -> float:
+	return lerpf(0.19, 0.30, clampf(fraction, 0.0, 1.0))
+
 func advance(delta: float, state: String, state_time: float) -> void:
 	if not is_instance_valid(visual) or delta < 0.0: return
 	breath_time = fposmod(breath_time + delta, 1.5)
@@ -96,8 +102,7 @@ func advance(delta: float, state: String, state_time: float) -> void:
 	gait_blend = move_toward(gait_blend, desired_blend, delta * 9.0)
 	var speed_fraction := clampf(speed / run_speed, 0.0, 1.0)
 	# Half maximum speed is a .66 s walk. Full speed is a .44 s run.
-	var run_fraction := clampf((speed_fraction - 0.5) * 2.0, 0.0, 1.0)
-	var cycle := lerpf(0.66, 0.44, run_fraction)
+	var cycle := gait_cycle(speed_fraction)
 	if gait_blend > 0.0001:
 		stride_phase = fposmod(stride_phase + TAU * delta / cycle, TAU)
 	var stride := sin(stride_phase) * gait_blend
@@ -161,7 +166,7 @@ func _apply_pose(stride: float, torso_rotation: float, breathing: float, offset:
 	# the trailing foot clear the head while the opposite foot comes forward.
 	var reach := 0.075
 	if compact_runner:
-		reach = lerpf(0.19, 0.30, clampf(speed / run_speed, 0.0, 1.0))
+		reach = gait_reach(speed / run_speed)
 	var foot_offset := Vector2(forward * length * reach * stride, 0.0)
 	for i in range(foot_left.size()):
 		foot_left[i].position = foot_left_positions[i] + foot_offset
