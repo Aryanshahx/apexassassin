@@ -24,7 +24,7 @@ const BASE_STANDARDS := ["standard", "shadow", "speed_10", "health_10", "speed_2
 const FREE_STANDARDS := BASE_STANDARDS + NEW_STANDARDS
 static var ACTIVE_STANDARDS: Array:
 	get: return FREE_STANDARDS if expanded_roster else BASE_STANDARDS
-const NEW_SKINS := {"standard": "EmberScout", "shadow": "Briar"}
+const NEW_SKINS := {"standard": "ShadowNinja", "shadow": "Briar"}
 const LOOKS := ORIGINAL_LOOKS + FREE_ADDED_LOOKS
 const SUPERIOR_LOOKS := ["crimson_blade", "frost_tech", "gold_knight", "yellow_goggles", "green_ghillie", "blue_swat", "purple_reaper", "red_samurai", "neon_cyber", "warrior_monk", "reef", "hollow", "bamboo", "hornet", "marsh", "astral", "relay", "crag"]
 const ALL_LOOKS := LOOKS + SUPERIOR_LOOKS
@@ -72,7 +72,7 @@ const LOOK_LABELS := {
 	"jackal": "Dune Jackal", "nautilus": "Nautilus",
 	"russet":"Russet", "nitro":"Nitro", "trek":"Trek", "echo":"Echo", "mei":"Mei",
 	"buck":"Buck", "snap":"Snap", "zuri":"Zuri", "bandit":"Bandit", "pixel":"Pixel",
-	"standard": "Ember Scout", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
+	"standard": "Shadow Ninja", "shadow": "Briar", "speed_10": "Skipper", "health_10": "Hopper",
 	"speed_20": "Cherry", "health_20": "Merlin", "speed_30": "Rivet", "health_30": "Patches",
 	"speed_40": "Royal Runner", "health_40": "Straw Hat Guard",
 	"tidal_ronin": "Tidal Ronin", "piper": "Piper",
@@ -98,7 +98,7 @@ const LOOK_LABELS := {
 	"vesper": "Vesper", "volt": "Volt", "asp": "Asp",
 	"fathom": "Fathom", "hex": "Hex", "anpu": "Anpu"
 }
-const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Twin Arc", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin", "icefall": "Icefall", "auger": "Brass Auger", "sakura": "Bloom Club", "snapjaw": "Snapjaw", "starfork": "Star Fork"}
+const WEAPON_LABELS := {"knife": "Fang Saw", "combat_knife": "Jade Cut", "karambit": "Talon", "energy_sword": "Tide Fang", "dagger": "Sun Plume", "cleaver": "Red Chop", "mace": "Urchin", "battle_axe": "Wing Axe", "spear": "Reed Pike", "trident": "Solar Fork", "lightning_blade": "Zig Volt", "flame_sword": "Fire Coil", "shadow_blade": "Bat Hook", "plasma_blade": "Void Ring", "toxic_blade": "Prickle", "chainsaw": "Buzz Saw", "scythe": "Moon Hook", "hammer": "Big Red", "magic_staff": "Eye Wand", "ninja_sword": "Bone Fin", "icefall": "Icefall", "auger": "Brass Auger", "sakura": "Bloom Club", "snapjaw": "Snapjaw", "starfork": "Star Fork"}
 const LOOK_NAMES := LOOK_LABELS
 const WEAPON_NAMES := WEAPON_LABELS
 const SPEED_MULTIPLIERS := {"jackal":1.40, "nitro":1.30, "echo":1.15, "russet":1.20, "vesper": 1.45, "asp": 1.50, "hex": 1.55, "speed_10": 1.1, "speed_20": 1.2, "speed_30": 1.3, "speed_40": 1.4, "crimson_blade": 1.1, "gold_knight": 1.15, "green_ghillie": 1.2, "purple_reaper": 1.25, "neon_cyber": 1.3, "reef": 1.2, "bamboo": 1.25, "marsh": 1.3, "relay": 1.3}

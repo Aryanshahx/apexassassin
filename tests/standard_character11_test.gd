@@ -48,7 +48,7 @@ func _run() -> void:
 	var original_save := FileAccess.get_file_as_string(gs.SAVE_PATH)
 	var original_unlocks: Dictionary = gs.standard_unlocks.duplicate(true)
 	var portrait: Texture2D = Choice.portrait("standard")
-	check(Choice.portrait_path("standard") == "res://assets/characters/procedural16/EmberScout/Preview.png" and portrait != null, "Ember Scout portrait loads")
+	check(Choice.portrait_path("standard") == "res://assets/characters/procedural16/ShadowNinja/Preview.png" and portrait != null, "Shadow Ninja portrait loads")
 	check(Choice.portrait_path("shadow") == "res://assets/characters/procedural16/Briar/Preview.png", "Briar portrait path")
 	var image := portrait.get_image()
 	check(image.get_size() == Vector2i(860,860), "new portrait dimensions")

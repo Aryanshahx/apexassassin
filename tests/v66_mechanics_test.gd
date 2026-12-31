@@ -239,7 +239,12 @@ func _run() -> void:
 		lv.set_physics_process(false)
 		var intro = lv.arrival_fx
 		var start_point: Vector2 = intro.entry + intro.approach
-		check(intro.approach.length() >= lv.CELL and lv._smooth_segment_clear(start_point, intro.entry) and not lv._solid(start_point), "level %d runs in through a clear passage" % number)
+		var stripe_index := int(lv.data.wall_kinds.find_key("gate"))
+		var stripe: Rect2 = lv.wall_rects[stripe_index]
+		check(start_point.is_equal_approx(stripe.get_center()) and not lv._solid(intro.entry), "level %d enters from the hazard stripe" % number)
+		for obstacle in lv.blocking_rects:
+			if obstacle.has_point(start_point): continue
+			check(not obstacle.intersects(Rect2(start_point, intro.entry - start_point).abs().grow(0.1)), "entry avoids other cover on level %d" % number)
 		var starts: Array[Vector2] = []
 		var distances: Array[float] = []
 		var route_before: Array[float] = []

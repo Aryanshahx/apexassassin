@@ -89,35 +89,19 @@ func enter(point: Vector2) -> void:
 	queue_redraw()
 
 func plan_entrance(level: Node2D) -> void:
-	# Keep the authored safe endpoint. Prefer the nearest outer passage,
-	# but never approach through cover, including on flipped maps.
-	var center: Vector2 = level.ORIGIN + Vector2(level.data.width,level.data.height) * level.CELL * 0.5
-	var outward := (entry - center).normalized()
-	var best := -INF
-	for direction: Vector2 in [Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT,Vector2.UP]:
-		var lateral := direction.orthogonal() * 12.0
-		for distance in [112.0, 96.0, 80.0, 64.0, 48.0, 32.0, 16.0]:
-			var start: Vector2 = entry + direction * distance
-			if not level.grid.is_in_boundsv(level._to_cell(start)): continue
-			if level._solid(start) or not level._smooth_segment_clear(entry,start): continue
-			var wide := true
-			for offset: Vector2 in [lateral,-lateral]:
-				if level._solid(entry+offset) or level._solid(start+offset) or not level._smooth_segment_clear(entry+offset,start+offset):
-					wide = false
-			var score: float = distance + direction.dot(outward)*32.0 + (120.0 if wide else 0.0)
-			if score > best:
-				best = score
-				approach = start - entry
-	ground.queue_redraw()
+	if level.striped_entry.is_finite():
+		approach = level.striped_entry - entry
+		level.player_rig.position = level.striped_entry
+		level.player_face = (-approach).angle()
+		level.player_rig.rotation = level.player_face + PI/2
 
 func tick(level: Node2D, dt: float, moved: bool) -> void:
 	age += dt
 	if arriving:
-		ground.queue_redraw()
 		# Only offset the art during the opening run. Input immediately takes over.
 		var u := 1.0 if moved or level.attack_target16 >= 0 else smoothstep(0.0, 0.82, age)
 		level.player_rig.position = level.player_pos + approach * (1.0 - u)
-		level.player_rig.modulate.a = 1.0 if u >= 1.0 else smoothstep(0.0, 0.36, age)
+		level.player_rig.modulate.a = 1.0 if u >= 1.0 else smoothstep(0.0, 0.10, age)
 		if is_instance_valid(level.player_health_anchor):
 			level.player_health_anchor.position = level.player_rig.position + Vector2(-level.HEALTH_BAR_SIZE.x * 0.5, -76)
 			level.player_health_anchor.modulate.a = smoothstep(0.6,1.0,u)
@@ -175,14 +159,6 @@ func _ring(p: Vector2, radius: float, color: Color, power: float) -> void:
 	draw_arc(p, radius, 0, TAU, 64, Color(Color.WHITE, power * 0.9), 1.7, true)
 
 func _draw_scars() -> void:
-	if arriving and approach.length() >= 32.0:
-		var forward := -approach.normalized()
-		var side := forward.orthogonal()
-		var start := entry + approach
-		var alpha := 1.0 - smoothstep(0.48,0.82,age)
-		for i in 3:
-			var point := start + forward * (4.0 + i * minf(14.0,approach.length()*0.25))
-			_draw_pass_mark(point,forward,side,alpha)
 	for p in scars:
 		for j in 6:
 			ground.draw_circle(p, 98.0 - j * 10, Color(0.095,0.054,0.03,0.14))
@@ -193,12 +169,6 @@ func _draw_scars() -> void:
 			ground.draw_polyline(PackedVector2Array([p + d * 30, bend, tip]), Color(0.08,0.04,0.02,0.68), 2.4, true)
 			ground.draw_line(bend, bend + d.rotated(-0.7)*19, Color(0.12,0.07,0.04,0.55), 1.6, true)
 			ground.draw_circle(tip + d * 7, 3.0 + sin(j), Color(0.14,0.1,0.08,0.48))
-
-func _draw_pass_mark(point: Vector2, forward: Vector2, side: Vector2, alpha: float) -> void:
-	var points := PackedVector2Array([point-side*10,point+forward*6,point+side*10])
-	ground.draw_polyline(points,Color(0.02,0.16,0.24,0.75*alpha),6.0,true)
-	ground.draw_polyline(points,Color(0.45,0.97,1.0,alpha),3.0,true)
-
 
 func _draw() -> void:
 	if beam.is_finite():

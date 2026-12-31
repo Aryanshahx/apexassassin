@@ -99,6 +99,7 @@ const ArrivalFX := preload("res://scripts/game/arrival_and_strikes.gd")
 const Gate := preload("res://scripts/game/map_gate.gd")
 var gates: Array[Gate] = []
 var arrival_fx: ArrivalFX
+var striped_entry := Vector2.INF
 const PLAYER_HIT_RADIUS := 16.0
 const PLAYER_LIGHT_RADIUS := 22.0
 # Body-to-body touch, not the much larger flashlight/vision cone.
@@ -512,9 +513,19 @@ func _load_level(n: int) -> void:
 	alarm_sounded = false
 	for gate in gates: gate.queue_free()
 	gates.clear()
-	data = GameState.level_data(n)
+	data = GameState.level_data(n).duplicate()
 	if data.is_empty():
 		return
+	# The hazard stripe belongs to the perimeter wall, including on flipped
+	# layouts. Keep the wall closed after the one-way entrance animation.
+	striped_entry = Vector2.INF
+	for key in data.get("wall_kinds", {}):
+		if data.wall_kinds[key] != "gate": continue
+		striped_entry = _cover_rect(data.walls[int(key)]).get_center()
+		var mark := _to_cell(striped_entry)
+		var inward := 2 if mark.y < int(data.height) * 0.5 else -2
+		data.spawn = [mark.x, mark.y + inward]
+		break
 	player_pos = _cell_center(data.spawn[0], data.spawn[1])
 	for w in data.walls:
 		wall_rects.append(_cover_rect(w))
@@ -1244,7 +1255,10 @@ func _build_guards() -> void:
 		# The supplied character colors replace the old monochrome tints.
 		rig.modulate = Color.WHITE
 		rig.position = starts[index]
-		rig.rotation = deg_to_rad(float(g.face)) + PI / 2
+		var facing := deg_to_rad(float(g.face))
+		if rig.position.distance_to(player_pos) <= float(profile.vision) + PLAYER_LIGHT_RADIUS + CELL:
+			facing = player_pos.angle_to_point(rig.position)
+		rig.rotation = facing + PI / 2
 		add_child(rig)
 		# The red question mark is a world-space sibling, never rotated with the actor.
 		var mark := _label(30, 5)
@@ -1260,7 +1274,7 @@ func _build_guards() -> void:
 			"id": index, "variant": variant, "weapon": String(profile.weapon), "diamond_carrier": index == diamond_carrier, "shot_damage": float(profile.damage) * damage_scale,
 			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08) / (1.30 * 1.40), "spread": float(profile.spread),
 			"shots_fired": 0, "mark": mark,
-			"pos": rig.position, "home_pos": rig.position, "face": deg_to_rad(float(g.face)),
+			"pos": rig.position, "home_pos": rig.position, "face": facing,
 			"route": route, "ri": 0, "wait": rng.randf_range(0.0, 1.2),
 			"hp": int(profile.hp) + extra_armor, "max_hp": int(profile.hp) + extra_armor, "elite": kind == "elite",
 			"support_left": 0.0, "med_cooldown": 1.5,
@@ -2903,6 +2917,18 @@ func _patrol(g: Dictionary, delta: float) -> void:
 	var pace: float = g.speed
 	if _opening_patrol_time <= 3.01 and data.has("spawn") and player_pos.distance_to(_cell_center(data.spawn[0],data.spawn[1])) < 1.0:
 		pace /= 1.40
+		# Patrol routes can cut through the entry even if both endpoints
+		# are clear. Send close patrols outward until the player moves.
+		if g.pos.distance_to(player_pos) < float(g.vision) + PLAYER_LIGHT_RADIUS + CELL:
+			var away: Vector2 = player_pos.direction_to(g.pos)
+			var next: Vector2 = g.pos + away * pace * delta
+			if _guard_step_clear(g,next):
+				g.pos = next
+			g.face = away.angle()
+			g.roam_valid = false
+			g.path.clear()
+			g.pi = 0
+			return
 	_seek(g, g.roam_target, delta, pace)
 	if g.pos.distance_to(g.roam_target) < 10.0 or g.blocked_t > 2.0:
 		g.roam_valid = false

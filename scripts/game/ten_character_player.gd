@@ -120,7 +120,7 @@ func setup_equipped(kind: String) -> void:
 	elif Choice.NEW_SKINS.has(slot) or Choice.SCOUTS.has(slot) or (Choice.expanded_roster and Choice.CHAMPIONS.has(slot)):
 		var briar := slot in ["shadow", "health_10", "health_20", "health_30", Choice.FEATURED, "pixel", "relay", "reef", "frost_tech", "hex", "vesper", "mei", "echo"]
 		costume = PARTS16["tidal_ronin"].duplicate()
-		costume.folder = Choice.NEW_SKINS["shadow" if briar else "standard"]
+		costume.folder = Choice.NEW_SKINS[slot] if Choice.NEW_SKINS.has(slot) else ("Briar" if briar else "EmberScout")
 		costume.character_scale = 26.0 / (691.0 if briar else 708.0)
 		costume.elbow = Vector2(347, 607) if briar else Vector2(350, 611)
 		costume.weapon_anchor = Vector2(315, 73) if briar else Vector2(312, 28)
