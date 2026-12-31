@@ -422,39 +422,43 @@ func _pick(index: int) -> void:
 	var tween := create_tween().set_ignore_time_scale(true)
 	tween.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if prize.kind == "character":
-		_reveal_character(_reward_id(prize), card.position + card.pivot_offset)
+		_reveal_character(_reward_id(prize))
 
-func _reveal_character(id: String, origin: Vector2) -> void:
-	var shade := ColorRect.new()
+func _reveal_character(id: String) -> void:
+	# Keep every remaining pick visible and tappable during the celebration.
+	var feature: Control = stage.get_node("FeaturedReward")
+	var shade := Panel.new()
 	shade.name = "CharacterUnlock"
-	shade.size = DESIGN
-	shade.color = Color("080c31ed")
+	shade.position = feature.position
+	shade.size = feature.size
+	shade.clip_contents = true
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_theme_stylebox_override("panel", _box(Color("122c89"), Color("ffdc51"), 28, 6))
 	shade.modulate.a = 0.0
 	stage.add_child(shade)
-	var center := DESIGN * 0.5
+	var center := feature_art.position + feature_art.size * 0.5
 	var rays := FeatureRays.new()
 	rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rays.pivot_offset = Vector2(132,102)
 	rays.position = center - rays.pivot_offset
-	rays.scale = Vector2.ONE * 1.6
 	shade.add_child(rays)
-	var hero := _art("UnlockedHero", Vector2.ZERO, Vector2(372,372))
+	var hero := _art("UnlockedHero", feature_art.position, feature_art.size)
 	hero.pivot_offset = hero.size * 0.5
-	hero.position = origin - hero.pivot_offset
+	hero.position.y += 64.0
 	hero.scale = Vector2.ONE * 0.22
 	shade.add_child(hero)
 	_show_runner(hero, id)
-	var title := _label(54, 12)
+	var title := _label(34, 6)
 	title.text = "NEW CHARACTER!"
-	title.position = Vector2(0,310)
-	title.size = Vector2(720,90)
+	title.position = Vector2(265, 41)
+	title.size = Vector2(352, 50)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_color_override("font_color", Color("ffdf55"))
 	shade.add_child(title)
-	var caption := _label(48, 10)
+	var caption := _label(37, 5)
 	caption.text = _character_name(id).to_upper()
-	caption.position = Vector2(0,890)
-	caption.size = Vector2(720,80)
+	caption.position = Vector2(265, 96)
+	caption.size = Vector2(352, 64)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.modulate.a = 0.0
 	shade.add_child(caption)
