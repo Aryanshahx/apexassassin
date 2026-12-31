@@ -169,24 +169,30 @@ func _run() -> void:
 	check(source.state == lv.GState.PATROL and witness.state == lv.GState.PATROL and not lv._any_guard_alerted(), "search finishes and both guards return to patrol")
 	check(lv.bullets.is_empty() and not playing(sfx, suspect), "unseen player triggers neither gunfire nor suspect audio")
 
-	# After arrival, briefly follow an exposed runner beyond normal sight range.
+	# A running player can stay outside firing range through the old one-second limit.
 	lv.guards.clear()
 	lv.guards.append(source)
 	reset_guard(source, origin, lv.GState.ALERT)
 	source.last_seen = origin
 	source.reaction_left = 0.0
-	lv.player_pos = origin + Vector2(350,0)
-	for frame in range(20):
-		lv.player_pos.x += 1.0
+	for frame in range(120):
+		lv.player_pos = origin + Vector2(360+frame*2,0)
 		lv._update_guards(1.0/60.0)
-	check(source.pos.x > origin.x+20 and source.follow_left > 0 and source.last_seen == origin and lv.bullets.is_empty(), "short follow closes distance without firing or overwriting report")
-	lv.player_pos = origin + Vector2(0,900)
-	for frame in range(45): lv._update_guards(1.0/60.0)
-	check(source.state == lv.GState.SEARCH and source.follow_left == 0, "follow expires into search")
-	stop_audio(sfx)
-	lv.player_pos = source.pos + Vector2.from_angle(source.face)*160.0
+	check(source.pos.x > origin.x+160 and source.state == lv.GState.ALERT and lv.bullets.is_empty(), "guard follows a moving runner for two seconds outside firing range")
+	source.chase_left = 0.01
 	lv._update_guards(1.0/60.0)
-	check(playing(sfx,suspect), "spotting the player again during search plays the alert")
+	check(source.state == lv.GState.SEARCH, "expired pursuit becomes search")
+	stop_audio(sfx)
+	source.face = PI
+	source.speed = 0.0
+	lv.player_pos = source.pos + Vector2(160,0)
+	lv.blocking_rects.append(Rect2(source.pos + Vector2(70,-50),Vector2(12,100)))
+	lv._update_guards(1.0/60.0)
+	check(source.state == lv.GState.SEARCH and not source.sees_player and lv.bullets.is_empty(), "search cannot detect or shoot through cover")
+	lv.blocking_rects.pop_back()
+	check(not lv._can_see(source.pos,source.face,lv.player_pos,source.vision), "runner is outside flashlight cone")
+	lv._update_guards(1.0/60.0)
+	check(source.sees_player and source.state == lv.GState.ALERT and playing(sfx,suspect), "search reacquires an exposed player behind the guard and sounds the alert")
 	stop_audio(sfx)
 	# Real narrow-lane blockage: the moving guard must back up safely instead of
 	# waiting/glitching forever behind a stationary teammate.

@@ -149,19 +149,19 @@ func _run() -> void:
 	g.path.clear()
 	g.pi = 0
 	lv.player_pos = origin + Vector2(0, 500)
-	var previous_distance: float = g.pos.distance_to(known)
+	var previous_distance: float = g.pos.distance_to(lv.player_pos)
 	for frame in range(60):
 		lv._update_guards(1.0 / 60.0)
-	check(g.pos.distance_to(known) < previous_distance - 50.0, "out-of-range guard investigates last sighting")
+	check(g.pos.distance_to(lv.player_pos) < previous_distance - 50.0, "out-of-range guard pursues the runner")
 	check(lv.bullets.is_empty() and g.rig.guard_aim_target == 0.0, "pursuit never fires at an unseen player")
 
 	g.pos = known
 	g.last_seen = known
 	g.state = lv.GState.ALERT
-	g.chase_left = 6.0
+	g.chase_left = 0.01
 	g.path.clear()
 	lv._update_guards(0.02)
-	check(g.state == lv.GState.SEARCH, "arrival at last sighting begins search")
+	check(g.state == lv.GState.SEARCH, "chase timeout begins search")
 	for frame in range(25):
 		lv._update_guards(0.02)
 	check(g.pos.distance_to(known) > 15.0 and g.last_seen == known and lv.bullets.is_empty(), "search checks lanes without tracking or shooting unseen player")
