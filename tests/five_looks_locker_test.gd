@@ -157,6 +157,10 @@ func _run() -> void:
 	var secret: int = int(gs.locker_board.character_slot)
 	var target: String = str(gs.locker_board.character_id)
 	recovered._pick(secret)
+	var reveal = recovered.stage.get_node("CharacterUnlock")
+	check(reveal.get_node("UnlockedHero/PrizeRunner").get_meta("prize") == target, "reveal animates the saved character")
+	await create_timer(2.25).timeout
+	check(not recovered.stage.has_node("CharacterUnlock"), "reveal returns control to the board")
 	check(gs.is_superior_unlocked(target) and gs.selected_assassin == original_selected, "winning the saved Superior unlocks it without changing the legacy selection")
 	var third := (secret + 2) % 9
 	var before: int = gs.gems

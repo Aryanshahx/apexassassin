@@ -33,7 +33,7 @@ func run() -> void:
 	var lv = current_scene
 	lv.set_physics_process(false)
 	lv.player_rig.set_process(false)
-	check(lv.gates.is_empty() and lv.player_pos.is_equal_approx(lv._cell_center(lv.data.spawn[0],lv.data.spawn[1])) and lv.arrival_fx.enabled,"level one uses the saved spawn without an entrance gate")
+	check(lv.gates.is_empty() and lv.player_pos.is_equal_approx(lv._cell_center(lv.data.spawn[0],lv.data.spawn[1])) and not lv.arrival_fx.enabled,"level one uses the saved spawn without an entrance gate")
 	var manual := preload("res://scripts/game/map_gate.gd").new()
 	manual.install(lv,lv.player_pos,Vector2.DOWN,2)
 	check(manual.blocks(lv.player_pos-Vector2.DOWN*20,lv.player_pos) and manual.tap(lv.player_pos),"tap opens a closed manual gate")
@@ -278,11 +278,12 @@ func run() -> void:
 	lv = current_scene
 	lv.arrival_fx.tick(lv,2.0,true)
 	check(not lv.arrival_fx.beam.is_finite() and lv.arrival_fx.shots.is_empty(),"level two has no strikes")
-	gs.start_level(1)
+	gs.start_level(21)
 	await frames(5)
 	lv = current_scene
 	lv.set_physics_process(false)
 	check(lv.player_rig.current_look == "nautilus" and lv.player_rig.current_weapon == "stingray", "special loadout in gameplay")
+	check(lv.arrival_fx.enabled, "level 21 introduces airstrikes")
 	var blast: Vector2 = lv.guards[0].pos
 	lv.guards[1].pos = blast + Vector2(20,0)
 	lv.guards[2].pos = blast + Vector2(200,0)

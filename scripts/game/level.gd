@@ -352,7 +352,7 @@ func _ready() -> void:
 	add_child(arrival_fx)
 	arrival_fx.enter(player_pos)
 	arrival_fx.plan_entrance(self)
-	arrival_fx.enabled = not is_bonus_level and (map_number - 1) % 3 == 0
+	arrival_fx.enabled = not is_bonus_level and map_number >= 21 and (map_number - 21) % 3 == 0
 	_install_gates(map_number)
 	player_rig.modulate.a = 0.0
 	peak_visual = PeakSkillVisuals.new()
@@ -1338,7 +1338,7 @@ func _build_guards() -> void:
 			"state": GState.PATROL, "alert": 0.0, "shoot": 0.0, "burst": 0,
 			"alive": true, "path": PackedVector2Array(), "pi": 0,
 			"last_seen": Vector2.ZERO, "search_t": 0.0, "rig": rig,
-			"speed": float(profile.speed) * 1.40, "vision": float(profile.vision),
+			"speed": float(profile.speed) * 1.68, "vision": float(profile.vision),
 			"roam_target": Vector2.ZERO, "roam_valid": false,
 			"blocked_t": 0.0, "avoid_side": 1.0, "avoid_time": 0.0,
 			"avoid_direction": Vector2.ZERO, "walk_hold": 0.0, "sees_player": false,

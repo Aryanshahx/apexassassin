@@ -421,6 +421,51 @@ func _pick(index: int) -> void:
 	card.scale = Vector2.ONE * 0.93
 	var tween := create_tween().set_ignore_time_scale(true)
 	tween.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if prize.kind == "character":
+		_reveal_character(_reward_id(prize), card.position + card.pivot_offset)
+
+func _reveal_character(id: String, origin: Vector2) -> void:
+	var shade := ColorRect.new()
+	shade.name = "CharacterUnlock"
+	shade.size = DESIGN
+	shade.color = Color("080c31ed")
+	shade.modulate.a = 0.0
+	stage.add_child(shade)
+	var center := DESIGN * 0.5
+	var rays := FeatureRays.new()
+	rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rays.pivot_offset = Vector2(132,102)
+	rays.position = center - rays.pivot_offset
+	rays.scale = Vector2.ONE * 1.6
+	shade.add_child(rays)
+	var hero := _art("UnlockedHero", Vector2.ZERO, Vector2(372,372))
+	hero.pivot_offset = hero.size * 0.5
+	hero.position = origin - hero.pivot_offset
+	hero.scale = Vector2.ONE * 0.22
+	shade.add_child(hero)
+	_show_runner(hero, id)
+	var title := _label(54, 12)
+	title.text = "NEW CHARACTER!"
+	title.position = Vector2(0,310)
+	title.size = Vector2(720,90)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color("ffdf55"))
+	shade.add_child(title)
+	var caption := _label(48, 10)
+	caption.text = _character_name(id).to_upper()
+	caption.position = Vector2(0,890)
+	caption.size = Vector2(720,80)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.modulate.a = 0.0
+	shade.add_child(caption)
+	var reveal := shade.create_tween().set_ignore_time_scale(true)
+	reveal.tween_property(shade, "modulate:a", 1.0, 0.16)
+	reveal.parallel().tween_property(hero, "position", center - hero.pivot_offset, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	reveal.parallel().tween_property(hero, "scale", Vector2.ONE, 0.46).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	reveal.parallel().tween_property(caption, "modulate:a", 1.0, 0.20).set_delay(0.32)
+	reveal.parallel().tween_property(rays, "rotation", 0.85, 1.85)
+	reveal.tween_property(shade, "modulate:a", 0.0, 0.22)
+	reveal.tween_callback(shade.queue_free)
 
 func _close_board() -> void:
 	if GameState.locker_ready() and GameState.locker_board.opened.size() >= 3:
