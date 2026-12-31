@@ -113,7 +113,6 @@ const BULLET_SPEED := 660.0 # faster than v0.6.2's 420 world units/second
 const ALERT_SPEED_MULTIPLIER := 2.07  # v0.6.3 chase speed * 1.15
 const CHASE_MEMORY_SECONDS := 7.0  # countdown while the player is not visible
 const ALERT_FREEZE := 0.25
-var alarm_sounded := false
 const FIRST_SHOT_DELAY := 0.50       # sight first; a real shot spreads the alarm
 const KILL_ALERT_RADIUS := 320.0    # ten 32-unit cells; all takedowns
 const INVESTIGATE_SPEED_MULTIPLIER := 1.45
@@ -513,7 +512,6 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	_refresh_wallet()
 
 func _load_level(n: int) -> void:
-	alarm_sounded = false
 	for gate in gates: gate.queue_free()
 	gates.clear()
 	data = GameState.level_data(n).duplicate()
@@ -2587,7 +2585,6 @@ func _search_near_report(g: Dictionary, delta: float) -> void:
 		g.face = float(g.scan_base) + sin(TAU*scan)*0.95
 
 func _update_guards(delta: float) -> void:
-	if alarm_sounded and not _any_guard_alerted(): alarm_sounded = false
 	_opening_patrol_time += maxf(delta, 0.0)
 	_update_medic_support(delta)
 	var player_concealed := in_grass(player_pos)
@@ -2619,19 +2616,19 @@ func _update_guards(delta: float) -> void:
 		var smoke_screen := _peak_smoke_blocks(g.pos, player_pos)
 		var clear_view := exposed and not smoke_screen
 		var cone_sees := clear_view and _can_see(g.pos, g.face, player_pos, g.vision)
-		# An informed guard can turn toward and fire at a directly visible
+		# Only an actively chasing guard can turn toward and fire at a directly visible
 		# player outside its old cone; walls and vision range still block shots.
-		var informed_sees: bool = clear_view and g.state in [GState.ALERT, GState.SEARCH] and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
+		var informed_sees: bool = clear_view and g.state == GState.ALERT and not cone_sees and g.pos.distance_to(player_pos) <= float(g.vision) + PLAYER_LIGHT_RADIUS and _los(g.pos, player_pos)
 		var sees: bool = cone_sees or informed_sees or body_touch
 		var first_contact: bool = sees and not g.sees_player
 		if sees:
 			g["grass_search"] = false
+			# A report can guide pursuit, but only personal contact earns a cue.
+			if (cone_sees or body_touch) and not bool(g.get("alarm_sounded", false)):
+				Sfx.play("suspect")
+				g["alarm_sounded"] = true
 			if first_contact:
 				var newly_spotted: bool = g.state != GState.ALERT
-				# One cue per encounter, including lost sight and search.
-				if not alarm_sounded:
-					Sfx.play("suspect")
-					alarm_sounded = true
 				if newly_spotted:
 					# Ordinary sight has the original reaction delay. A real body
 					# collision can fire as soon as the last-shot lock allows.
@@ -2759,6 +2756,7 @@ func _update_guards(delta: float) -> void:
 				_search_near_report(g,delta)
 				if g.search_t <= 0:
 					g.state = GState.PATROL
+					g["alarm_sounded"] = false
 					g.alert = 0.0
 					g.path.clear()
 		g.rig.position = g.pos

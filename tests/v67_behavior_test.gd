@@ -37,6 +37,7 @@ func reset_guard(g: Dictionary, point: Vector2, state: int, speed: float = 58.0)
 	g.vision = 250.0
 	g.shoot = 99.0
 	g.sees_player = false
+	g["alarm_sounded"] = false
 	g.alert_repath = 0.0
 	g.chase_left = 8.0
 	g.last_seen = Vector2.ZERO
@@ -75,6 +76,9 @@ func _run() -> void:
 	var witness: Dictionary = originals[1]
 	var far: Dictionary = originals[2]
 	var fourth: Dictionary = originals[3]
+	for clip in ["shot_guard","shot_officer"]:
+		var shot: AudioStream = sfx.streams.get(clip)
+		check(shot is AudioStreamWAV and shot.resource_path.ends_with(clip+".wav") and shot.get_length() < 0.2, clip+" loads as a single shot")
 	var suspect: AudioStream = sfx.streams.get("suspect")
 	check(suspect is AudioStreamMP3 and suspect.resource_path.ends_with("/suspect2.mp3"), "selected suspect2 recording is loaded")
 	var origin: Vector2 = load("res://tests/v65_test_fixtures.gd").open_arena(lv)
@@ -99,11 +103,14 @@ func _run() -> void:
 		lv._update_guards(1.0 / 60.0)
 	check(lv.bullets.is_empty() and witness.state == lv.GState.PATROL and far.state == lv.GState.PATROL, "other guards remain calm before the first shot")
 	# If a second guard personally sees the player during the same episode,
-	# it can pursue too, but the suspect sound must not be replayed.
+	# it has its own first-contact cue.
 	stop_audio(sfx)
 	witness.face = (lv.player_pos - witness.pos).angle()
 	lv._update_guards(1.0 / 60.0)
-	check(witness.state == lv.GState.ALERT and not playing(sfx, suspect), "another flashlight during an existing alarm does not replay suspect2")
+	check(witness.state == lv.GState.ALERT and playing(sfx, suspect), "a second guard independently sounds the alarm")
+	stop_audio(sfx)
+	lv._update_guards(1.0 / 60.0)
+	check(not playing(sfx, suspect), "continuous detection stays quiet")
 
 	# A shot informs only the nearby witness.
 	reset_guard(source, origin, lv.GState.PATROL)
@@ -192,12 +199,16 @@ func _run() -> void:
 	lv.blocking_rects.pop_back()
 	check(not lv._can_see(source.pos,source.face,lv.player_pos,source.vision), "runner is outside flashlight cone")
 	lv._update_guards(1.0/60.0)
-	check(source.sees_player and source.state == lv.GState.ALERT and playing(sfx,suspect), "search reacquires an exposed player behind the guard and sounds the alert")
+	check(source.state == lv.GState.SEARCH and not source.sees_player and not playing(sfx,suspect), "search ignores a nearby player behind the guard")
+	source.face = 0.0
+	lv._update_guards(1.0/60.0)
+	check(source.sees_player and source.state == lv.GState.ALERT and playing(sfx,suspect), "first personal sighting in the search cone plays the cue")
 	stop_audio(sfx)
 	# Break sight longer than the former cooldown, then reacquire in search.
 	lv.player_pos = origin + Vector2(0,900)
 	for tick in 60: lv._update_guards(1.0/60.0)
 	lv._start_search(source)
+	source.face = 0.0
 	lv.player_pos = source.pos + Vector2(160,0)
 	lv._update_guards(1.0/60.0)
 	check(source.sees_player and not playing(sfx,suspect), "reacquisition during the same alarm stays quiet")
