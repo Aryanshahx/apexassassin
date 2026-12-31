@@ -103,7 +103,7 @@ func play(name: String, volume_db: float = -6.0) -> void:
 	# interrupting the existing damage effect.
 	if name == "money_collection":
 		for p in players:
-			if p.stream != streams.get("hurt"):
+			if p.stream != streams.get("hurt") and p.stream != streams.get("suspect"):
 				p.stop()
 				p.stream = streams[name]
 				p.volume_db = volume_db
@@ -114,6 +114,9 @@ func play(name: String, volume_db: float = -6.0) -> void:
 	# Reuse a voice so a stab, detection or button press is not silently lost.
 	if name in ["ui_tap", "stab", "suspect", "pickkey", "unlockkey", "grass", "hurt", "peak_grenade", "peak_smoke", "airstrike"] and not players.is_empty():
 		var p := players[0]
+		if p.stream == streams.get("suspect") and name != "suspect":
+			if players.size() < 2: return
+			p = players[1]
 		p.stop()
 		p.stream = streams[name]
 		p.volume_db = volume_db

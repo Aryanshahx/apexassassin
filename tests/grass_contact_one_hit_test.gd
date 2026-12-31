@@ -210,7 +210,7 @@ func _run() -> void:
 	fx.sync_glows(lv)
 	check(fx.glow.actors.has(lv.player_rig) and fx.glow.actors.has(g.rig), "grass glow follows the two actual rigs")
 	check(g.shots_fired == 0, "grass contact starts the reaction pause")
-	for tick in range(32): lv._update_guards(0.016)
+	for tick in range(16): lv._update_guards(0.016) # First tick after 250 ms of reaction.
 	check(g.sees_player and g.shots_fired == 1, "a guard fires after sustained contact in grass")
 	lv._update_stealth_hud()
 	check(lv.status_label.text == "SPOTTED!", "HUD reflects exposure on contact")
@@ -238,7 +238,7 @@ func _run() -> void:
 	g.face = 0.0
 	lv._update_guards(0.016)
 	check(g.shots_fired == 0, "open contact also pauses")
-	for tick in range(32): lv._update_guards(0.016)
+	for tick in range(16): lv._update_guards(0.016) # First tick after 250 ms of reaction.
 	check(g.sees_player and g.shots_fired == 1 and lv.bullets.size() == 1, "front contact remains dangerous on open ground")
 	lv.player_hp = 2000.0
 	lv.invuln = 0.0

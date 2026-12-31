@@ -169,6 +169,25 @@ func _run() -> void:
 	check(source.state == lv.GState.PATROL and witness.state == lv.GState.PATROL and not lv._any_guard_alerted(), "search finishes and both guards return to patrol")
 	check(lv.bullets.is_empty() and not playing(sfx, suspect), "unseen player triggers neither gunfire nor suspect audio")
 
+	# After arrival, briefly follow an exposed runner beyond normal sight range.
+	lv.guards.clear()
+	lv.guards.append(source)
+	reset_guard(source, origin, lv.GState.ALERT)
+	source.last_seen = origin
+	source.reaction_left = 0.0
+	lv.player_pos = origin + Vector2(350,0)
+	for frame in range(20):
+		lv.player_pos.x += 1.0
+		lv._update_guards(1.0/60.0)
+	check(source.pos.x > origin.x+20 and source.follow_left > 0 and source.last_seen == origin and lv.bullets.is_empty(), "short follow closes distance without firing or overwriting report")
+	lv.player_pos = origin + Vector2(0,900)
+	for frame in range(45): lv._update_guards(1.0/60.0)
+	check(source.state == lv.GState.SEARCH and source.follow_left == 0, "follow expires into search")
+	stop_audio(sfx)
+	lv.player_pos = source.pos + Vector2.from_angle(source.face)*160.0
+	lv._update_guards(1.0/60.0)
+	check(playing(sfx,suspect), "spotting the player again during search plays the alert")
+	stop_audio(sfx)
 	# Real narrow-lane blockage: the moving guard must back up safely instead of
 	# waiting/glitching forever behind a stationary teammate.
 	lv.guards.clear()

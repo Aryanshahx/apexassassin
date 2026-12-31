@@ -92,10 +92,12 @@ func _run() -> void:
 	reset_guard(source, origin, lv.GState.PATROL)
 	lv.player_pos = origin + Vector2(96, 0)
 	var before: Vector2 = source.pos
-	for frame in range(30):
+	for frame in range(15):
 		lv._update_guards(1.0 / 60.0)
-	check(source.pos.is_equal_approx(before) and lv.bullets.is_empty(), "guard pauses for half a second")
-	for frame in range(31): lv._update_guards(1.0 / 60.0)
+	check(source.pos.is_equal_approx(before) and lv.bullets.is_empty(), "guard pauses for a quarter second")
+	lv._update_guards(1.0 / 60.0)
+	check(source.pos.distance_to(before) > 0.0, "pursuit begins on the first tick after 250 ms")
+	for frame in range(30): lv._update_guards(1.0 / 60.0)
 	check(source.state == lv.GState.ALERT and source.pos.distance_to(before) > 45.0, "visible guard actually advances from 96 units, instead of freezing at the old 128-unit stop distance")
 	check(source.pos.distance_to(lv.player_pos) < 50.0, "pursuit closes to the player rather than standing off")
 
