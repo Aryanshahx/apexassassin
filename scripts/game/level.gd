@@ -109,7 +109,7 @@ const BULLET_SPEED := 660.0 # faster than v0.6.2's 420 world units/second
 const ALERT_SPEED_MULTIPLIER := 2.07  # v0.6.3 chase speed * 1.15
 const CHASE_MEMORY_SECONDS := 7.0  # countdown while the player is not visible
 const ALERT_FREEZE := 0.25
-var detection_cooldown := 0.0
+var alarm_sounded := false
 const FIRST_SHOT_DELAY := 0.50       # sight first; a real shot spreads the alarm
 const KILL_ALERT_RADIUS := 320.0    # ten 32-unit cells; all takedowns
 const INVESTIGATE_SPEED_MULTIPLIER := 1.45
@@ -508,6 +508,7 @@ func _layout_hud_for_rect(safe: Rect2) -> void:
 	_refresh_wallet()
 
 func _load_level(n: int) -> void:
+	alarm_sounded = false
 	for gate in gates: gate.queue_free()
 	gates.clear()
 	data = GameState.level_data(n)
@@ -2334,7 +2335,10 @@ func _pursuit_goal(g: Dictionary, target: Vector2) -> Vector2:
 		radial = Vector2.from_angle(float(int(g.id) % 8) * TAU / 8.0)
 	# Stay on the guard's current approach ray. Rotating this ray every frame
 	# makes an arrived guard orbit the player forever instead of settling.
-	return target + radial.normalized() * 40.0
+	var lane := target + radial.normalized() * 40.0
+	# Never stop on the opposite side of cover from the target.
+	if not _los(lane,target) or _guard_solid(lane): return target
+	return lane
 
 func _request_traffic_space(stuck: Dictionary) -> void:
 	# A guard can be pinned between cover and a row of teammates. Ask nearby
@@ -2509,7 +2513,7 @@ func _search_near_report(g: Dictionary, delta: float) -> void:
 		g.face = float(g.scan_base) + sin(TAU*scan)*0.95
 
 func _update_guards(delta: float) -> void:
-	detection_cooldown = maxf(0.0,detection_cooldown-delta)
+	if alarm_sounded and not _any_guard_alerted(): alarm_sounded = false
 	_opening_patrol_time += maxf(delta, 0.0)
 	_update_medic_support(delta)
 	var player_concealed := in_grass(player_pos)
@@ -2550,11 +2554,10 @@ func _update_guards(delta: float) -> void:
 			g["grass_search"] = false
 			if first_contact:
 				var newly_spotted: bool = g.state != GState.ALERT
-				# Group simultaneous detections, but let a fresh sighting sound
-				# even when a different guard is still investigating.
-				if detection_cooldown <= 0.0 and not guards.any(func(other): return other.alive and other.sees_player):
+				# One cue per encounter, including lost sight and search.
+				if not alarm_sounded:
 					Sfx.play("suspect")
-					detection_cooldown = 0.65
+					alarm_sounded = true
 				if newly_spotted:
 					# Ordinary sight has the original reaction delay. A real body
 					# collision can fire as soon as the last-shot lock allows.
@@ -2711,6 +2714,7 @@ func _update_guards(delta: float) -> void:
 				g.recover_left = 0.0
 		g.walk_hold = 0.12 if did_move else maxf(0.0, g.walk_hold - delta)
 		g.rig.set_moving(did_move or g.walk_hold > 0.0)
+		g.rig.advance_stride(g.pos - previous_position, delta)
 		var player_direction: Vector2 = player_pos - g.pos
 		var aim_offset: float = angle_difference(g.face, player_direction.angle()) if player_direction.length_squared() > 0.001 else 0.0
 		g.rig.set_aiming(sees, aim_offset)
@@ -3091,13 +3095,47 @@ func _guard_step(g: Dictionary, desired: Vector2, delta: float) -> Vector2:
 			return candidate
 	return g.pos
 
+func _guard_lane_clear(a: Vector2, b: Vector2) -> bool:
+	# Shortcuts must respect both the physical footprint and the same solid
+	# cells as _guard_step_clear. Walk grid crossings without fixed samples.
+	if not _guard_line_clear(a,b): return false
+	var cell := _to_cell(a)
+	var end := _to_cell(b)
+	var motion := b-a
+	var step := Vector2i(signf(motion.x),signf(motion.y))
+	var edge := ORIGIN + Vector2(cell)*CELL
+	var tx := INF
+	var ty := INF
+	var dx := INF
+	var dy := INF
+	if step.x != 0:
+		tx = (edge.x + (CELL if step.x > 0 else 0.0) - a.x) / motion.x
+		dx = CELL / absf(motion.x)
+	if step.y != 0:
+		ty = (edge.y + (CELL if step.y > 0 else 0.0) - a.y) / motion.y
+		dy = CELL / absf(motion.y)
+	while cell != end:
+		if cell.y == end.y or (cell.x != end.x and tx < ty):
+			cell.x += step.x
+			tx += dx
+		else:
+			cell.y += step.y
+			ty += dy
+		if not guard_grid.is_in_boundsv(cell) or guard_grid.is_point_solid(cell): return false
+	return true
+
 func _seek(g: Dictionary, target: Vector2, delta: float, speed: float) -> void:
+	# An avoidance step or newly blocked lane can invalidate the next leg.
+	if g.state == GState.ALERT and g.pi < g.path.size() and not _guard_lane_clear(g.pos,g.path[g.pi]):
+		g.path.clear()
+		g.pi = 0
+		g.avoid_time = 0.0
 	if g.path.size() == 0:
 		var from := _to_cell(g.pos)
 		var to := _to_cell(target)
 		# A clear, guard-sized direct lane should not wait for a grid-centre
 		# path or stop merely because target and guard share one cell.
-		if guard_grid.is_in_boundsv(to) and not guard_grid.is_point_solid(to) and _guard_line_clear(g.pos, target):
+		if guard_grid.is_in_boundsv(to) and not guard_grid.is_point_solid(to) and _guard_lane_clear(g.pos, target):
 			g.path.append(target)
 			g.pi = 0
 		var region := int(guard_region_by_cell.get(from, -1))
@@ -3114,15 +3152,15 @@ func _seek(g: Dictionary, target: Vector2, delta: float, speed: float) -> void:
 			g.path = guard_grid.get_point_path(from, to)
 			if from == to:
 				g.path.clear()
-				if g.pos.distance_to(target) > 0.5 and _guard_line_clear(g.pos, target):
+				if g.pos.distance_to(target) > 0.5 and _guard_lane_clear(g.pos, target):
 					g.path.append(target)
-			elif g.path.size() > 1 and _guard_line_clear(g.pos, g.path[1]):
+			elif g.path.size() > 1 and _guard_lane_clear(g.pos, g.path[1]):
 				g.path.remove_at(0)
 			g.pi = 0
 	# A sidestep may leave a cell-centre waypoint behind the guard. Skip any
 	# obsolete waypoint once the next one is safely visible, instead of
 	# repeatedly walking backward to that old centre and jittering.
-	while g.pi + 1 < g.path.size() and _guard_line_clear(g.pos, g.path[g.pi + 1]):
+	while g.pi + 1 < g.path.size() and _guard_lane_clear(g.pos, g.path[g.pi + 1]):
 		g.pi += 1
 	var budget := speed * delta
 	while g.pi < g.path.size() and budget > 0.0:

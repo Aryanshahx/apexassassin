@@ -194,6 +194,44 @@ func _run() -> void:
 	lv._update_guards(1.0/60.0)
 	check(source.sees_player and source.state == lv.GState.ALERT and playing(sfx,suspect), "search reacquires an exposed player behind the guard and sounds the alert")
 	stop_audio(sfx)
+	# Break sight longer than the former cooldown, then reacquire in search.
+	lv.player_pos = origin + Vector2(0,900)
+	for tick in 60: lv._update_guards(1.0/60.0)
+	lv._start_search(source)
+	lv.player_pos = source.pos + Vector2(160,0)
+	lv._update_guards(1.0/60.0)
+	check(source.sees_player and not playing(sfx,suspect), "reacquisition during the same alarm stays quiet")
+	reset_guard(source,origin,lv.GState.PATROL,0.0)
+	source.face = 0.0
+	lv.player_pos = origin + Vector2(160,0)
+	lv._update_guards(1.0/60.0)
+	check(playing(sfx,suspect), "a new encounter after patrol plays the cue again")
+	stop_audio(sfx)
+
+	# A route that grazes cover can have a clear ray but a blocked grid cell.
+	var start := origin + Vector2(0,12)
+	reset_guard(source,start,lv.GState.ALERT)
+	source.reaction_left = 0.0
+	lv.player_pos = start + Vector2(288,0)
+	source.last_seen = lv.player_pos
+	source.path.append(lv.player_pos)
+	source.route_goal = lv.player_pos
+	source.alert_repath = 0.35
+	source.tracking_runner = true
+	lv.guard_blocking_rects.append(Rect2(origin+Vector2(72,-72),Vector2(64,80)))
+	lv._build_grid()
+	lv._build_walkable_regions()
+	check(lv._guard_line_clear(start,lv.player_pos) and not lv._guard_lane_clear(start,lv.player_pos), "shortcut rejects blocked grid cells")
+	var legal := true
+	var stepped := false
+	for tick in 180:
+		var old: Vector2 = source.pos
+		lv._update_guards(1.0/60.0)
+		legal = legal and lv._guard_line_clear(old,source.pos) and not lv.guard_grid.is_point_solid(lv._to_cell(source.pos))
+		stepped = stepped or source.rig.stride_weight > 0.2
+	check(legal and source.pos.distance_to(lv.player_pos)<55, "guard replaces blocked path and reaches the runner without cutting cover")
+	check(stepped and source.rig.stride_weight == 0.0, "legs animate during pursuit and settle on arrival")
+	lv.bullets.clear()
 	# Real narrow-lane blockage: the moving guard must back up safely instead of
 	# waiting/glitching forever behind a stationary teammate.
 	lv.guards.clear()
