@@ -22,6 +22,21 @@ func _run() -> void:
 			push_error("Gun playback failed for " + str(unit))
 			quit(1)
 			return
+	# Fill the pool with one non-gun cue and overlapping automatic fire.
+	var cue = sfx.streams["throw_air"]
+	sfx.play("throw_air")
+	for index in range(sfx.players.size() - 1):
+		sfx.play_gun("heavy")
+	sfx.play_gun("guard")
+	var playing := []
+	for voice in sfx.players:
+		if voice.playing:
+			playing.append(voice.stream)
+		voice.stop()
+	if not playing.has(cue) or not playing.has(sfx.streams["shot_guard"]):
+		push_error("Crowded gun mix lost either the new shot or the protected cue")
+		quit(1)
+		return
 	await create_timer(0.25).timeout
 	print("15 gun effects loaded and triggered")
 	quit(0)

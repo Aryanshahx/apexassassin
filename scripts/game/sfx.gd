@@ -113,6 +113,24 @@ func play(name: String, volume_db: float = -6.0) -> void:
 			p.volume_db = volume_db
 			p.play()
 			return
+	# In a crowd, replace the most faded gun tail before dropping a new shot.
+	# Leave alerts, hits and the rest of the sound pool alone.
+	if name.begins_with("shot_"):
+		var oldest: AudioStreamPlayer = null
+		var progress := -1.0
+		for voice in players:
+			if voice.stream == null or not voice.stream.resource_path.begins_with("res://assets/audio/guns/"):
+				continue
+			var elapsed := voice.get_playback_position() / maxf(0.001, voice.stream.get_length())
+			if elapsed > progress:
+				progress = elapsed
+				oldest = voice
+		if oldest != null:
+			oldest.stop()
+			oldest.stream = streams[name]
+			oldest.volume_db = volume_db
+			oldest.play()
+		return
 	# If every voice is busy, play the user's collection sound without ever
 	# interrupting the existing damage effect.
 	if name == "money_collection":
