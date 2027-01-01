@@ -76,9 +76,16 @@ func _run() -> void:
 	var witness: Dictionary = originals[1]
 	var far: Dictionary = originals[2]
 	var fourth: Dictionary = originals[3]
-	for clip in ["shot_guard","shot_officer"]:
+	for clip in ["shot_guard","shot_officer","shot_sniper","shot_engineer"]:
 		var shot: AudioStream = sfx.streams.get(clip)
-		check(shot is AudioStreamWAV and shot.resource_path.ends_with(clip+".wav") and shot.get_length() < 0.2, clip+" loads as a single shot")
+		check(shot is AudioStreamWAV and shot.resource_path.ends_with(clip+".wav") and shot.get_length() < (0.8 if clip in ["shot_sniper","shot_engineer"] else 0.2), clip+" loads as a single shot")
+		if shot is AudioStreamWAV:
+			var playback := shot.instantiate_playback()
+			playback.start()
+			var peak := 0.0
+			for frame in playback.mix_audio(1.0,2048):
+				peak = maxf(peak, absf(frame.x))
+			check(peak > 0.05, clip+" has an audible attack")
 	var suspect: AudioStream = sfx.streams.get("suspect")
 	check(suspect is AudioStreamMP3 and suspect.resource_path.ends_with("/suspect2.mp3"), "selected suspect2 recording is loaded")
 	var origin: Vector2 = load("res://tests/v65_test_fixtures.gd").open_arena(lv)

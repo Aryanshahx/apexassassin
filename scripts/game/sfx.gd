@@ -90,6 +90,11 @@ func _tone(frequency: float, seconds: float, rising: bool = false) -> AudioStrea
 	stream.data = bytes
 	return stream
 
+func play_gun(variant: String) -> void:
+	var source := str({"breacher":"heavy", "tracker":"guard", "sentry":"engineer"}.get(variant, variant))
+	var clip := "shot_" + source
+	play(clip if streams.has(clip) else "shot", -3.0 if source == "guard" else -6.0)
+
 func play(name: String, volume_db: float = -6.0) -> void:
 	if not enabled or not GameState.sound_enabled or not streams.has(name):
 		return

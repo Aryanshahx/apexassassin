@@ -122,7 +122,11 @@ const MONEY_STANDARD := 10
 const MONEY_HEAVY := 20
 const MONEY_SILENT_BONUS := 5
 const HEALTH_BAR_SIZE := Vector2(64, 8)
+const SPECIALIST_DEBUT := {"breacher": 121, "tracker": 241, "sentry": 421}
 const ENEMY_PROFILES := {
+	"breacher": {"weapon": "Twin-12", "damage": 230.0, "interval": 1.34, "speed": 50.0, "vision": 195.0, "hp": 3, "spread": 2.8},
+	"tracker": {"weapon": "Lynx Crossbow", "damage": 260.0, "interval": 1.18, "speed": 65.0, "vision": 260.0, "hp": 1, "spread": 0.4},
+	"sentry": {"weapon": "Arc Coil", "damage": 320.0, "interval": 1.52, "speed": 41.0, "vision": 260.0, "hp": 3, "spread": 0.2},
 	# Damage, fire interval, run speed and aim spread are gameplay properties,
 	# not cosmetic names. Sniper hits are very damaging, but not automatically fatal.
 	"guard":   {"weapon": "AR-9",   "damage": 100.0, "interval": 0.50, "speed": 58.0, "vision": 250.0, "hp": 1, "spread": 2.0},
@@ -352,7 +356,7 @@ func _ready() -> void:
 	add_child(arrival_fx)
 	arrival_fx.enter(player_pos)
 	arrival_fx.plan_entrance(self)
-	arrival_fx.enabled = not is_bonus_level and map_number >= 21 and (map_number - 21) % 3 == 0
+	arrival_fx.enabled = not is_bonus_level and map_number >= 32 and (map_number - 32) % 3 == 0
 	_install_gates(map_number)
 	player_rig.modulate.a = 0.0
 	peak_visual = PeakSkillVisuals.new()
@@ -1204,6 +1208,13 @@ func _enemy_variant(number: int, index: int, _authored: Dictionary) -> String:
 		return "guard"
 	if number >= 20 and number % 20 == 0 and index == data.guards.size() - 1:
 		return "boss"
+	# One specialist at most, in an existing slot, every sixth stage.
+	if index == 1 and not is_bonus_level and number >= 121 and (number - 121) % 6 == 0:
+		var available: Array[String] = []
+		for unit: String in SPECIALIST_DEBUT:
+			if number == SPECIALIST_DEBUT[unit]: return unit
+			if number > SPECIALIST_DEBUT[unit]: available.append(unit)
+		if not available.is_empty(): return available[int((number - 121) / 6) % available.size()]
 	var pool: Array[String] = ["soldier", "officer", "heavy"]
 	if number >= 4: pool.append("swat")
 	if number >= 8: pool.append("sniper")
@@ -2052,6 +2063,7 @@ func _route_intercept() -> int:
 
 # Speed, tracer colour, length and calibre per loadout.
 const AMMO := {
+	"breacher":[535,"ffb43e",11,5], "tracker":[765,"52ffdb",35,2], "sentry":[870,"cd82ff",42,4],
 	"guard":[660,"ffda54",15,3], "soldier":[735,"ff8032",22,4], "officer":[810,"d5e7ff",12,2],
 	"heavy":[620,"ff5328",28,5], "swat":[700,"ffd3a6",8,3], "sniper":[660,"ff97be",46,2],
 	"medic":[555,"8bff90",18,3], "engineer":[590,"51edff",29,3], "bomber":[430,"ff9932",13,6],
@@ -2888,7 +2900,13 @@ func _fire(g: Dictionary) -> bool:
 		"life": 1.6, "damage": shot_damage, "ability": variant})
 	g.shot_lock = float(g.shot_interval) * (0.80 if supported else 1.0)
 	g.rig.play_anim("shoot", true)
-	Sfx.play("shot_" + variant if Sfx.streams.has("shot_" + variant) else "shot")
+	if variant == "breacher":
+		bullets.back().damage = shot_damage / 3.0
+		for side in [-1.0, 1.0]:
+			var pellet: Dictionary = bullets.back().duplicate()
+			pellet.vel = dir.rotated(side * 0.12) * shot_speed
+			bullets.append(pellet)
+	Sfx.play_gun(variant)
 	_alarm_others(g)
 	return true
 

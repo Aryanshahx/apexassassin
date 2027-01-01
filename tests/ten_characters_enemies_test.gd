@@ -40,7 +40,7 @@ func _run() -> void:
 	lv.set_physics_process(false)
 	var names := ["guard", "soldier", "officer", "heavy", "swat", "sniper", "medic", "engineer", "bomber", "shield", "mutant", "boss"]
 	var expected := {"guard": "AR-9", "soldier": "AK-47X", "officer": "M4A1-S", "heavy": "MG-500", "swat": "Vector-X", "sniper": "SR-98", "medic": "Med-Gun", "engineer": "Tesla-Gun", "bomber": "GL-40", "shield": "Pulse-SMG", "mutant": "Bio-Rifle", "boss": "Plasma-Rifle"}
-	check(lv.ENEMY_PROFILES.size() == 12, "the original six plus six new enemy profiles are active")
+	check(lv.ENEMY_PROFILES.size() == 15, "twelve original classes and three late specialists are active")
 	var by_type := {}
 	for g in lv.guards:
 		check(names.has(g.variant), "level 100 guard uses the requested active roster")

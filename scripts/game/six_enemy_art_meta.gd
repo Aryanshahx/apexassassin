@@ -1,6 +1,9 @@
 extends RefCounted
 ## Image geometry for twelve reference-guided, redrawn enemy sprites.
 const ENEMY_ART := {
+  "breacher": {"file":"res://assets/actors/special-enemy-update/breacher.png", "width":463.0, "center":[262,211], "tip":[262,717], "image_size":[512,760]},
+  "tracker": {"file":"res://assets/actors/special-enemy-update/tracker.png", "width":325.0, "center":[256,225], "tip":[256,733], "image_size":[512,760]},
+  "sentry": {"file":"res://assets/actors/special-enemy-update/sentry.png", "width":445.0, "center":[264,210], "tip":[264,715], "image_size":[512,760]},
   "guard": {
     "file": "res://assets/actors/six-enemy-update/guard.png",
     "width": 506.0,
