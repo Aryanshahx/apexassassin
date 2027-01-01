@@ -116,6 +116,13 @@ jobs:
             exit 1
           fi
           echo 'Legacy traffic diagnostic passed in this run.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}-${{ hashFiles('export_presets.cfg', 'addons/admob/plugin.cfg') }}
       - name: Build debug APK
         run: |
           set -euo pipefail
@@ -135,8 +142,33 @@ jobs:
           # AdMob's Android plugin requires the matching Gradle build template.
           # This playable preview uses the configured live rewarded units, as
           # requested. A separate apex_admob_test feature build uses test ads.
-          "$GODOT" --headless --path . --install-android-build-template --export-debug 'Android' build/android/apex-red-scarf-preview-debug.apk
-          test -s build/android/apex-red-scarf-preview-debug.apk
+          mkdir -p "$HOME/.gradle"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          apk=build/android/apex-red-scarf-preview-debug.apk
+          install=(--install-android-build-template)
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/export-$attempt.log"
+            rm -f "$apk"
+            if "$GODOT" --headless --path . "${install[@]}" --export-debug Android "$apk" 2>&1 | tee "$log" && test -s "$apk"; then
+              break
+            fi
+            if (( attempt == 3 )) || ! grep -Eiq 'Received status code (429|50[0234])|Too Many Requests|Read timed out|Connect timed out|Connection reset' "$log"; then
+              echo "::error::Android export failed on attempt $attempt. See the Gradle output above."
+              exit 1
+            fi
+            if [[ -d android/build ]]; then
+              # Reuse the installed template. Prefer Google's Central mirror on retry
+              # for plugin management and dependencies, keeping Central as fallback.
+              install=()
+              if (( attempt == 1 )); then
+                find android/build -type f \( -name settings.gradle -o -name build.gradle -o -name config.gradle \) \
+                  -exec sed -i -E '/^[[:space:]]*mavenCentral\(\)/i\        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }' {} +
+              fi
+            fi
+            delay=$((45 * attempt))
+            echo "::warning::Temporary download failure. Retrying Android export in ${delay}s."
+            sleep "$delay"
+          done
           echo 'WARNING: This preview uses live rewarded ads; do not click your own live ads during testing.'
           echo 'This is a debug preview. A different signature cannot update an existing installation.'
       - uses: actions/upload-artifact@v4
