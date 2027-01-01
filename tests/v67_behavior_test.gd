@@ -76,16 +76,29 @@ func _run() -> void:
 	var witness: Dictionary = originals[1]
 	var far: Dictionary = originals[2]
 	var fourth: Dictionary = originals[3]
+	# A single shot can have a long quiet tail. Keep the original attack windows
+	# and reject a second loud report after them, including in the sniper echo.
 	for clip in ["shot_guard","shot_officer","shot_sniper","shot_engineer"]:
 		var shot: AudioStream = sfx.streams.get(clip)
-		check(shot is AudioStreamWAV and shot.resource_path.ends_with(clip+".wav") and shot.get_length() < (0.8 if clip in ["shot_sniper","shot_engineer"] else 0.2), clip+" loads as a single shot")
-		if shot is AudioStreamWAV:
+		var attack_window := 0.8 if clip in ["shot_sniper","shot_engineer"] else 0.2
+		var max_duration := 2.0 if clip == "shot_sniper" else 0.8
+		check(shot is AudioStreamWAV and shot.resource_path.ends_with(clip+".wav") and shot.get_length() < max_duration and shot.loop_mode == AudioStreamWAV.LOOP_DISABLED, clip+" loads as a bounded, non-looping WAV")
+		if shot is AudioStreamWAV and shot.get_length() < max_duration:
 			var playback := shot.instantiate_playback()
 			playback.start()
 			var peak := 0.0
-			for frame in playback.mix_audio(1.0,2048):
-				peak = maxf(peak, absf(frame.x))
+			var tail_peak := 0.0
+			var rate := AudioServer.get_mix_rate()
+			var frames := playback.mix_audio(1.0, ceili(rate * shot.get_length()))
+			var tail_start := ceili(rate * attack_window)
+			for index in range(frames.size()):
+				var amplitude := maxf(absf(frames[index].x), absf(frames[index].y))
+				if index < 2048:
+					peak = maxf(peak, amplitude)
+				if index >= tail_start:
+					tail_peak = maxf(tail_peak, amplitude)
 			check(peak > 0.05, clip+" has an audible attack")
+			check(tail_peak < peak * 0.20, clip+" has no loud repeat after the attack")
 	var suspect: AudioStream = sfx.streams.get("suspect")
 	check(suspect is AudioStreamMP3 and suspect.resource_path.ends_with("/suspect2.mp3"), "selected suspect2 recording is loaded")
 	var origin: Vector2 = load("res://tests/v65_test_fixtures.gd").open_arena(lv)
