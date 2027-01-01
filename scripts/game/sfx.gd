@@ -7,7 +7,7 @@ var players: Array[AudioStreamPlayer] = []
 var streams := {}
 
 func _ready() -> void:
-	for variant in ["guard","soldier","officer","heavy","swat","sniper","medic","engineer","bomber","shield","mutant","boss"]:
+	for variant in ["guard","soldier","officer","heavy","swat","sniper","medic","engineer","bomber","shield","mutant","boss","breacher","tracker","sentry"]:
 		var clip := "shot_" + str(variant)
 		for ext in [".wav",".mp3"]:
 			var file := "res://assets/audio/" + clip + str(ext)
@@ -90,10 +90,19 @@ func _tone(frequency: float, seconds: float, rising: bool = false) -> AudioStrea
 	stream.data = bytes
 	return stream
 
+const SHARED_GUNS := {"breacher":"heavy", "tracker":"guard", "sentry":"engineer"}
+
+func gun_clip(variant: String) -> String:
+	var own := "shot_" + variant
+	if streams.has(own): return own
+	var shared := "shot_" + str(SHARED_GUNS.get(variant, ""))
+	return shared if streams.has(shared) else "shot"
+
+func gun_volume(variant: String) -> float:
+	return -3.0 if gun_clip(variant) == "shot_guard" else -6.0
+
 func play_gun(variant: String) -> void:
-	var source := str({"breacher":"heavy", "tracker":"guard", "sentry":"engineer"}.get(variant, variant))
-	var clip := "shot_" + source
-	play(clip if streams.has(clip) else "shot", -3.0 if source == "guard" else -6.0)
+	play(gun_clip(variant), gun_volume(variant))
 
 func play(name: String, volume_db: float = -6.0) -> void:
 	if not enabled or not GameState.sound_enabled or not streams.has(name):

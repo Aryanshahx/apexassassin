@@ -789,7 +789,16 @@ func _claim_mission(index: int) -> void:
 		_refresh_values()
 		RewardCollection.show_reward(canvas, card, cash_label, reward)
 
-const RANGE_GROUPS := [["guard","soldier","officer","swat"], ["heavy","engineer","medic","sniper"]]
+const RANGE_GROUPS := [
+	["guard","soldier","officer","swat","heavy","engineer","medic","sniper"],
+	["bomber","shield","mutant","boss","breacher","tracker","sentry"]
+]
+var _range_fire: Button
+var _range_audio: AudioStreamPlayer
+var _range_rig: Node2D
+var _range_left := 0.0
+var _range_lock := 0.0
+var _range_interval := 0.0
 
 func _range_button(button: Button, color: Color, size: int) -> void:
 	ActionSkin.apply(button, color, 23)
@@ -804,80 +813,148 @@ func _start_campaign() -> void:
 	else:
 		GameState.start_level(GameState.current_level)
 
-func _open_range(page: int, before_campaign: bool) -> void:
+func _open_range(page: int, before_campaign: bool, test_level := 0) -> void:
 	var content := _reference_screen_base("Gun Range")
 	overlay.name = "GunRange%d" % (page + 1)
-	var title := _reference_label(40, 5, Color("ffde55"))
-	title.text = "TEST %d / 2   •   " % (page + 1) + ("RIFLES" if page == 0 else "SPECIALISTS")
+	var stage := GameState.current_level if test_level == 0 else test_level
+	var sheet := collection_scroll.get_parent()
+	var top := VBoxContainer.new()
+	sheet.add_child(top)
+	sheet.move_child(top, collection_scroll.get_index())
+	var title := _reference_label(34, 4, Color("ffde55"))
+	title.text = "TEST %d / 2    •    %s" % [page + 1, "PATROL & SUPPORT" if page == 0 else "SPECIAL WEAPONS"]
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(title)
-	var hint := _reference_label(26)
+	top.add_child(title)
+	var hint := _reference_label(24)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.text = "Tap FIRE to hear each weapon" if GameState.sound_enabled else "Sound is off. Enable it in Settings."
-	content.add_child(hint)
+	hint.text = "Tap FIRE for 3 seconds. Tap STOP to end early." if GameState.sound_enabled and Sfx.enabled else "Sound is off. Enable it in Settings."
+	top.add_child(hint)
+	var speeds := HBoxContainer.new()
+	top.add_child(speeds)
+	var levels := [1,100,2000]
+	if not levels.has(GameState.current_level): levels.insert(1,GameState.current_level)
+	for number: int in levels:
+		var rate := Button.new()
+		rate.name = "Rate%d" % number
+		rate.text = "LV %d" % number
+		rate.custom_minimum_size.y = 64
+		rate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_range_button(rate, Color("ffbb29") if number == stage else Color("1260bd"), 24)
+		rate.pressed.connect(_open_range.bind(page, before_campaign, number))
+		speeds.add_child(rate)
+	_range_audio = AudioStreamPlayer.new()
+	_range_audio.max_polyphony = 6
+	overlay.add_child(_range_audio)
 	for unit: String in RANGE_GROUPS[page]:
-		_range_lane(content, unit)
+		_range_lane(content, unit, stage)
+	# Keep navigation reachable while the enemy cards scroll.
 	var nav := HBoxContainer.new()
-	content.add_child(nav)
+	sheet.add_child(nav)
+	if page == 1 or before_campaign:
+		var back := Button.new()
+		back.name = "RangeBack" if page else "SkipRange"
+		back.custom_minimum_size = Vector2(184,78)
+		back.text = "BACK" if page else "SKIP"
+		_range_button(back, Color("3696ef"), 27)
+		if page: back.pressed.connect(_open_range.bind(0, before_campaign, stage))
+		else: back.pressed.connect(_leave_range)
+		nav.add_child(back)
 	var next := Button.new()
 	next.name = "RangeNext"
-	next.custom_minimum_size = Vector2(0,82)
+	next.custom_minimum_size = Vector2(0,78)
 	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next.text = "NEXT TEST" if page == 0 else ("START LEVEL 1" if before_campaign else "DONE")
 	_range_button(next, Color("ffca38"), 30)
 	next.pressed.connect(func():
-		if page == 0: _open_range(1, before_campaign)
+		if page == 0: _open_range(1, before_campaign, stage)
 		elif before_campaign: _leave_range()
 		else: _open_settings())
 	nav.add_child(next)
-	if before_campaign and page == 0:
-		var skip := Button.new()
-		skip.name = "SkipRange"
-		skip.custom_minimum_size = Vector2(184,82)
-		skip.text = "SKIP"
-		_range_button(skip, Color("3696ef"), 27)
-		skip.pressed.connect(_leave_range)
-		nav.add_child(skip)
 
 func _leave_range() -> void:
 	GameState.set_meta("range_seen", true)
 	_close_overlay()
 	GameState.start_level(1)
 
-func _range_lane(content: VBoxContainer, unit: String) -> void:
+func _range_lane(content: VBoxContainer, unit: String, stage: int) -> void:
 	var level = load("res://scripts/game/level.gd")
+	var interval: float = level.enemy_shot_interval(unit, stage)
+	var clip := Sfx.gun_clip(unit)
+	var own := clip == "shot_" + unit
 	var lane := Panel.new()
-	lane.custom_minimum_size = Vector2(0, 154)
+	lane.name = "Lane_" + unit
+	lane.custom_minimum_size = Vector2(0, 174)
 	lane.add_theme_stylebox_override("panel", _raised_box(Color("053475"),Color("19bdf2"),20))
 	content.add_child(lane)
 	var rig := preload("res://scripts/game/six_enemy_rig.gd").new()
 	rig.setup(unit)
-	rig.position = Vector2(85,77)
+	rig.position = Vector2(70,83)
 	rig.rotation = PI / 2
-	rig.scale = Vector2.ONE * 1.65
+	rig.scale = Vector2.ONE * 1.37
 	lane.add_child(rig)
-	var label := _reference_label(34, 4)
+	var label := _reference_label(31, 4)
 	label.text = unit.capitalize()
-	label.position = Vector2(234,27)
+	label.position = Vector2(205,9)
 	lane.add_child(label)
-	var gun := _reference_label(26, 3, Color("99efff"))
+	var gun := _reference_label(25, 3, Color("99efff"))
 	gun.text = level.ENEMY_PROFILES[unit].weapon
-	gun.position = Vector2(234,75)
+	gun.position = Vector2(205,47)
 	lane.add_child(gun)
+	var speed := _reference_label(24, 3)
+	# Combat checks shot_lock once per physics step.
+	var tick := 1.0 / Engine.physics_ticks_per_second
+	var cadence := ceilf(interval / tick) * tick
+	speed.text = "%.2f shots/s   •   %d ms" % [1.0/cadence, roundi(cadence*1000)]
+	speed.position = Vector2(205,82)
+	lane.add_child(speed)
+	var status := _reference_label(22, 3, Color("91ffa9") if own else Color("ffdb67"))
+	var source := "Generic" if clip == "shot" else clip.trim_prefix("shot_").capitalize()
+	status.text = "Ready   •   " + clip + ".wav" if own else "Using %s   •   Need shot_%s.mp3" % [source, unit]
+	status.position = Vector2(205,125)
+	lane.add_child(status)
 	var fire := Button.new()
 	fire.name = "Fire_" + unit
 	fire.set_meta("apex_suppress_ui_tap", true)
-	fire.position = Vector2(476,36)
-	fire.size = Vector2(160,82)
+	fire.position = Vector2(500,25)
+	fire.size = Vector2(144,78)
 	fire.text = "FIRE"
 	_range_button(fire,Color("48da6c"),28)
 	lane.add_child(fire)
 	fire.pressed.connect(func():
 		if not _setting_action_allowed(): return
-		rig.play_anim("shoot", true)
-		Sfx.play_gun(unit)
-		label.modulate = Color("ffcf48")
-		label.create_tween().tween_property(label,"modulate",Color.WHITE,0.42))
+		var same := _range_fire == fire
+		_stop_range()
+		if same: return
+		_range_fire = fire
+		fire.text = "STOP"
+		_range_rig = rig
+		_range_audio.stream = Sfx.streams.get(clip)
+		_range_audio.volume_db = Sfx.gun_volume(unit)
+		_range_interval = interval
+		_range_left = 3.0
+		_range_shot())
+
+func _range_shot() -> void:
+	_range_rig.play_anim("shoot", true)
+	if GameState.sound_enabled and Sfx.enabled and _range_audio.stream != null:
+		_range_audio.play()
+	_range_lock = _range_interval
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(_range_fire): return
+	_range_left -= delta
+	_range_lock -= delta
+	if _range_left <= 0.0:
+		_stop_range()
+	elif _range_lock <= 0.0:
+		_range_shot()
+
+func _stop_range() -> void:
+	if is_instance_valid(_range_fire): _range_fire.text = "FIRE"
+	if is_instance_valid(_range_audio): _range_audio.stop()
+	_range_fire = null
+	_range_rig = null
+
 
 func _build_start() -> void:
 	var b := Button.new()
@@ -2673,6 +2750,7 @@ func _collection_finish() -> void:
 	_collection_moved = false
 
 func _close_overlay() -> void:
+	_stop_range()
 	_close_peak_upgrade()
 	var was_streak := is_instance_valid(overlay) and overlay.name == "WinStreakOverlay"
 	streak_status = null

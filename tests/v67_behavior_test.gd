@@ -373,5 +373,31 @@ func _run() -> void:
 			amounts_fit = false
 	check(amounts_fit and home.cash_label.text == "123456789" and home.gems_label.text == "987654321", "large real balances remain complete and fit their allotted space")
 	stop_audio(sfx)
+	# Both training pages must cover the entire roster and use combat audio.
+	var combat = load("res://scripts/game/level.gd")
+	var seen_units := {}
+	gs.sound_enabled = true
+	sfx.enabled = true
+	for page in 2:
+		home._open_range(page, false, 100)
+		await process_frame
+		await process_frame
+		for unit: String in home.RANGE_GROUPS[page]:
+			var fire := home.overlay.find_child("Fire_" + unit, true, false) as Button
+			check(fire != null and not seen_units.has(unit), unit + " has one range lane")
+			seen_units[unit] = true
+			if fire == null: continue
+			fire.pressed.emit()
+			var interval: float = combat.enemy_shot_interval(unit,100)
+			check(home._range_audio.playing and home._range_audio.stream == sfx.streams[sfx.gun_clip(unit)], unit + " uses the combat clip")
+			check(is_equal_approx(home._range_lock,interval), unit + " uses scaled combat timing")
+			home._physics_process(interval * 0.75)
+			check(home._range_lock < interval * 0.5, unit + " does not fire early")
+			home._physics_process(interval * 0.26)
+			check(is_equal_approx(home._range_lock,interval), unit + " fires again on cooldown")
+			fire.pressed.emit()
+			check(not home._range_audio.playing and fire.text == "FIRE", unit + " stops on request")
+	check(seen_units.size() == combat.ENEMY_PROFILES.size(), "all enemy profiles have a range test")
+	home._close_overlay()
 	print("V67 BEHAVIOR %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

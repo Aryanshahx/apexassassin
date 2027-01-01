@@ -1281,6 +1281,12 @@ func _distributed_guard_starts() -> PackedVector2Array:
 		selected.append(best)
 	return selected
 
+static func enemy_shot_interval(unit: String, number: int) -> float:
+	var rank := float(mini(number, 100) - 1)
+	var late := clampf((number - 100) / 1900.0, 0.0, 1.0)
+	var difficulty := rank / 99.0 + late * 1.5
+	return float(ENEMY_PROFILES[unit].interval) * (1.0 - difficulty * 0.08) / (1.30 * 1.40)
+
 func _build_guards() -> void:
 	var starts := _distributed_guard_starts()
 	var diamond_carrier := _diamond_carrier_for_level(int(data.id), data.guards.size())
@@ -1314,7 +1320,6 @@ func _build_guards() -> void:
 		# Keep authored enemy counts and the existing level scaling.
 		var rank := float(mini(int(data.id), 100) - 1)
 		var late := clampf((int(data.id) - 100) / 1900.0, 0.0, 1.0)
-		var difficulty := rank / 99.0 + late * 1.5
 		var damage_scale := (1.0 + rank * 0.0055 + late * 0.45) * ENEMY_DAMAGE_MULTIPLIER
 		var extra_armor := int(rank / 40) + int(late * 3)
 		var rig := ActorRigScript.new()
@@ -1340,7 +1345,7 @@ func _build_guards() -> void:
 		add_child(mark)
 		guards.append({
 			"id": index, "variant": variant, "weapon": String(profile.weapon), "diamond_carrier": index == diamond_carrier, "shot_damage": float(profile.damage) * damage_scale,
-			"shot_interval": float(profile.interval) * (1.0 - difficulty * 0.08) / (1.30 * 1.40), "spread": float(profile.spread),
+			"shot_interval": enemy_shot_interval(variant, int(data.id)), "spread": float(profile.spread),
 			"shots_fired": 0, "mark": mark,
 			"pos": rig.position, "home_pos": rig.position, "face": facing,
 			"route": route, "ri": 0, "wait": rng.randf_range(0.0, 1.2),
