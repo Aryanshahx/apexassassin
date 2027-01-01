@@ -9,8 +9,8 @@ var streams := {}
 func _ready() -> void:
 	for variant in ["guard","soldier","officer","heavy","swat","sniper","medic","engineer","bomber","shield","mutant","boss","breacher","tracker","sentry"]:
 		var clip := "shot_" + str(variant)
-		for ext in [".wav",".mp3"]:
-			var file := "res://assets/audio/" + clip + str(ext)
+		for suffix in ["guns/%s.wav", "%s.wav", "%s.mp3"]:
+			var file := "res://assets/audio/" + (str(suffix) % clip)
 			if ResourceLoader.exists(file):
 				streams[clip] = load(file)
 				break
